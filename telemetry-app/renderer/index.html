@@ -4,19 +4,19 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stellarock Telemetry</title>
+<title>Stellarock Telemetry (beta)</title>
 <link rel="stylesheet" href="tel-ui.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><img class="logo" src="logo.png" alt="" width="36" height="36"><div class="wm"><span class="wm-name">STELLAROCK</span><span class="wm-sub">INDUSTRIES · TELEMETRY <small id="ver"></small></span></div></div>
+  <div class="brand"><img class="logo" src="logo.png" alt="" width="36" height="36"><div class="wm"><span class="wm-name">STELLAROCK</span><span class="wm-sub">INDUSTRIES · TELEMETRY  (beta)<small id="ver"></small></span></div></div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="dash" role="tab">Dashboard</button>
-    <button class="tab" data-tab="org" role="tab">Org <span class="tab-count" id="orgCount" hidden></span></button>
+    <button class="tab" data-tab="org" role="tab">Org Members <span class="tab-count" id="orgCount" hidden></span></button>
     <button class="tab" data-tab="chat" role="tab">Chat <span class="tab-count" id="chatCount" hidden></span></button>
     <button class="tab" data-tab="med" role="tab">Medical <span class="tab-count med-count" id="medCount" hidden></span></button>
-    <button class="tab" data-tab="events" role="tab">Events</button>
+    <button class="tab" data-tab="events" role="tab">In-Game Events</button>
     <button class="tab" data-tab="setup" role="tab">Setup</button>
   </nav>
   <div class="pills"><span class="me-chip" id="me-chip" hidden></span><button class="pill pill-btn" id="guideBtn" type="button">Setup guide ↗</button><span class="pill" id="pill-game">Game: …</span><span class="pill" id="pill-site">Site: …</span></div>
@@ -60,7 +60,7 @@
   <div class="filters" id="org-filters" hidden><select id="orgDiv" class="btn" aria-label="Filter by division"></select><select id="orgTeam" class="btn" aria-label="Filter by team"></select></div>
   <section id="org-ships" hidden><h2 class="sec">Ships in use</h2><div id="org-ship-grid" class="grid ships"></div></section>
   <section><h2 class="sec"><span class="pdot game"></span>In game</h2><div id="org-grid" class="grid members"></div></section>
-  <section id="org-web" hidden><h2 class="sec"><span class="pdot site"></span>On the website</h2><div id="org-web-grid" class="grid members"></div></section>
+  <section id="org-web" hidden><h2 class="sec"><span class="pdot site"></span>Online</h2><div id="org-web-grid" class="grid members"></div></section>
   <p class="muted small">Members choose what to share. Health and other vitals only appear for members who ticked <em>Vitals &amp; environment</em>; by default others see only online status, ship and seat.</p>
 </main>
 
