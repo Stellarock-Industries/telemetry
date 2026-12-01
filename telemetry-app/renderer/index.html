@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Stellarock Telemetry (Beta)</title>
+<title>Stellarock Telemetry</title>
 <link rel="stylesheet" href="tel-ui.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -15,6 +15,7 @@
     <button class="tab active" data-tab="dash" role="tab">Dashboard</button>
     <button class="tab" data-tab="org" role="tab">Org <span class="tab-count" id="orgCount" hidden></span></button>
     <button class="tab" data-tab="chat" role="tab">Chat <span class="tab-count" id="chatCount" hidden></span></button>
+    <button class="tab" data-tab="med" role="tab">Medical <span class="tab-count med-count" id="medCount" hidden></span></button>
     <button class="tab" data-tab="events" role="tab">Events</button>
     <button class="tab" data-tab="setup" role="tab">Setup</button>
   </nav>
@@ -37,6 +38,15 @@
       <form class="chat-form" id="chat-form" autocomplete="off"><textarea id="chat-input" rows="1" maxlength="800" placeholder="Message…" aria-label="Message"></textarea><button class="btn primary" type="submit" id="chat-send">Send</button></form>
       <div class="small chat-err" id="chat-err" hidden></div></section>
   </div>
+</main>
+
+<main id="med" class="view" hidden>
+  <div id="med-msg" class="notice" hidden></div>
+  <h2 class="sec">Need a medic?</h2>
+  <div class="row"><input id="med-note" class="med-note" maxlength="200" placeholder="Where are you? (optional)" aria-label="Note for medics"><button class="btn danger" id="med-req" type="button">Request medic</button></div>
+  <p class="muted small" id="med-hint"></p>
+  <div id="med-mine" class="notice" hidden></div>
+  <section id="med-medic" hidden><h2 class="sec">Open alerts</h2><div id="med-list"></div><p id="med-empty" class="muted small">No open alerts.</p></section>
 </main>
 
 <main id="events" class="view" hidden>

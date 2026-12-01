@@ -44,9 +44,10 @@ This file layout assumes the repo root is this `telemetry-app` folder. Pushes th
 
 ## Self-updating
 
-- **Installed (Setup .exe) build:** checks GitHub Releases at start and every 30 minutes (and whenever the website says a newer version exists), downloads the update in the background and shows **Restart & update**. It also installs when the app is next closed.
+- **Installed (Setup .exe) build:** checks GitHub Releases at start and every hour (and whenever the website says a newer version exists), downloads the update in the background and shows **Restart & update**. It also installs when the app is next closed.
 - **Portable build / running from source:** cannot replace itself; it shows a banner with a link to the website's download button.
 - **Website:** set the repository (`owner/name`) in Admin → Telemetry app. The download buttons then always serve the newest release, and an optional **oldest version allowed** makes the site refuse older apps (they are told to update).
+- **Checksums:** every release carries a `SHA256SUMS.txt` (installer + portable). The website reads it (or GitHub's per-file digests) and shows both SHA-256 values on the setup guide.
 - Releases are unsigned; the updater verifies the SHA-512 in `latest.yml` but Windows code-signing would be needed for publisher verification.
 
 ## Windows environment variable

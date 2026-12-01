@@ -43,14 +43,16 @@ function startServices() {
   uploader.on('status', (s) => { status.site = s; send('status', status); });
   uploader.on('prefs', (p) => { status.prefs = p; send('status', status); });
   uploader.on('update-info', (u) => updater && updater.noteSite(u));
+  uploader.on('med', (m) => send('med', m));
   uploader.on('me', (m) => { status.me = m; status.user = m.name; send('status', status); });
   // Self-update: installed (NSIS) builds update themselves from GitHub Releases; the portable build / source runs only get a notice.
   let au = null; const auto = app.isPackaged && process.platform === 'win32' && !process.env.PORTABLE_EXECUTABLE_FILE;
   if (auto) { try { au = require('electron-updater').autoUpdater; } catch { au = null; } }
-  updater = new Updater({ currentVersion: app.getVersion(), autoUpdater: au, auto });
+  const pkgRepo = (() => { try { return require('./package.json').repository; } catch { return ''; } })();
+  updater = new Updater({ currentVersion: app.getVersion(), autoUpdater: au, auto, repo: pkgRepo });
   updater.on('change', (s) => send('update', s)); updater.init();
   const housekeeping = () => { updater.check(); if (settings.data.siteUrl && settings.getToken()) uploader.hello().catch(() => {}); };   // hello also tells us the newest version
-  setTimeout(housekeeping, 8000); setInterval(housekeeping, 30 * 60 * 1000);
+  setTimeout(housekeeping, 8000); setInterval(housekeeping, 60 * 60 * 1000);   // GitHub is checked every hour
   uploader.start(); game.start();
   setInterval(() => send('state', { state: lastState, events, connected: status.game.game === 'connected' }), 250);   // UI refresh rate, independent of the 50 ms stream
 }
@@ -82,6 +84,9 @@ function registerIpc() {
   ipcMain.handle('chat:channels', chatCall(() => uploader.chatChannels()));
   ipcMain.handle('chat:fetch', chatCall((c, after) => uploader.chatFetch(Number(c) | 0, Number(after) | 0)));
   ipcMain.handle('chat:send', chatCall((c, body) => uploader.chatSend(Number(c) | 0, String(body || '').slice(0, 800))));
+  ipcMain.handle('med:status', chatCall(() => uploader.medStatus()));
+  ipcMain.handle('med:request', chatCall((note) => uploader.medRequest(String(note || '').slice(0, 200))));
+  ipcMain.handle('med:act', chatCall((action, id) => uploader.medAct(action === 'claim' ? 'claim' : 'resolve', Number(id) | 0)));
   ipcMain.handle('roster:get', async () => { try { const r = await uploader.roster(); return { ok: true, members: r.members || [], ships: r.ships || [], myKey: r.my_key || null, web: r.web || [], divisions: r.divisions || [], teams: r.teams || [] }; } catch (e) { return { ok: false, error: /unknown type/i.test(e.message) ? 'Your website is running an older version that cannot list online members yet. Ask a leader to update the site (src/telemetry.php and public/api/telemetry/index.php).' : e.message }; } });
   ipcMain.handle('prefs:save', async (_e, prefs) => {
     try { const r = await uploader.setPrefs(prefs); status.prefs = r.prefs; send('status', status); return { ok: true, prefs: r.prefs }; } catch (e) { return { ok: false, error: e.message }; }

@@ -51,6 +51,7 @@ class Uploader extends EventEmitter {
     const r = await this.request(body);
     if (r.json && r.json.update) this.emit('update-info', r.json.update);
     if (r.status === 200 && r.json && r.json.me && r.json.me.name) { this.me = r.json.me; this.emit('me', this.me); }   // rank, permissions, division, teams - always read from the site     // newest / oldest-allowed version, from the site
+    if (r.status === 200 && r.json && r.json.med) this.emit('med', r.json.med);                    // medics: open alerts ride along with every upload
     if (r.status === 200) { if (r.json.prefs) { this.prefs = r.json.prefs; this.emit('prefs', this.prefs); } this.backoff = 0; return r.json; }
     const err = new Error(r.json.error || ('HTTP ' + r.status)); err.status = r.status; err.json = r.json;
     if (r.status === 401 || r.status === 426) err.fatal = true;            // 426 = this version is too old for the site
@@ -64,6 +65,9 @@ class Uploader extends EventEmitter {
   async chatChannels() { return this.send({ type: 'chat_channels', app_version: this.appVersion }); }
   async chatFetch(channel, after) { return this.send({ type: 'chat_fetch', channel, after: after || 0, app_version: this.appVersion }); }
   async chatSend(channel, body) { return this.send({ type: 'chat_send', channel, body, app_version: this.appVersion }); }
+  async medStatus() { return this.send({ type: 'med_status', app_version: this.appVersion }); }
+  async medRequest(note) { return this.send({ type: 'med_request', note, app_version: this.appVersion }); }
+  async medAct(action, id) { return this.send({ type: 'med_act', action, id, app_version: this.appVersion }); }
   async setPrefs(prefs) { return this.send({ type: 'prefs', prefs, app_version: this.appVersion }); }
 
   async tick() {

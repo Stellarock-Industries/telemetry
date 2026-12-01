@@ -177,6 +177,27 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     u.noteSite({ latest: '1.0.9' }); assert.strictEqual(u.state.state, 'available'); assert.strictEqual(u.install(), false);
     u.noteSite({ latest: '1.0.3' }); assert.strictEqual(u.state.state, 'uptodate');
   });
+  await t('GitHub release lookup: parses version, release page and asset checksums; only api.github.com', async () => {
+    const { latestRelease, parseRepo } = require('../src/githubRelease'); const { EventEmitter } = require('events');
+    assert.strictEqual(parseRepo('git+https://github.com/jackodev/stellarock-telemetry.git'), 'jackodev/stellarock-telemetry'); assert.strictEqual(parseRepo('https://evil.example/a/b'), ''); assert.strictEqual(parseRepo({ url: 'https://github.com/a/b' }), 'a/b');
+    const mk = (code, body, headers = {}) => (o, cb) => { assert.strictEqual(o.hostname, 'api.github.com'); assert.strictEqual(o.path, '/repos/a/b/releases/latest'); const res = new EventEmitter(); res.statusCode = code; res.headers = headers; res.setEncoding = () => {}; res.resume = () => {}; const req = new EventEmitter(); req.destroy = (e) => req.emit('error', e); process.nextTick(() => { cb(res); if (body) res.emit('data', body); res.emit('end'); }); return req; };
+    const D = 'a'.repeat(64), P = 'b'.repeat(64);
+    const ok = await latestRelease('a/b', { get: mk(200, JSON.stringify({ tag_name: 'v1.2.7', html_url: 'https://github.com/a/b/releases/tag/v1.2.7', body: 'Fixes\nmore', assets: [{ name: 'Stellarock-Telemetry-Setup.exe', digest: 'sha256:' + D }, { name: 'Stellarock-Telemetry-Portable.exe', digest: 'sha256:' + P }] }), { etag: 'W/"x"' }) });
+    assert.strictEqual(ok.version, '1.2.7'); assert.strictEqual(ok.notes, 'Fixes'); assert.strictEqual(ok.sha256.installer, D); assert.strictEqual(ok.sha256.portable, P); assert.strictEqual(ok.etag, 'W/"x"');
+    assert.strictEqual((await latestRelease('a/b', { etag: 'W/"x"', get: mk(304) })).notModified, true);
+    await assert.rejects(latestRelease('a/b', { get: mk(404) }), /No release/); await assert.rejects(latestRelease('a/b', { get: mk(403) }), /rate limit/);
+    await assert.rejects(latestRelease('a/b', { get: mk(200, JSON.stringify({ tag_name: 'nightly' })) }), /not a version/); await assert.rejects(latestRelease('../x', {}), /No GitHub repository/);
+  });
+  await t('updater: asks GitHub directly (portable shows a banner, installed build uses the explicit feed)', async () => {
+    const { EventEmitter } = require('events'); const { Updater } = require('../src/updater'); let calls = 0;
+    const fetchLatest = async () => { calls++; return { version: '1.4.0', url: 'https://github.com/a/b/releases/tag/v1.4.0', etag: 'e1' }; };
+    const p = new Updater({ currentVersion: '1.1.0', auto: false, repo: 'a/b', fetchLatest }); p.init(); await p.check();
+    assert.strictEqual(calls, 1); assert.strictEqual(p.state.state, 'available'); assert.strictEqual(p.state.latest, '1.4.0'); assert.ok(p.state.releaseUrl.startsWith('https://github.com/')); assert.ok(p.state.checkedAt > 0);
+    const au = new EventEmitter(); let feed = null, checks = 0; au.checkForUpdates = async () => { checks++; }; au.setFeedURL = (f) => { feed = f; };
+    const u = new Updater({ currentVersion: '1.1.0', autoUpdater: au, auto: true, fetchLatest }); u.init(); u.noteSite({ latest: '1.0.0', repo: 'owner/name' }); await u.check();
+    assert.deepStrictEqual(feed, { provider: 'github', owner: 'owner', repo: 'name' }); assert.strictEqual(checks, 1); assert.strictEqual(u.state.repo, 'owner/name');
+    const bad = new Updater({ currentVersion: '1.1.0', auto: false, repo: 'a/b', fetchLatest: async () => { throw new Error('offline'); } }); bad.init(); await bad.check(); assert.strictEqual(bad.state.message, 'offline');
+  });
   await t('GRPC_CLIENT_SERVER_ENABLED: only the fixed name/value is ever passed to Windows', async () => {
     const env = require('../src/gameEnv'); const calls = [];
     const exec = (f, a, o, cb) => { calls.push([f, a]); cb(null, f === 'reg' && a[0] === 'query' ? '\r\nHKEY_CURRENT_USER\\Environment\r\n    GRPC_CLIENT_SERVER_ENABLED    REG_SZ    true\r\n' : '', ''); };

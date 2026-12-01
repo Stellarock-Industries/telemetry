@@ -100,3 +100,7 @@ select.btn { flex:1 1 12rem; min-width:0; }
 .chat-body { white-space:pre-wrap; overflow-wrap:anywhere; }
 .chat-form { display:flex; gap:.5rem; padding:.5rem; border-top:1px solid var(--line, #2a2d33); } .chat-form textarea { flex:1; resize:none; background:transparent; color:inherit; border:1px solid var(--line, #2a2d33); border-radius:.4rem; padding:.4rem .5rem; font:inherit; }
 .chat-err { color:#ff6b6b; padding:0 .8rem .5rem; }
+/* medical */
+.med-note { flex:1; min-width:0; background:transparent; color:inherit; border:1px solid var(--line, #2a2d33); border-radius:.4rem; padding:.4rem .5rem; font:inherit; }
+.btn.danger { background:#b3202e; border-color:#b3202e; color:#fff; font-weight:600; } .tab-count.med-count { background:#d9363e; color:#fff; }
+.med-row { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; padding:.5rem .7rem; border:1px solid var(--line, #2a2d33); border-radius:.5rem; margin-bottom:.4rem; } .med-txt { flex:1; min-width:10rem; overflow-wrap:anywhere; }

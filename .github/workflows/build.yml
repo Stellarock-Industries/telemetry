@@ -1,4 +1,3 @@
-
 name: Build Windows app
 
 on:
@@ -6,6 +5,8 @@ on:
   push:
     branches:
       - main
+    paths-ignore:
+      - '**.md'
 
 permissions:
   contents: write
@@ -28,6 +29,8 @@ jobs:
         uses: actions/setup-node@v6
         with:
           node-version: 22
+          cache: npm
+          cache-dependency-path: telemetry-app/package-lock.json
 
       - name: Install dependencies
         working-directory: telemetry-app
@@ -42,29 +45,21 @@ jobs:
         working-directory: telemetry-app
         run: |
           npm version patch --no-git-tag-version
+          if ($LASTEXITCODE -ne 0) { throw "Failed to increment application version" }
 
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to increment application version"
-          }
+          # tells the built app (and electron-builder) which GitHub repo publishes its updates
+          npm pkg set repository="https://github.com/${{ github.repository }}"
 
           $version = node -p "require('./package.json').version"
           $tag = "v$version"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
           git add package.json package-lock.json
           git commit -m "Release $tag"
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to commit version changes"
-          }
-
+          if ($LASTEXITCODE -ne 0) { throw "Failed to commit version changes" }
           git tag -a $tag -m "Release $tag"
-
-          if ($LASTEXITCODE -ne 0) {
-            throw "Failed to create release tag"
-          }
+          if ($LASTEXITCODE -ne 0) { throw "Failed to create release tag" }
 
           "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
 
@@ -72,23 +67,23 @@ jobs:
         working-directory: telemetry-app
         run: npm run dist
 
-      - name: Generate SHA256 checksum
+      - name: Generate SHA256 checksums
         shell: pwsh
         run: |
+          # latest.yml + *.blockmap are REQUIRED in the release: the installed app updates itself from them
+          if (-not (Test-Path "telemetry-app/dist/latest.yml")) { throw "latest.yml missing - installed apps could not auto-update" }
           $files = Get-ChildItem "telemetry-app/dist/*.exe"
-
-          if (-not $files) {
-            throw "No executable files found in telemetry-app/dist"
-          }
-
+          if (-not $files) { throw "No executable files found in telemetry-app/dist" }
           $files | ForEach-Object {
             $hash = Get-FileHash $_.FullName -Algorithm SHA256
             "$($hash.Hash.ToLower())  $($_.Name)"
           } | Out-File "telemetry-app/dist/SHA256SUMS.txt" -Encoding ascii
+          Get-Content "telemetry-app/dist/SHA256SUMS.txt"
 
       - name: Push version commit and tag
         shell: pwsh
         run: |
+          git pull --rebase origin main
           git push origin HEAD:main "refs/tags/$env:RELEASE_TAG"
 
       - name: Upload build artifact
@@ -97,6 +92,8 @@ jobs:
           name: stellarock-telemetry-windows
           path: |
             telemetry-app/dist/*.exe
+            telemetry-app/dist/*.blockmap
+            telemetry-app/dist/latest.yml
             telemetry-app/dist/SHA256SUMS.txt
 
       - name: Publish GitHub Release
@@ -105,7 +102,10 @@ jobs:
           tag_name: ${{ env.RELEASE_TAG }}
           name: Stellarock Telemetry ${{ env.RELEASE_TAG }}
           generate_release_notes: true
+          make_latest: true
           files: |
             telemetry-app/dist/*.exe
+            telemetry-app/dist/*.blockmap
+            telemetry-app/dist/latest.yml
             telemetry-app/dist/SHA256SUMS.txt
           fail_on_unmatched_files: true

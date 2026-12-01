@@ -10,8 +10,9 @@ let prefs = null;
 let orgTimer = null;
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
-  ['dash', 'org', 'chat', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
+  ['dash', 'org', 'chat', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
   chatOpen = b.dataset.tab === 'chat'; if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
+  if (b.dataset.tab === 'med') medLoad();
   clearInterval(orgTimer); if (b.dataset.tab === 'org') { loadOrg(); orgTimer = setInterval(loadOrg, 5000); }   // only talk to the site while the tab is open
 }));
 
@@ -157,7 +158,7 @@ function renderUpdate(u) {
   if (u.required && u.state !== 'ready' && u.state !== 'downloading') { text = (text ? text + ' ' : '') + 'This version is too old for the website — update to keep sharing.'; show = true; if (btn.hidden) { btn.textContent = u.mode === 'auto' ? 'Check now' : 'Download'; btn.hidden = false; btn.onclick = () => (u.mode === 'auto' ? window.sct.updateCheck() : window.sct.updateDownload()); } }
   bar.hidden = !show; bar.classList.toggle('required', !!u.required); t.textContent = text;
   const s = { idle: 'Not checked yet.', checking: 'Checking for updates…', uptodate: 'You have the latest version (v' + u.current + ').', downloading: 'Downloading v' + u.latest + '… ' + u.percent + '%', ready: 'v' + u.latest + ' is downloaded and will install when you restart.', available: 'v' + u.latest + ' is available — this copy cannot update itself, download it from the website.', error: 'Could not check for updates' + (u.message ? ' (' + u.message + ')' : '') + '.' }[u.state] || '';
-  $('updState').textContent = s + (u.mode === 'manual' && u.state !== 'available' ? ' This copy (portable or unpackaged) does not update itself; the website tells it when a newer version exists.' : '');
+  $('updState').textContent = s + (u.checkedAt ? ' Last checked with GitHub at ' + new Date(u.checkedAt).toLocaleTimeString() + ' (it checks every hour).' : ' It checks GitHub every hour.') + (u.mode === 'manual' && u.state !== 'available' ? ' This copy (portable or unpackaged) does not update itself; the website tells it when a newer version exists.' : '');
 }
 $('updCheck').addEventListener('click', async () => { say('updMsg', 'Checking…', true); const u = await window.sct.updateCheck(); renderUpdate(u); say('updMsg', '', true); });
 async function refreshEnv() { const e = await window.sct.envStatus(); $('envState').className = 'msg'; $('envState').textContent = !e.supported ? 'Windows only.' : e.set ? 'Set ✓' + (e.inThisApp ? '' : ' — restart the RSI Launcher and the game so they pick it up') : 'Not set'; $('envOn').disabled = $('envOff').disabled = !e.supported; }
@@ -216,3 +217,36 @@ $('chat-form').addEventListener('submit', async (e) => {
 $('chat-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('chat-form').requestSubmit(); } });
 setInterval(() => { if (chatOpen) chatLoad(false); }, 4000);                            // open: ~15 req/min
 setInterval(() => { if (!chatOpen && document.getElementById('chat')) window.sct.chatChannels().then((r) => { if (r.ok) chatDraw(r.channels); }).catch(() => {}); }, 20000);   // closed: unread badge only
+
+
+// ---------- Medical alerts ----------
+let medIsMedic = false, medKnown = new Set(), medFirst = true;
+const medLine = (a) => a.name + (a.health !== null && a.health !== undefined ? ' · ' + a.health + '% health' : '') + (a.kind === 'auto' ? ' (auto)' : '') + (a.ship ? ' · ' + a.ship : '');
+function medDraw(d) {
+  if (!d) return;
+  const open = (d.alerts || []);
+  if (d.medic !== undefined) medIsMedic = !!d.medic; else if (d.alerts) medIsMedic = true;
+  const cnt = $('medCount'), waiting = open.filter((a) => a.status === 'open').length; cnt.hidden = !waiting; cnt.textContent = waiting;
+  // new alerts -> desktop notification (first batch after start-up is only remembered, not announced)
+  open.forEach((a) => { if (!medKnown.has(a.id)) { medKnown.add(a.id); if (!medFirst && a.status === 'open') { try { new Notification('Medical alert', { body: medLine(a) }); } catch (e) { /* notifications unavailable */ } } } });
+  medFirst = false;
+  $('med-medic').hidden = !medIsMedic; const list = $('med-list'); list.textContent = ''; $('med-empty').hidden = open.length > 0;
+  open.forEach((a) => {
+    const row = el('div', 'med-row'); row.appendChild(el('div', 'med-txt', medLine(a) + (a.note ? ' — ' + a.note : '')));
+    if (a.status === 'claimed') row.appendChild(el('span', 'tel-rank', (a.claimed_by || 'Someone') + ' responding'));
+    else { const b = el('button', 'btn primary', "I'm responding"); b.type = 'button'; b.addEventListener('click', () => medDo('claim', a.id)); row.appendChild(b); }
+    const r = el('button', 'btn', 'Resolved'); r.type = 'button'; r.addEventListener('click', () => medDo('resolve', a.id)); row.appendChild(r); list.appendChild(row);
+  });
+  if (d.mine !== undefined) {
+    const m = $('med-mine'); m.hidden = !d.mine; m.textContent = d.mine ? (d.mine.status === 'claimed' ? (d.mine.claimed_by || 'A medic') + ' is on the way. ' : 'Waiting for a medic — they have been notified. ') : '';
+    if (d.mine) { const c = el('button', 'btn', "I'm OK — cancel"); c.type = 'button'; c.addEventListener('click', () => medDo('resolve', d.mine.id)); m.appendChild(c); }
+    $('med-req').disabled = !!d.mine || d.enabled === false;
+    $('med-hint').textContent = d.threshold ? 'If you share your vitals, an alert is also sent automatically when your health falls to ' + d.threshold + '%.' : '';
+  }
+}
+async function medLoad() { const r = await window.sct.medStatus(); const n = $('med-msg'); n.hidden = r.ok; if (!r.ok) { n.textContent = r.error; return; } medDraw(r); }
+async function medDo(action, id) { const r = await window.sct.medAct(action, id); if (!r.ok) { $('med-msg').hidden = false; $('med-msg').textContent = r.error; return; } $('med-msg').hidden = true; medDraw(r); }
+$('med-req').addEventListener('click', async () => { $('med-req').disabled = true; const r = await window.sct.medRequest($('med-note').value); const n = $('med-msg'); n.hidden = r.ok; if (!r.ok) { n.textContent = r.error; $('med-req').disabled = false; return; } $('med-note').value = ''; medDraw(r); });
+window.sct.onMed((m) => medDraw({ alerts: m.alerts }));            // arrives with the normal uploads while in game
+window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {});
+setInterval(() => { if (!document.hidden) window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {}); }, 15000);

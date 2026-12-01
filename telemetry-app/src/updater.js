@@ -1,6 +1,7 @@
 'use strict';
 const { EventEmitter } = require('events');
 const { cmp } = require('./version');
+const { latestRelease, parseRepo } = require('./githubRelease');
 
 /**
  * Keeps the app current.
@@ -11,10 +12,11 @@ const { cmp } = require('./version');
  * The website also tells the app the newest and the oldest-allowed version on every hello; `noteSite` handles that.
  */
 class Updater extends EventEmitter {
-  constructor({ currentVersion, autoUpdater = null, auto = false }) {
+  constructor({ currentVersion, autoUpdater = null, auto = false, repo = '', fetchLatest = latestRelease }) {
     super();
+    this.repo = parseRepo(repo); this.fetchLatest = fetchLatest; this.etag = ''; this.feedFor = '';
     this.au = autoUpdater; this.auto = !!(auto && autoUpdater);
-    this.s = { state: 'idle', current: currentVersion, latest: '', percent: 0, mode: this.auto ? 'auto' : 'manual', required: false, message: '' };
+    this.s = { state: 'idle', current: currentVersion, latest: '', percent: 0, mode: this.auto ? 'auto' : 'manual', required: false, message: '', releaseUrl: '', checkedAt: 0, repo: this.repo };
   }
   get state() { return { ...this.s }; }
   set(p) { Object.assign(this.s, p); this.emit('change', this.state); }
@@ -29,14 +31,43 @@ class Updater extends EventEmitter {
     au.on('update-downloaded', (i) => this.set({ state: 'ready', latest: i.version, percent: 100 }));
     au.on('error', (e) => this.set({ state: this.s.state === 'ready' ? 'ready' : 'error', message: String((e && e.message) || e).split('\n')[0].slice(0, 160) }));
   }
-  check() {
-    if (!this.auto) { this.emit('change', this.state); return Promise.resolve(); }
-    if (this.s.state === 'downloading' || this.s.state === 'ready') return Promise.resolve();
-    return Promise.resolve(this.au.checkForUpdates()).catch(() => {});       // errors arrive through the 'error' event
+  /** Which GitHub repository releases come from: the one the website names wins over the one built into the app. */
+  setRepo(r) {
+    const repo = parseRepo(r); if (!repo || repo === this.repo) return;
+    this.repo = repo; this.etag = ''; this.s.repo = repo;
+  }
+  /** Point electron-updater at the repository explicitly, so updates work even if the build did not embed one. */
+  useFeed() {
+    if (!this.auto || !this.repo || this.feedFor === this.repo) return;
+    const [owner, repo] = this.repo.split('/');
+    try { this.au.setFeedURL({ provider: 'github', owner, repo }); this.feedFor = this.repo; } catch { /* keep the built-in feed */ }
+  }
+  /** Direct look at GitHub (hourly): newest version + release page. In manual mode this drives the "update available" banner. */
+  async checkGitHub() {
+    if (!this.repo) return;
+    try {
+      const r = await this.fetchLatest(this.repo, { etag: this.etag });
+      this.s.checkedAt = Date.now();
+      if (r.notModified) return;
+      this.etag = r.etag || '';
+      const patch = { releaseUrl: r.url || '', latest: r.version, message: '' };
+      if (!this.auto) patch.state = cmp(r.version, this.s.current) > 0 ? 'available' : 'uptodate';
+      this.set(patch);
+    } catch (e) { if (!this.auto) this.set({ message: String((e && e.message) || e).slice(0, 160) }); }
+  }
+  async check() {
+    const gh = this.checkGitHub();                                      // our own hourly look at GitHub (banner + release page)
+    if (!this.auto) { await gh; this.emit('change', this.state); return; }
+    if (this.s.state !== 'downloading' && this.s.state !== 'ready') {
+      this.useFeed();
+      try { await this.au.checkForUpdates(); } catch { /* errors arrive through the 'error' event */ }
+    }
+    await gh;
   }
   /** Info from the website: { latest, min }. */
   noteSite(u) {
     if (!u) return;
+    if (u.repo) this.setRepo(u.repo);
     const patch = {};
     if (u.min) patch.required = cmp(this.s.current, u.min) < 0;
     if (u.latest && cmp(u.latest, this.s.current) > 0) {

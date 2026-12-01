@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // The page gets a small, fixed set of functions - never ipcRenderer itself or Node.
 const invoke = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 contextBridge.exposeInMainWorld('sct', {
-  info: invoke('app:info'), saveSettings: invoke('settings:save'), setToken: invoke('token:set'), testSite: invoke('site:test'), savePrefs: invoke('prefs:save'), roster: invoke('roster:get'), chatChannels: invoke('chat:channels'), chatFetch: invoke('chat:fetch'), chatSend: invoke('chat:send'),
+  info: invoke('app:info'), saveSettings: invoke('settings:save'), setToken: invoke('token:set'), testSite: invoke('site:test'), savePrefs: invoke('prefs:save'), roster: invoke('roster:get'), chatChannels: invoke('chat:channels'), chatFetch: invoke('chat:fetch'), chatSend: invoke('chat:send'), medStatus: invoke('med:status'), medRequest: invoke('med:request'), medAct: invoke('med:act'), onMed: (cb) => ipcRenderer.on('med', (_e, p) => cb(p)),
   downloadSchema: invoke('schema:download'), openSchemaFolder: invoke('schema:open'), reloadSchema: invoke('schema:reload'),
   pickGameDir: invoke('cfg:pick'), useGameDir: invoke('cfg:use'), openGuide: invoke('open:guide'), cfgStatus: invoke('cfg:status'), cfgSet: invoke('cfg:set'), openExternal: invoke('open:external'), openGuide: invoke('guide:open'),
   updateGet: invoke('update:get'), updateCheck: invoke('update:check'), updateInstall: invoke('update:install'), updateDownload: invoke('update:download'),
