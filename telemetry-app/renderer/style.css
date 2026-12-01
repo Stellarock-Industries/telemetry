@@ -1,5 +1,6 @@
 :root { --tu-line:#223042; --tu-track:#243040; --bg:#0a1017; --panel:#121a24; --line:#223042; --text:#e6ebf1; --muted:#8696a8; --gold:#d4a73a; --ok:#3ddc84; --bad:#ff5252; }
 * { box-sizing:border-box; }
+[hidden] { display:none !important; }   /* author display rules (flex, grid) must never un-hide an element that has the hidden attribute: that was the empty yellow update banner */
 html { font-size:clamp(13px, 0.55vw + 9.5px, 20px); }   /* scales with the window: ~14px at 800 wide, ~18px at 1600, ~20px on 4K */
 body { min-height:100vh; overflow-x:hidden; }
 body { margin:0; background:linear-gradient(rgba(10,16,23,.86), rgba(10,16,23,.95)), url(bg.jpg) center top / cover fixed; background-color:var(--bg); color:var(--text); font:1rem/1.45 "Segoe UI",system-ui,sans-serif; }
@@ -76,14 +77,16 @@ select.btn { flex:1 1 12rem; min-width:0; }
 .mhead .shiphead { flex:1 1 auto; min-width:0; } .badge { white-space:nowrap; flex:none; } .crew { margin-top:.5rem; }
 @container (min-width: 14rem) { .member .dial-grid.cols4 { grid-template-columns:repeat(4,minmax(0,1fr)); } }
 
-.update-bar { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; padding:.45rem 1rem; background:#1f1a08; border-bottom:1px solid #5a4812; color:var(--gold); font-size:.9rem; }
+.beta-tag { display:inline-block; margin-left:.4rem; padding:.05rem .4rem; border:1px solid var(--gold); border-radius:4px; color:var(--gold); font-size:.55rem; letter-spacing:.14em; font-weight:700; vertical-align:middle; }
+.status-pill { font-weight:600; } .pill.ingame { border-color:var(--ok); color:var(--ok); } .pill.online { border-color:var(--gold); color:var(--gold); }
+.update-bar { flex:1 0 100%; order:9; border-radius:6px; display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; padding:.45rem 1rem; background:#1f1a08; border-bottom:1px solid #5a4812; color:var(--gold); font-size:.9rem; }
 .update-bar.required { background:#2a0f0f; border-color:#6a2222; color:#ff9b9b; }
 .update-bar .btn { padding:.25rem .8rem; }
 
 .me-chip { display:inline-flex; align-items:center; gap:.4rem; font-size:.8rem; color:var(--muted); padding:.15rem .6rem; border:1px solid var(--line); border-radius:999px; max-width:34rem; overflow:hidden; white-space:nowrap; }
 .me-chip b { color:var(--text); font-weight:600; overflow:hidden; text-overflow:ellipsis; }
 .filters { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:1rem; } .filters select { flex:0 1 14rem; }
-.pdot { display:inline-block; width:.6rem; height:.6rem; border-radius:50%; background:#5b6470; margin-right:.45rem; } .pdot.game { background:var(--ok); } .pdot.site { background:var(--gold); }
+.pdot { display:inline-block; width:.6rem; height:.6rem; border-radius:50%; background:#5b6470; margin-right:.45rem; } .pdot.game { background:var(--ok); } .pdot.online { background:var(--gold); } .pdot.site { background:var(--gold); }
 .member.web .mname { font-size:.95rem; }
 /* chat */
 .chatbox { display:grid; grid-template-columns:10rem minmax(0,1fr); border:1px solid var(--line, #2a2d33); border-radius:.6rem; overflow:hidden; height:calc(100vh - 11rem); min-height:18rem; }

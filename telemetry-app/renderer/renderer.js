@@ -74,6 +74,10 @@ function renderMe(me) {
   c.title = 'Rank, division and teams are set by the site, not by this app.' + (me.perms && me.perms.length ? ' Permissions: ' + me.perms.length : '');
 }
 function renderStatus(s) {
+  const st = $('pill-status'), linked = !!(s.site && s.site.ok), inGame = linked && s.game.game === 'connected';
+  const label = inGame ? 'In-Game' : linked ? 'Online' : 'Offline';
+  st.textContent = 'Status: ' + label; st.className = 'pill status-pill ' + (inGame ? 'ingame' : linked ? 'online' : '');
+  st.title = inGame ? 'Star Citizen is running and telemetry is being shared.' : linked ? 'The app is open and linked to the website. Start Star Citizen to go In-Game.' : (s.site && s.site.text) || 'Not linked to the website — check Setup.';
   const g = $('pill-game'); g.textContent = 'Game: ' + (s.game.game === 'connected' ? 'connected' : s.game.game === 'schema' ? 'schema missing' : 'waiting'); g.className = 'pill ' + (s.game.game === 'connected' ? 'ok' : s.game.game === 'schema' ? 'bad' : '');
   g.title = s.game.text || '';
   const w = $('pill-site'); w.textContent = 'Site: ' + (s.site.text || ''); w.className = 'pill ' + (s.site.ok ? 'ok' : s.site.fatal ? 'bad' : ''); w.title = s.site.text || '';
@@ -166,7 +170,7 @@ $('envOn').addEventListener('click', async () => { const r = await window.sct.en
 $('envOff').addEventListener('click', async () => { const r = await window.sct.envRemove(); if (r.ok) refreshEnv(); else say('envState', r.error, false); });
 window.sct.onUpdate(renderUpdate); window.sct.updateGet().then(renderUpdate); refreshEnv();
 window.sct.onStatus(renderStatus); window.sct.onState(renderDash);
-window.sct.info().then((i) => { $('ver').textContent = 'v' + i.version; applySettings(i.settings); renderStatus(i.status); refreshCfg(); if (!i.settings.hasToken) document.querySelector('[data-tab=setup]').click(); });
+window.sct.info().then((i) => { $('ver').textContent = 'v' + i.version + ' beta'; applySettings(i.settings); renderStatus(i.status); refreshCfg(); if (!i.settings.hasToken) document.querySelector('[data-tab=setup]').click(); });
 
 
 // ---------- Chat (same channels and rules as the website) ----------

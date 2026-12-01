@@ -30,7 +30,7 @@ class Uploader extends EventEmitter {
     this.getConfig = opts.getConfig; this.post = opts.post || httpPost; this.appVersion = opts.appVersion || '1.0.0';
     this.minInterval = opts.minInterval || 1000; this.heartbeat = opts.heartbeat || 15000;
     this.state = null; this.lastSent = ''; this.lastSentAt = 0; this.events = []; this.prefs = null;
-    this.timer = null; this.backoff = 0; this.nextAt = 0; this.busy = false; this.fatal = null; this.gameUp = false; this.wentOffline = true;
+    this.timer = null; this.backoff = 0; this.nextAt = 0; this.busy = false; this.fatal = null; this.gameUp = false; this.wentOffline = true; this.lastPing = 0; this.pingEvery = opts.pingEvery || 30000; this.closing = false;
   }
   start() { if (!this.timer) this.timer = setInterval(() => this.tick().catch(() => {}), 250); }
   stop() { clearInterval(this.timer); this.timer = null; }
@@ -68,13 +68,19 @@ class Uploader extends EventEmitter {
   async medStatus() { return this.send({ type: 'med_status', app_version: this.appVersion }); }
   async medRequest(note) { return this.send({ type: 'med_request', note, app_version: this.appVersion }); }
   async medAct(action, id) { return this.send({ type: 'med_act', action, id, app_version: this.appVersion }); }
+  /** The app is closing: the site shows this member as Offline straight away (best effort). */
+  async goodbye() { this.closing = true; return this.send({ type: 'goodbye', app_version: this.appVersion }); }
   async setPrefs(prefs) { return this.send({ type: 'prefs', prefs, app_version: this.appVersion }); }
 
   async tick() {
     if (this.busy || this.fatal || Date.now() < this.nextAt) return;
     const cfg = this.getConfig(); if (!cfg.siteUrl || !cfg.token) return;
     if (!this.gameUp) {                                                   // game closed -> tell the site once
-      if (!this.wentOffline) { this.busy = true; try { await this.send({ type: 'offline' }); this.wentOffline = true; this.lastSent = ''; this.emit('status', { ok: true, text: 'Game not running' }); } catch (e) { this.fail(e); } finally { this.busy = false; } }
+      if (!this.wentOffline) { this.busy = true; try { await this.send({ type: 'offline' }); this.wentOffline = true; this.lastSent = ''; this.lastPing = Date.now(); this.emit('status', { ok: true, text: 'Online — waiting for the game' }); } catch (e) { this.fail(e); } finally { this.busy = false; } }
+      if (this.wentOffline && !this.closing && Date.now() - this.lastPing >= this.pingEvery) {     // app open, no game: tell the site we are Online
+        this.busy = true; this.lastPing = Date.now();
+        try { await this.send({ type: 'ping', app_version: this.appVersion }); this.emit('status', { ok: true, text: 'Online — waiting for the game' }); } catch (e) { this.fail(e); } finally { this.busy = false; }
+      }
       return;
     }
     if (!this.state) return;

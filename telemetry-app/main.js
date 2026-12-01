@@ -25,13 +25,31 @@ const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.s
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1100, height: 760, minWidth: 420, minHeight: 360, backgroundColor: '#0a1017', title: 'Stellarock Telemetry', icon: path.join(__dirname, 'build', 'icon.png'), autoHideMenuBar: true,
+    width: 1100, height: 760, minWidth: 420, minHeight: 360, backgroundColor: '#0a1017', title: 'Stellarock Telemetry (Beta)', icon: path.join(__dirname, 'build', 'icon.png'), autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('closed', () => { win = null; });
+}
+
+/** Tests the saved site address + token and shows "Linked as <name>" (retries while the network or site is not reachable yet). */
+let linkTimer = null, linkTries = 0;
+async function linkNow() {
+  clearTimeout(linkTimer);
+  if (!settings.data.siteUrl || !settings.getToken()) {
+    status.site = { ok: false, text: settings.data.tokenEnc && !settings.getToken() ? 'The saved token could not be read on this PC — paste it again in Setup' : 'Not linked yet' };
+    return send('status', status);
+  }
+  try {
+    const r = await uploader.hello(); linkTries = 0;
+    status.user = r.user; status.prefs = r.prefs; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status);
+  } catch (e) {
+    if (e.fatal) { status.site = { ok: false, fatal: true, text: e.status === 401 ? 'Rejected by the site — the token was revoked or is wrong. Create a new one.' : e.message }; send('status', status); return; }
+    status.site = { ok: false, text: 'Cannot reach the site (' + (e.message || 'network') + ') — retrying' }; send('status', status);
+    linkTimer = setTimeout(linkNow, Math.min(300000, 10000 * 2 ** Math.min(linkTries++, 5)));
+  }
 }
 
 function startServices() {
@@ -51,9 +69,10 @@ function startServices() {
   const pkgRepo = (() => { try { return require('./package.json').repository; } catch { return ''; } })();
   updater = new Updater({ currentVersion: app.getVersion(), autoUpdater: au, auto, repo: pkgRepo });
   updater.on('change', (s) => send('update', s)); updater.init();
-  const housekeeping = () => { updater.check(); if (settings.data.siteUrl && settings.getToken()) uploader.hello().catch(() => {}); };   // hello also tells us the newest version
+  const housekeeping = () => { updater.check(); if (!status.site.ok || !status.site.fatal) linkNow(); };   // hello also tells us the newest version
   setTimeout(housekeeping, 8000); setInterval(housekeeping, 60 * 60 * 1000);   // GitHub is checked every hour
-  uploader.start(); game.start();
+  // Link automatically on every launch: the saved token is read from secure storage and tested against the site, no re-saving needed.
+  linkNow(); uploader.start(); game.start();
   setInterval(() => send('state', { state: lastState, events, connected: status.game.game === 'connected' }), 250);   // UI refresh rate, independent of the 50 ms stream
 }
 function restartGame() { game.stop(); game.schemaDir = schemaDir(); game.start(); }
@@ -69,12 +88,12 @@ function registerIpc() {
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), schemaDir: schemaDir(), settings: settings.view(), status }));
   ipcMain.handle('settings:save', async (_e, patch) => {
     if (patch.siteUrl !== undefined && patch.siteUrl !== '' && !normalizeSiteUrl(patch.siteUrl)) return { ok: false, error: 'The site address must start with https://' };
-    settings.set(patch); uploader.clearFatal(); uploader.prefs = null; return { ok: true, settings: settings.view() };
+    settings.set(patch); uploader.clearFatal(); uploader.prefs = null; setTimeout(linkNow, 200); return { ok: true, settings: settings.view() };
   });
   ipcMain.handle('token:set', async (_e, token) => {
     if (token && !parseToken(token)) return { ok: false, error: 'That does not look like a device token (it starts with sctd1.).' };
     if (token && !settings.encryptionAvailable) return { ok: false, error: 'Secure storage is not available on this PC, so the token will not be saved to disk; it is kept in memory until you close the app.', kept: settings.setToken(token) };
-    settings.setToken(token || ''); uploader.clearFatal(); uploader.prefs = null; return { ok: true, settings: settings.view() };
+    settings.setToken(token || ''); uploader.clearFatal(); uploader.prefs = null; setTimeout(linkNow, 200); return { ok: true, settings: settings.view() };
   });
   ipcMain.handle('site:test', async () => {
     try { uploader.clearFatal(); const r = await uploader.hello(); status.user = r.user; status.prefs = r.prefs; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status); return { ok: true, user: r.user, prefs: r.prefs }; }
@@ -125,6 +144,6 @@ app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(
 app.on('before-quit', () => { try { game && game.stop(); uploader && uploader.setGameUp(false); } catch { /* */ } });
 app.on('window-all-closed', async () => {
   // tell the site we are going offline before quitting (best effort, 2 s max)
-  try { uploader.setGameUp(false); await Promise.race([uploader.tick(), new Promise((r) => setTimeout(r, 2000))]); } catch { /* */ }
+  try { uploader.setGameUp(false); if (settings.data.siteUrl && settings.getToken()) await Promise.race([uploader.tick().then(() => uploader.goodbye()).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]); } catch { /* */ }
   app.quit();
 });

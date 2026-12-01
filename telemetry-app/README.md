@@ -53,3 +53,9 @@ This file layout assumes the repo root is this `telemetry-app` folder. Pushes th
 ## Windows environment variable
 
 Setup → Game telemetry → **Set variable** runs the equivalent of `setx GRPC_CLIENT_SERVER_ENABLED true` (only that fixed name/value). Restart the RSI Launcher and the game afterwards.
+
+## Beta, linking and statuses
+- The app is marked **BETA** (header tag, window title, version label).
+- **Auto-link:** the device token is stored encrypted (Windows DPAPI via Electron safeStorage). On every launch the app reads it, tests it against the website and shows "Linked as <name>", retrying with backoff while the network or site is not reachable. If the saved token cannot be decrypted on this PC the Status pill says so; paste the token once more in Setup.
+- **Statuses (same on the site):** **In-Game** = Star Citizen running and telemetry active; **Online** = the app or the website is open, not in game (the app pings the site every 30 s and says goodbye when it closes); **Offline** = neither. "Show me online" off still hides you from other members.
+- The update banner lives inside the sticky header, so it can no longer slide under the menu bar, and an element with the `hidden` attribute is always hidden (the empty yellow strip).

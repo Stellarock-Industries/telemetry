@@ -198,6 +198,17 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     assert.deepStrictEqual(feed, { provider: 'github', owner: 'owner', repo: 'name' }); assert.strictEqual(checks, 1); assert.strictEqual(u.state.repo, 'owner/name');
     const bad = new Updater({ currentVersion: '1.1.0', auto: false, repo: 'a/b', fetchLatest: async () => { throw new Error('offline'); } }); bad.init(); await bad.check(); assert.strictEqual(bad.state.message, 'offline');
   });
+  await t('statuses: app open without the game pings (Online); game up sends state (In-Game); closing says goodbye', async () => {
+    const { Uploader } = require('../src/uploader'); const sent = [];
+    const u = new Uploader({ getConfig: () => ({ siteUrl: 'https://x.example', token: 'sctd1.1.' + 'a'.repeat(48), mode: 'full' }), post: async (o, h, body) => { sent.push(JSON.parse(body).type); return { status: 200, json: { ok: true, prefs: { share_online: 1 } }, headers: {} }; }, pingEvery: 50, minInterval: 1 });
+    await u.tick(); assert.deepStrictEqual(sent, ['ping']);                                      // first tick after launch, game not running
+    await u.tick(); assert.deepStrictEqual(sent, ['ping']);                                      // not again until the interval has passed
+    await new Promise((r) => setTimeout(r, 70)); await u.tick(); assert.deepStrictEqual(sent, ['ping', 'ping']);
+    u.setGameUp(true); u.setState({ ship: { name: 'Cutlass' } }); await u.tick(); assert.ok(sent.includes('hello') || sent.includes('state'));
+    assert.ok(!sent.slice(2).includes('ping'));                                                   // in game: state uploads replace the pings
+    u.setGameUp(false); await u.tick(); assert.strictEqual(sent[sent.length - 1], 'offline');
+    await u.goodbye(); assert.strictEqual(sent[sent.length - 1], 'goodbye'); const n = sent.length; await new Promise((r) => setTimeout(r, 70)); await u.tick(); assert.strictEqual(sent.length, n);   // no pings after goodbye
+  });
   await t('GRPC_CLIENT_SERVER_ENABLED: only the fixed name/value is ever passed to Windows', async () => {
     const env = require('../src/gameEnv'); const calls = [];
     const exec = (f, a, o, cb) => { calls.push([f, a]); cb(null, f === 'reg' && a[0] === 'query' ? '\r\nHKEY_CURRENT_USER\\Environment\r\n    GRPC_CLIENT_SERVER_ENABLED    REG_SZ    true\r\n' : '', ''); };
