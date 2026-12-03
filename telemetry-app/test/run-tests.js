@@ -19,10 +19,10 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     for (const bad of ['', 'x', 'sctd1.1.short', 'sctd2.1.' + 'a'.repeat(48), 'sctd1.1.' + 'G'.repeat(48)]) assert.strictEqual(parseToken(bad), null);
   });
   await t('site url must be https (http only for localhost)', () => {
-    assert.strictEqual(normalizeSiteUrl('https://jackodev.uk/'), 'https://jackodev.uk');
-    assert.strictEqual(normalizeSiteUrl('http://jackodev.uk'), null);
+    assert.strictEqual(normalizeSiteUrl('https://example.org/'), 'https://example.org');
+    assert.strictEqual(normalizeSiteUrl('http://example.org'), null);
     assert.strictEqual(normalizeSiteUrl('http://127.0.0.1:8300'), 'http://127.0.0.1:8300');
-    assert.strictEqual(normalizeSiteUrl('https://user:pw@jackodev.uk'), null);
+    assert.strictEqual(normalizeSiteUrl('https://user:pw@example.org'), null);
     assert.strictEqual(normalizeSiteUrl('ftp://x'), null);
     assert.strictEqual(normalizeSiteUrl('javascript:alert(1)'), null);
   });
@@ -208,6 +208,11 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     assert.ok(!sent.slice(2).includes('ping'));                                                   // in game: state uploads replace the pings
     u.setGameUp(false); await u.tick(); assert.strictEqual(sent[sent.length - 1], 'offline');
     await u.goodbye(); assert.strictEqual(sent[sent.length - 1], 'goodbye'); const n = sent.length; await new Promise((r) => setTimeout(r, 70)); await u.tick(); assert.strictEqual(sent.length, n);   // no pings after goodbye
+  });
+  await t('uploader: tells the app when the site announces a new address (domain move)', async () => {
+    const { Uploader } = require('../src/uploader'); const seen = [];
+    const u = new Uploader({ getConfig: () => ({ siteUrl: 'https://old.example', token: 'sctd1.1.' + 'a'.repeat(48), mode: 'full' }), post: async () => ({ status: 200, json: { ok: true, site_url: 'https://new.example', prefs: {} }, headers: {} }) });
+    u.on('site-url', (x) => seen.push(x)); await u.hello(); assert.deepStrictEqual(seen, ['https://new.example']);
   });
   await t('GRPC_CLIENT_SERVER_ENABLED: only the fixed name/value is ever passed to Windows', async () => {
     const env = require('../src/gameEnv'); const calls = [];

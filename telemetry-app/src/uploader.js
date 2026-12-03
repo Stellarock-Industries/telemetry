@@ -50,6 +50,7 @@ class Uploader extends EventEmitter {
   async send(body) {
     const r = await this.request(body);
     if (r.json && r.json.update) this.emit('update-info', r.json.update);
+    if (r.status === 200 && r.json && typeof r.json.site_url === 'string') this.emit('site-url', r.json.site_url);   // the site's own address: lets the app follow a move to a new domain
     if (r.status === 200 && r.json && r.json.me && r.json.me.name) { this.me = r.json.me; this.emit('me', this.me); }   // rank, permissions, division, teams - always read from the site     // newest / oldest-allowed version, from the site
     if (r.status === 200 && r.json && r.json.med) this.emit('med', r.json.med);                    // medics: open alerts ride along with every upload
     if (r.status === 200) { if (r.json.prefs) { this.prefs = r.json.prefs; this.emit('prefs', this.prefs); } this.backoff = 0; return r.json; }
@@ -76,17 +77,17 @@ class Uploader extends EventEmitter {
     if (this.busy || this.fatal || Date.now() < this.nextAt) return;
     const cfg = this.getConfig(); if (!cfg.siteUrl || !cfg.token) return;
     if (!this.gameUp) {                                                   // game closed -> tell the site once
-      if (!this.wentOffline) { this.busy = true; try { await this.send({ type: 'offline' }); this.wentOffline = true; this.lastSent = ''; this.lastPing = Date.now(); this.emit('status', { ok: true, text: 'Online — waiting for the game' }); } catch (e) { this.fail(e); } finally { this.busy = false; } }
+      if (!this.wentOffline) { this.busy = true; try { await this.send({ type: 'offline' }); this.wentOffline = true; this.lastSent = ''; this.lastPing = Date.now(); this.emit('status', { ok: true, text: 'Online. Waiting for the game' }); } catch (e) { this.fail(e); } finally { this.busy = false; } }
       if (this.wentOffline && !this.closing && Date.now() - this.lastPing >= this.pingEvery) {     // app open, no game: tell the site we are Online
         this.busy = true; this.lastPing = Date.now();
-        try { await this.send({ type: 'ping', app_version: this.appVersion }); this.emit('status', { ok: true, text: 'Online — waiting for the game' }); } catch (e) { this.fail(e); } finally { this.busy = false; }
+        try { await this.send({ type: 'ping', app_version: this.appVersion }); this.emit('status', { ok: true, text: 'Online. Waiting for the game' }); } catch (e) { this.fail(e); } finally { this.busy = false; }
       }
       return;
     }
     if (!this.state) return;
     if (!this.prefs) { try { this.busy = true; await this.hello(); } catch (e) { this.fail(e); return; } finally { this.busy = false; } }
     const payload = filterForUpload(this.state, this.prefs, cfg.mode);
-    if (payload === null) { this.emit('status', { ok: true, text: 'Online status hidden — nothing is being sent' }); return; }
+    if (payload === null) { this.emit('status', { ok: true, text: 'Online status hidden. Nothing is being sent' }); return; }
     const key = JSON.stringify(payload), now = Date.now();
     const changed = key !== this.lastSent;
     if (!(changed && now - this.lastSentAt >= this.minInterval) && !(now - this.lastSentAt >= this.heartbeat) && !(this.events.length && now - this.lastSentAt >= this.minInterval)) return;
@@ -95,15 +96,15 @@ class Uploader extends EventEmitter {
     try {
       await this.send({ type: 'state', app_version: this.appVersion, ...payload, events: evts });
       this.lastSent = key; this.lastSentAt = Date.now(); this.wentOffline = false;
-      this.emit('status', { ok: true, text: 'Connected — last upload ' + new Date().toLocaleTimeString() });
+      this.emit('status', { ok: true, text: 'Connected. Last upload ' + new Date().toLocaleTimeString() });
     } catch (e) { this.events.unshift(...evts); this.fail(e); }
     finally { this.busy = false; }
   }
   fail(e) {
-    if (e.fatal) { this.fatal = e; this.emit('status', { ok: false, fatal: true, text: e.status === 401 ? (e.json && e.json.server_time ? e.message : 'Rejected by the site — the token was revoked or is wrong. Create a new one.') : e.message }); return; }
+    if (e.fatal) { this.fatal = e; this.emit('status', { ok: false, fatal: true, text: e.status === 401 ? (e.json && e.json.server_time ? e.message : 'Rejected by the site. The token was revoked or is wrong. Create a new one.') : e.message }); return; }
     this.backoff = e.retryAfter ? e.retryAfter * 1000 : Math.min(30000, this.backoff ? this.backoff * 2 : 2000);
     this.nextAt = Date.now() + this.backoff;
-    this.emit('status', { ok: false, text: 'Upload failed (' + (e.message || 'network') + ') — retrying in ' + Math.round(this.backoff / 1000) + ' s' });
+    this.emit('status', { ok: false, text: 'Upload failed (' + (e.message || 'network') + '). Retrying in ' + Math.round(this.backoff / 1000) + ' s' });
   }
 }
 module.exports = { Uploader, httpPost, PATH };

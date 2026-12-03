@@ -69,7 +69,7 @@
   <section class="panel">
     <h2><span class="eyebrow">01 / Link</span>Connect to your website</h2>
     <label for="siteUrl">Website address</label>
-    <input id="siteUrl" type="url" placeholder="https://jackodev.uk" autocomplete="off" spellcheck="false">
+    <input id="siteUrl" type="url" placeholder="https://your-org-site.example" autocomplete="off" spellcheck="false">
     <label for="token">Device token <span class="muted">(from Account → Game telemetry)</span></label>
     <input id="token" type="password" placeholder="sctd1.…" autocomplete="off" spellcheck="false">
     <p class="muted" id="tokenState"></p>
@@ -90,7 +90,7 @@
     <p class="muted">Star Citizen 5.0 can run a telemetry server on this PC (127.0.0.1:2942). It is unofficial and may change between patches. The app needs the game’s <code>.proto</code> schema files to read it.</p>
     <div class="row"><button id="dlSchema" class="btn">Download schema</button><button id="openSchema" class="btn">Open schema folder</button><button id="reloadSchema" class="btn">Reload</button><span id="schemaMsg" class="msg"></span></div>
     <hr>
-    <p class="muted">Switch the game’s telemetry server on in your <code>user.cfg</code> (choose your <code>PTU</code> or <code>LIVE</code> folder — telemetry is a 5.0 feature) (a backup is made first). Restart the game afterwards.</p>
+    <p class="muted">Switch the game’s telemetry server on in your <code>user.cfg</code> (choose your <code>PTU</code> or <code>LIVE</code> folder. Telemetry is a 5.0 feature) (a backup is made first). Restart the game afterwards.</p>
     <div class="row"><select id="dirSel" class="btn" aria-label="Game folder" hidden></select><button id="pickDir" class="btn">Choose game folder</button><button id="cfgOn" class="btn">Enable in user.cfg</button><button id="cfgOff" class="btn">Disable</button></div>
     <p class="muted" id="cfgState"></p>
     <hr>

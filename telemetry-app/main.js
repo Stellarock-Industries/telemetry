@@ -39,15 +39,15 @@ let linkTimer = null, linkTries = 0;
 async function linkNow() {
   clearTimeout(linkTimer);
   if (!settings.data.siteUrl || !settings.getToken()) {
-    status.site = { ok: false, text: settings.data.tokenEnc && !settings.getToken() ? 'The saved token could not be read on this PC — paste it again in Setup' : 'Not linked yet' };
+    status.site = { ok: false, text: settings.data.tokenEnc && !settings.getToken() ? 'The saved token could not be read on this PC. Paste it again in Setup' : 'Not linked yet' };
     return send('status', status);
   }
   try {
     const r = await uploader.hello(); linkTries = 0;
     status.user = r.user; status.prefs = r.prefs; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status);
   } catch (e) {
-    if (e.fatal) { status.site = { ok: false, fatal: true, text: e.status === 401 ? 'Rejected by the site — the token was revoked or is wrong. Create a new one.' : e.message }; send('status', status); return; }
-    status.site = { ok: false, text: 'Cannot reach the site (' + (e.message || 'network') + ') — retrying' }; send('status', status);
+    if (e.fatal) { status.site = { ok: false, fatal: true, text: e.status === 401 ? 'Rejected by the site. The token was revoked or is wrong. Create a new one.' : e.message }; send('status', status); return; }
+    status.site = { ok: false, text: 'Cannot reach the site (' + (e.message || 'network') + '). Retrying' }; send('status', status);
     linkTimer = setTimeout(linkNow, Math.min(300000, 10000 * 2 ** Math.min(linkTries++, 5)));
   }
 }
@@ -60,6 +60,10 @@ function startServices() {
   game.on('events', (e) => { events = [...e.map((x) => ({ ...x, t: Date.now() })), ...events].slice(0, 30); uploader.pushEvents(e); });
   uploader.on('status', (s) => { status.site = s; send('status', status); });
   uploader.on('prefs', (p) => { status.prefs = p; send('status', status); });
+  uploader.on('site-url', (u) => {                       // the site says its address is now different (domain move): follow it
+    const n = normalizeSiteUrl(u), cur = normalizeSiteUrl(settings.data.siteUrl);
+    if (n && cur && n !== cur && n.startsWith('https://')) { settings.set({ siteUrl: n }); send('site-url', n); }
+  });
   uploader.on('update-info', (u) => updater && updater.noteSite(u));
   uploader.on('med', (m) => send('med', m));
   uploader.on('me', (m) => { status.me = m; status.user = m.name; send('status', status); });

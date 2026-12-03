@@ -57,7 +57,7 @@ function renderOrg(r) {
 }
 async function loadOrg() {
   const r = await window.sct.roster(), msg = $('org-msg');
-  if (!r.ok) { msg.hidden = false; msg.textContent = 'Could not load the org list: ' + r.error + (/https|token/i.test(r.error) ? ' — check Setup.' : ''); return; }
+  if (!r.ok) { msg.hidden = false; msg.textContent = 'Could not load the org list: ' + r.error + (/https|token/i.test(r.error) ? '. Check Setup.' : ''); return; }
   msg.hidden = true; orgLast = r;
   fillSel($('orgDiv'), 'All divisions', r.divisions || []); fillSel($('orgTeam'), 'All teams', (r.teams || []).map((t) => t.name));
   $('org-filters').hidden = !(r.divisions || []).length && !(r.teams || []).length;
@@ -77,7 +77,7 @@ function renderStatus(s) {
   const st = $('pill-status'), linked = !!(s.site && s.site.ok), inGame = linked && s.game.game === 'connected';
   const label = inGame ? 'In-Game' : linked ? 'Online' : 'Offline';
   st.textContent = 'Status: ' + label; st.className = 'pill status-pill ' + (inGame ? 'ingame' : linked ? 'online' : '');
-  st.title = inGame ? 'Star Citizen is running and telemetry is being shared.' : linked ? 'The app is open and linked to the website. Start Star Citizen to go In-Game.' : (s.site && s.site.text) || 'Not linked to the website — check Setup.';
+  st.title = inGame ? 'Star Citizen is running and telemetry is being shared.' : linked ? 'The app is open and linked to the website. Start Star Citizen to go In-Game.' : (s.site && s.site.text) || 'Not linked to the website. Check Setup.';
   const g = $('pill-game'); g.textContent = 'Game: ' + (s.game.game === 'connected' ? 'connected' : s.game.game === 'schema' ? 'schema missing' : 'waiting'); g.className = 'pill ' + (s.game.game === 'connected' ? 'ok' : s.game.game === 'schema' ? 'bad' : '');
   g.title = s.game.text || '';
   const w = $('pill-site'); w.textContent = 'Site: ' + (s.site.text || ''); w.className = 'pill ' + (s.site.ok ? 'ok' : s.site.fatal ? 'bad' : ''); w.title = s.site.text || '';
@@ -121,9 +121,9 @@ function renderDash({ state, events }) {
 // ---- setup actions ----
 async function refreshCfg() {
   const r = await window.sct.cfgStatus(); const sel = $('dirSel'); sel.textContent = '';
-  (r.found || []).forEach((d) => { const o = el('option', '', d.split('\\').slice(-1)[0] + ' — ' + d); o.value = d; o.selected = d === r.dir; sel.appendChild(o); });
+  (r.found || []).forEach((d) => { const o = el('option', '', d.split('\\').slice(-1)[0] + ': ' + d); o.value = d; o.selected = d === r.dir; sel.appendChild(o); });
   sel.hidden = (r.found || []).length < 1;
-  $('cfgState').textContent = !r.dir ? 'Game folder not found — click “Choose game folder” and pick your LIVE or PTU folder.' : r.dir + ' — ' + (r.status && r.status.enabled ? 'telemetry is ENABLED in user.cfg' : 'telemetry is not enabled');
+  $('cfgState').textContent = !r.dir ? 'Game folder not found. Click “Choose game folder” and pick your LIVE or PTU folder.' : r.dir + ': ' + (r.status && r.status.enabled ? 'telemetry is ENABLED in user.cfg' : 'telemetry is not enabled');
 }
 $('dirSel').addEventListener('change', async () => { await window.sct.useGameDir($('dirSel').value); refreshCfg(); });
 $('guideBtn').addEventListener('click', async () => { const r = await window.sct.openGuide(); if (!r.ok) { document.querySelector('[data-tab=setup]').click(); say('linkMsg', 'Enter your website address first, then the guide will open.', false); } });
@@ -143,7 +143,7 @@ $('savePrefs').addEventListener('click', async () => {
   const p = {}; document.querySelectorAll('#prefs input').forEach((c) => { p[c.dataset.key] = c.checked; });
   const r = await window.sct.savePrefs(p); if (r.ok) { prefs = r.prefs; renderPrefs(); say('prefMsg', 'Saved', true); } else say('prefMsg', r.error, false);
 });
-$('dlSchema').addEventListener('click', async () => { say('schemaMsg', 'Downloading…', true); const r = await window.sct.downloadSchema(); say('schemaMsg', r.ok ? 'Schema installed (' + r.files + ' files).' : 'Download failed: ' + r.error + ' — copy the .proto files into the schema folder instead.', r.ok); });
+$('dlSchema').addEventListener('click', async () => { say('schemaMsg', 'Downloading…', true); const r = await window.sct.downloadSchema(); say('schemaMsg', r.ok ? 'Schema installed (' + r.files + ' files).' : 'Download failed: ' + r.error + '. Copy the .proto files into the schema folder instead.', r.ok); });
 $('openGuide').addEventListener('click', async () => { const x = await window.sct.openGuide(); say('guideMsg', x.ok ? '' : x.error, false); });
 $('openSchema').addEventListener('click', () => window.sct.openSchemaFolder());
 $('reloadSchema').addEventListener('click', async () => { await window.sct.reloadSchema(); say('schemaMsg', 'Reloaded', true); });
@@ -159,14 +159,14 @@ function renderUpdate(u) {
   else if (u.state === 'downloading') text = 'Downloading update v' + u.latest + '… ' + u.percent + '%';
   else if (u.state === 'available') { text = 'A new version (v' + u.latest + ') is available.'; btn.textContent = 'Download'; btn.hidden = false; btn.onclick = () => window.sct.updateDownload(); }
   else show = false;
-  if (u.required && u.state !== 'ready' && u.state !== 'downloading') { text = (text ? text + ' ' : '') + 'This version is too old for the website — update to keep sharing.'; show = true; if (btn.hidden) { btn.textContent = u.mode === 'auto' ? 'Check now' : 'Download'; btn.hidden = false; btn.onclick = () => (u.mode === 'auto' ? window.sct.updateCheck() : window.sct.updateDownload()); } }
+  if (u.required && u.state !== 'ready' && u.state !== 'downloading') { text = (text ? text + ' ' : '') + 'This version is too old for the website. Update to keep sharing.'; show = true; if (btn.hidden) { btn.textContent = u.mode === 'auto' ? 'Check now' : 'Download'; btn.hidden = false; btn.onclick = () => (u.mode === 'auto' ? window.sct.updateCheck() : window.sct.updateDownload()); } }
   bar.hidden = !show; bar.classList.toggle('required', !!u.required); t.textContent = text;
-  const s = { idle: 'Not checked yet.', checking: 'Checking for updates…', uptodate: 'You have the latest version (v' + u.current + ').', downloading: 'Downloading v' + u.latest + '… ' + u.percent + '%', ready: 'v' + u.latest + ' is downloaded and will install when you restart.', available: 'v' + u.latest + ' is available — this copy cannot update itself, download it from the website.', error: 'Could not check for updates' + (u.message ? ' (' + u.message + ')' : '') + '.' }[u.state] || '';
+  const s = { idle: 'Not checked yet.', checking: 'Checking for updates…', uptodate: 'You have the latest version (v' + u.current + ').', downloading: 'Downloading v' + u.latest + '… ' + u.percent + '%', ready: 'v' + u.latest + ' is downloaded and will install when you restart.', available: 'v' + u.latest + ' is available. This copy cannot update itself, download it from the website.', error: 'Could not check for updates' + (u.message ? ' (' + u.message + ')' : '') + '.' }[u.state] || '';
   $('updState').textContent = s + (u.checkedAt ? ' Last checked with GitHub at ' + new Date(u.checkedAt).toLocaleTimeString() + ' (it checks every hour).' : ' It checks GitHub every hour.') + (u.mode === 'manual' && u.state !== 'available' ? ' This copy (portable or unpackaged) does not update itself; the website tells it when a newer version exists.' : '');
 }
 $('updCheck').addEventListener('click', async () => { say('updMsg', 'Checking…', true); const u = await window.sct.updateCheck(); renderUpdate(u); say('updMsg', '', true); });
-async function refreshEnv() { const e = await window.sct.envStatus(); $('envState').className = 'msg'; $('envState').textContent = !e.supported ? 'Windows only.' : e.set ? 'Set ✓' + (e.inThisApp ? '' : ' — restart the RSI Launcher and the game so they pick it up') : 'Not set'; $('envOn').disabled = $('envOff').disabled = !e.supported; }
-$('envOn').addEventListener('click', async () => { const r = await window.sct.envSet(); if (r.ok) { await refreshEnv(); say('envState', 'Set ✓ — now close the RSI Launcher and the game completely, then open them again.', true); } else say('envState', r.error, false); });
+async function refreshEnv() { const e = await window.sct.envStatus(); $('envState').className = 'msg'; $('envState').textContent = !e.supported ? 'Windows only.' : e.set ? 'Set ✓' + (e.inThisApp ? '' : '. Restart the RSI Launcher and the game so they pick it up') : 'Not set'; $('envOn').disabled = $('envOff').disabled = !e.supported; }
+$('envOn').addEventListener('click', async () => { const r = await window.sct.envSet(); if (r.ok) { await refreshEnv(); say('envState', 'Set ✓. Now close the RSI Launcher and the game completely, then open them again.', true); } else say('envState', r.error, false); });
 $('envOff').addEventListener('click', async () => { const r = await window.sct.envRemove(); if (r.ok) refreshEnv(); else say('envState', r.error, false); });
 window.sct.onUpdate(renderUpdate); window.sct.updateGet().then(renderUpdate); refreshEnv();
 window.sct.onStatus(renderStatus); window.sct.onState(renderDash);
@@ -176,11 +176,20 @@ window.sct.info().then((i) => { $('ver').textContent = 'v' + i.version + ' beta'
 // ---------- Chat (same channels and rules as the website) ----------
 let chatOpen = false, chatCur = 0, chatLast = 0, chatSeen = {}, chatBusy = false, chatMod = false;
 const chatErr = (t) => { $('chat-err').textContent = t || ''; $('chat-err').hidden = !t; };
+const DISCORD_PATH = 'M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.2.5a18 18 0 0 0-6.4 0L8.6 3a19.8 19.8 0 0 0-4.9 1.4C.6 9 -.2 13.5.2 18a20 20 0 0 0 6 3l1.3-2.1c-.7-.3-1.4-.6-2-1l.5-.4a14.2 14.2 0 0 0 12 0l.5.4c-.6.4-1.3.7-2 1l1.3 2.1a20 20 0 0 0 6-3c.5-5.2-.8-9.700-3.500-13.600ZM8.500 15.200c-1.100 0-2-1-2-2.200s.9-2.200 2-2.200 2 1 2 2.200-.9 2.200-2 2.200Zm7 0c-1.100 0-2-1-2-2.200s.9-2.200 2-2.200 2 1 2 2.200-.9 2.200-2 2.200Z';
+function discordIcon() {
+  const NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'chat-discord'); s.setAttribute('aria-label', 'Linked to Discord');
+  const t = document.createElementNS(NS, 'title'); t.textContent = 'Linked to Discord'; s.appendChild(t);
+  const p = document.createElementNS(NS, 'path'); p.setAttribute('d', DISCORD_PATH); p.setAttribute('fill', 'currentColor'); s.appendChild(p);
+  return s;
+}
 function chatDraw(chs) {
   const box = $('chat-channels'); box.textContent = '';
   let unread = 0;
   chs.forEach((c) => {
     const b = el('button', 'chat-ch' + (c.id === chatCur ? ' active' : ''), '# ' + c.name); b.type = 'button';
+    if (c.discord) b.appendChild(discordIcon());
     if (c.unread && !(chatOpen && c.id === chatCur)) { b.appendChild(el('span', 'chat-unread')); unread++; }
     b.addEventListener('click', () => { chatCur = c.id; chatLast = 0; chatSeen = {}; $('chat-log').textContent = ''; chatErr(''); chatLoad(true); });
     box.appendChild(b);
@@ -236,14 +245,14 @@ function medDraw(d) {
   medFirst = false;
   $('med-medic').hidden = !medIsMedic; const list = $('med-list'); list.textContent = ''; $('med-empty').hidden = open.length > 0;
   open.forEach((a) => {
-    const row = el('div', 'med-row'); row.appendChild(el('div', 'med-txt', medLine(a) + (a.note ? ' — ' + a.note : '')));
+    const row = el('div', 'med-row'); row.appendChild(el('div', 'med-txt', medLine(a) + (a.note ? ': ' + a.note : '')));
     if (a.status === 'claimed') row.appendChild(el('span', 'tel-rank', (a.claimed_by || 'Someone') + ' responding'));
     else { const b = el('button', 'btn primary', "I'm responding"); b.type = 'button'; b.addEventListener('click', () => medDo('claim', a.id)); row.appendChild(b); }
     const r = el('button', 'btn', 'Resolved'); r.type = 'button'; r.addEventListener('click', () => medDo('resolve', a.id)); row.appendChild(r); list.appendChild(row);
   });
   if (d.mine !== undefined) {
-    const m = $('med-mine'); m.hidden = !d.mine; m.textContent = d.mine ? (d.mine.status === 'claimed' ? (d.mine.claimed_by || 'A medic') + ' is on the way. ' : 'Waiting for a medic — they have been notified. ') : '';
-    if (d.mine) { const c = el('button', 'btn', "I'm OK — cancel"); c.type = 'button'; c.addEventListener('click', () => medDo('resolve', d.mine.id)); m.appendChild(c); }
+    const m = $('med-mine'); m.hidden = !d.mine; m.textContent = d.mine ? (d.mine.status === 'claimed' ? (d.mine.claimed_by || 'A medic') + ' is on the way. ' : 'Waiting for a medic. They have been notified. ') : '';
+    if (d.mine) { const c = el('button', 'btn', "I'm OK. Cancel"); c.type = 'button'; c.addEventListener('click', () => medDo('resolve', d.mine.id)); m.appendChild(c); }
     $('med-req').disabled = !!d.mine || d.enabled === false;
     $('med-hint').textContent = d.threshold ? 'If you share your vitals, an alert is also sent automatically when your health falls to ' + d.threshold + '%.' : '';
   }
@@ -254,3 +263,5 @@ $('med-req').addEventListener('click', async () => { $('med-req').disabled = tru
 window.sct.onMed((m) => medDraw({ alerts: m.alerts }));            // arrives with the normal uploads while in game
 window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {});
 setInterval(() => { if (!document.hidden) window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {}); }, 15000);
+
+if (window.sct && window.sct.onSiteUrl) window.sct.onSiteUrl((u) => { const i = $('siteUrl'); if (i && document.activeElement !== i) i.value = u; });

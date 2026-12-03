@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('sct', {
   pickGameDir: invoke('cfg:pick'), useGameDir: invoke('cfg:use'), openGuide: invoke('open:guide'), cfgStatus: invoke('cfg:status'), cfgSet: invoke('cfg:set'), openExternal: invoke('open:external'), openGuide: invoke('guide:open'),
   updateGet: invoke('update:get'), updateCheck: invoke('update:check'), updateInstall: invoke('update:install'), updateDownload: invoke('update:download'),
   envStatus: invoke('env:status'), envSet: invoke('env:set'), envRemove: invoke('env:remove'),
+  onSiteUrl: (cb) => ipcRenderer.on('site-url', (_e, p) => cb(p)),
   onUpdate: (cb) => ipcRenderer.on('update', (_e, p) => cb(p)),
   onState: (cb) => ipcRenderer.on('state', (_e, p) => cb(p)), onStatus: (cb) => ipcRenderer.on('status', (_e, p) => cb(p)),
 });
