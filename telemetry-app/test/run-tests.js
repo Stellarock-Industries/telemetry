@@ -165,7 +165,7 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
   await t('updater (installed build): site hint triggers a check, then download -> ready -> install', () => {
     const { EventEmitter } = require('events'); const { Updater } = require('../src/updater');
     const au = new EventEmitter(); let checks = 0, installed = null; au.checkForUpdates = async () => { checks++; }; au.quitAndInstall = (a, b) => { installed = [a, b]; };
-    const u = new Updater({ currentVersion: '1.0.3', autoUpdater: au, auto: true }); u.init(); assert.strictEqual(au.autoDownload, true);
+    const u = new Updater({ currentVersion: '1.0.2', autoUpdater: au, auto: true }); u.init(); assert.strictEqual(au.autoDownload, true);
     u.noteSite({ latest: '1.0.9', min: '1.0.5' }); assert.strictEqual(checks, 1); assert.strictEqual(u.state.required, true);
     au.emit('update-available', { version: '1.0.9' }); au.emit('download-progress', { percent: 41.6 }); assert.strictEqual(u.state.percent, 42); assert.strictEqual(u.state.state, 'downloading');
     assert.strictEqual(u.install(), false);
@@ -173,9 +173,9 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     au.emit('error', new Error('net down\nstack')); assert.strictEqual(u.state.state, 'ready');                       // a failed re-check never loses a downloaded update
   });
   await t('updater (portable): only notifies', () => {
-    const { Updater } = require('../src/updater'); const u = new Updater({ currentVersion: '1.0.3', auto: false }); u.init();
+    const { Updater } = require('../src/updater'); const u = new Updater({ currentVersion: '1.0.2', auto: false }); u.init();
     u.noteSite({ latest: '1.0.9' }); assert.strictEqual(u.state.state, 'available'); assert.strictEqual(u.install(), false);
-    u.noteSite({ latest: '1.0.3' }); assert.strictEqual(u.state.state, 'uptodate');
+    u.noteSite({ latest: '1.0.2' }); assert.strictEqual(u.state.state, 'uptodate');
   });
   await t('GitHub release lookup: parses version, release page and asset checksums; only api.github.com', async () => {
     const { latestRelease, parseRepo } = require('../src/githubRelease'); const { EventEmitter } = require('events');
