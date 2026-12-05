@@ -1,0 +1,52 @@
+# StellaRock Panels (Android)
+
+A GameGlass-style second screen for Star Citizen. You build panels from gauges, buttons, readouts and sliders, drag them around in an editor, and they show live ship and player data. Buttons can press keys on your PC.
+
+## How it connects
+
+| Mode | What it gives you | What you need |
+|---|---|---|
+| **Website** | Live state, roster, org chat, from anywhere | A device token from the website Account page, and the telemetry app running on the PC |
+| **PC (Wi-Fi)** | Same data with lower delay, plus key buttons | Phone and PC on the same network, the telemetry app's **Phone link** switched on |
+
+To pair with the PC: in the telemetry app open **Phone link**, switch it on, press **Pair a phone**, then in this app open Settings, PC link, and enter the address and the 6-digit code. The app stores its own token; the code is single use.
+
+Key buttons only work in PC mode, only on Windows, and only for the keys on the fixed list in the telemetry app. Whether Star Citizen and Easy Anti-Cheat accept injected keys has not been tested. Try it in a private session first.
+
+Traffic on the local network is plain HTTP/WebSocket (it never leaves your network, the phone token is not your account password). Do not enable the phone link on public Wi-Fi.
+
+## Build and signing, automatic
+
+`.github/workflows/android.yml` builds a signed release APK on every push to `main`, on `v*` tags and on demand, runs the type check and tests first, refuses to publish a debug-signed file, and attaches the APK and its SHA-256 to a GitHub release.
+
+### One-time signing setup
+
+Make a keystore once and keep it safe. If you lose it you can no longer update installed copies.
+
+```
+keytool -genkeypair -v -storetype PKCS12 -keystore release.keystore -alias stellarock \
+  -keyalg RSA -keysize 2048 -validity 10000
+base64 -w0 release.keystore      # macOS: base64 -i release.keystore
+```
+
+Add these repository secrets (Settings > Secrets and variables > Actions):
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | output of the base64 command |
+| `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
+| `ANDROID_KEY_ALIAS` | `stellarock` (or what you chose) |
+| `ANDROID_KEY_PASSWORD` | the key password (same as the store password for PKCS12) |
+
+Never commit the keystore (`*.keystore` is git-ignored). The version code is the workflow run number, so every build installs over the last one.
+
+## Develop
+
+```
+npm ci
+npm test            # protocol, layout and signing tests
+npx tsc --noEmit
+npx expo start      # needs a development build, the app uses native modules
+```
+
+To build locally: `npx expo prebuild --platform android` then `cd android && ./gradlew assembleRelease` (set the `STELLAROCK_*` variables from `plugins/withReleaseSigning.js` to sign, otherwise it signs with the debug key).

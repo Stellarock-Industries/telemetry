@@ -1,0 +1,103 @@
+import React, { useState } from 'react';
+import { Modal, View, Text, ScrollView, Share, StyleSheet, Pressable } from 'react-native';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as Clipboard from 'expo-clipboard';
+import { Layout } from '../core/layout';
+import { templates } from '../core/templates';
+import { PcConfig, SiteConfig, Status, pairWithPc } from '../core/connection';
+import { parseToken, normalizeSiteUrl } from '../core/signing';
+import { Btn, Chip, Field, Row, Section, Dim } from './kit';
+import { C } from './theme';
+
+export interface SettingsProps {
+  status: Status; pc: PcConfig | null; site: SiteConfig | null; layouts: Layout[]; activeId: string; version: string;
+  onPc: (c: PcConfig | null) => void; onSite: (c: SiteConfig | null) => void; onSelect: (id: string) => void; onAddTemplate: (l: Layout) => void;
+  onDelete: (id: string) => void; onRename: (id: string, name: string) => void; onImport: (text: string) => string | null; onClose: () => void;
+}
+const deviceName = () => 'Phone';
+
+function Scanner({ onCode, onClose }: { onCode: (data: string) => void; onClose: () => void }) {
+  const [perm, ask] = useCameraPermissions();
+  return (
+    <Modal visible animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: '#000' }}>
+        {perm?.granted ? <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => onCode(data)} />
+          : <View style={{ flex: 1, justifyContent: 'center', padding: 20, gap: 12 }}><Text style={{ color: C.text }}>The camera is only used to read the pairing code shown in the PC app.</Text><Btn title="Allow camera" kind="primary" onPress={() => ask()} /></View>}
+        <View style={{ position: 'absolute', top: 30, right: 16 }}><Btn title="Close" onPress={onClose} /></View>
+      </View>
+    </Modal>
+  );
+}
+
+export function Settings(p: SettingsProps) {
+  const [host, setHost] = useState(''), [port, setPort] = useState('47821'), [code, setCode] = useState(''), [pcMsg, setPcMsg] = useState(''), [scan, setScan] = useState(false), [busy, setBusy] = useState(false);
+  const [url, setUrl] = useState(p.site?.url || ''), [tok, setTok] = useState(''), [siteMsg, setSiteMsg] = useState('');
+  const [imp, setImp] = useState(''), [impMsg, setImpMsg] = useState(''), [ren, setRen] = useState('');
+  const active = p.layouts.find((l) => l.id === p.activeId);
+
+  async function pair(hosts: string[], prt: number, cd: string) {
+    setBusy(true); setPcMsg('Pairing...'); let last = '';
+    for (const h of hosts) { try { const c = await pairWithPc(h, prt, cd, deviceName()); p.onPc(c); setPcMsg('Paired with ' + h + '.'); setBusy(false); return; } catch (e: any) { last = e.message; } }
+    setPcMsg(last || 'Could not pair.'); setBusy(false);
+  }
+  function scanned(data: string) {
+    setScan(false);
+    try { const j = JSON.parse(data); if (j && j.v === 1 && Array.isArray(j.h) && Number.isInteger(j.p) && /^\d{6}$/.test(String(j.c))) { pair(j.h.filter((x: unknown) => typeof x === 'string').slice(0, 4), j.p, String(j.c)); return; } } catch { /* */ }
+    setPcMsg('That is not a Stellarock pairing code.');
+  }
+  function saveSite() {
+    const u = normalizeSiteUrl(url), t = tok.trim() || (p.site?.token ?? '');
+    if (!u) return setSiteMsg('Use the full https:// address of your org website.');
+    if (!parseToken(t)) return setSiteMsg('Paste a device token (it starts with sctd1.).');
+    p.onSite({ url: u, token: t }); setTok(''); setSiteMsg('Saved.');
+  }
+  const siteState = p.status.site === 'ok' ? 'Connected' : p.status.site === 'error' ? p.status.siteError : p.site ? 'Connecting...' : 'Not set up';
+  const pcState = p.status.pc === 'connected' ? 'Connected' + (p.status.keys ? ', keys on' : ', keys unavailable') : p.pc ? 'Looking for your PC...' : 'Not paired';
+
+  return (
+    <Modal visible animationType="slide" onRequestClose={p.onClose}>
+      <View style={{ flex: 1, backgroundColor: C.bg }}>
+        <ScrollView contentContainerStyle={{ padding: 14 }} keyboardShouldPersistTaps="handled">
+          <Row><Text style={st.title}>Settings</Text><View style={{ flex: 1 }} /><Btn title="Done" kind="primary" onPress={p.onClose} /></Row>
+
+          <Section title="PC link (live data and key presses)">
+            <Dim>Status: {pcState}</Dim>
+            {p.pc ? <Row><Dim>{p.pc.host}:{p.pc.port}</Dim><Btn title="Unpair" kind="danger" onPress={() => { p.onPc(null); setPcMsg(''); }} /></Row> : <>
+              <Dim>In the PC app open Setup, turn the phone link on and press "Pair a phone". Your phone must be on the same Wi-Fi.</Dim>
+              <Row><Btn title="Scan the QR code" kind="primary" onPress={() => setScan(true)} /></Row>
+              <Field label="Or enter the PC address" placeholder="192.168.1.20" keyboardType="numbers-and-punctuation" value={host} onChangeText={setHost} />
+              <Row><View style={{ flex: 1 }}><Field label="Port" keyboardType="numeric" value={port} onChangeText={setPort} /></View><View style={{ flex: 1 }}><Field label="6-digit code" keyboardType="numeric" maxLength={7} value={code} onChangeText={setCode} /></View></Row>
+              <Btn title={busy ? 'Pairing...' : 'Pair'} disabled={busy} onPress={() => pair([host.trim()], Number(port), code)} />
+            </>}
+            {pcMsg ? <Dim>{pcMsg}</Dim> : null}
+          </Section>
+
+          <Section title="Website link (works anywhere, data only)">
+            <Dim>Status: {siteState}</Dim>
+            <Dim>On your org website open Account, Game telemetry and create a device token for this phone.</Dim>
+            <Field label="Website address" placeholder="https://your-org-site.example" keyboardType="url" value={url} onChangeText={setUrl} />
+            <Field label={p.site ? 'Device token (leave empty to keep the saved one)' : 'Device token'} placeholder="sctd1...." secureTextEntry value={tok} onChangeText={setTok} />
+            <Row><Btn title="Paste token" onPress={async () => setTok((await Clipboard.getStringAsync()).trim())} /><Btn title="Save" kind="primary" onPress={saveSite} />{p.site ? <Btn title="Remove" kind="danger" onPress={() => { p.onSite(null); setUrl(''); setSiteMsg(''); }} /> : null}</Row>
+            {siteMsg ? <Dim>{siteMsg}</Dim> : null}
+            <Dim>The token signs every request and is kept in the phone's secure storage. Without the PC link, the website shows your last uploaded game data.</Dim>
+          </Section>
+
+          <Section title="Layouts">
+            {p.layouts.map((l) => <Row key={l.id}><Chip title={l.name} on={l.id === p.activeId} onPress={() => p.onSelect(l.id)} /><Dim>{l.pages.length} page{l.pages.length === 1 ? '' : 's'}</Dim></Row>)}
+            <Text style={st.sub}>Add from a template</Text>
+            <Row>{templates().map((t) => <Btn key={t.id} title={t.name} onPress={() => p.onAddTemplate(t)} />)}</Row>
+            {active ? <>
+              <Field label="Rename the current layout" placeholder={active.name} autoCapitalize="sentences" value={ren} onChangeText={setRen} maxLength={40} />
+              <Row><Btn title="Rename" disabled={!ren.trim()} onPress={() => { p.onRename(active.id, ren.trim()); setRen(''); }} /><Btn title="Share / export" onPress={() => Share.share({ message: JSON.stringify(active) }).catch(() => {})} />{p.layouts.length > 1 ? <Btn title="Delete" kind="danger" onPress={() => p.onDelete(active.id)} /> : null}</Row></> : null}
+            <Field label="Import a layout (paste the text someone shared)" multiline numberOfLines={4} value={imp} onChangeText={setImp} style={{ minHeight: 70, textAlignVertical: 'top' }} />
+            <Row><Btn title="Paste" onPress={async () => setImp(await Clipboard.getStringAsync())} /><Btn title="Import" kind="primary" disabled={!imp.trim()} onPress={() => { const e = p.onImport(imp); setImpMsg(e || 'Imported.'); if (!e) setImp(''); }} /></Row>
+            {impMsg ? <Dim>{impMsg}</Dim> : null}
+          </Section>
+          <Dim>Stellarock Panels {p.version}. Key presses are sent to your PC over your own network only; nothing goes through a third party.</Dim>
+        </ScrollView>
+        {scan ? <Scanner onCode={scanned} onClose={() => setScan(false)} /> : null}
+      </View>
+    </Modal>
+  );
+}
+const st = StyleSheet.create({ title: { color: C.text, fontSize: 22, fontWeight: '700' }, sub: { color: C.dim, marginTop: 10, marginBottom: 4 } });
