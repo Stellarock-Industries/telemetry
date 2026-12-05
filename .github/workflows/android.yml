@@ -1,21 +1,20 @@
 name: Android build and sign
 
-# Builds a signed release APK on every push to main that touches android-app/, on version tags, and on demand.
+# Builds a signed release APK on every push to main that touches android-app/, and on demand.
 # Needs four repository secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
 
 on:
   push:
     branches: [main]
     paths: ['android-app/**', '.github/workflows/android.yml']
-    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-release
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -38,7 +37,7 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@v3
 
       - name: Check signing secrets exist
         env:
@@ -90,12 +89,12 @@ jobs:
           echo "$OUT"
           if echo "$OUT" | grep -qi "Android Debug"; then echo "::error::APK is signed with the debug key"; exit 1; fi
           mkdir -p dist
-          cp "$APK" "dist/StellaRock-App-$APP_VERSION.apk"
-          (cd dist && sha256sum "StellaRock-App-$APP_VERSION.apk" > "StellaRock-App-$APP_VERSION.apk.sha256")
+          cp "$APK" "dist/StellaRock-Panels-$APP_VERSION.apk"
+          (cd dist && sha256sum "StellaRock-Panels-$APP_VERSION.apk" > "StellaRock-Panels-$APP_VERSION.apk.sha256")
 
       - uses: actions/upload-artifact@v4
         with:
-          name: StellaRock-App-${{ env.APP_VERSION }}
+          name: StellaRock-Panels-${{ env.APP_VERSION }}
           path: android-app/dist/*
           retention-days: 30
 
@@ -104,4 +103,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-$APP_VERSION"
-          gh release create "$TAG" dist/* --title "Stellarock App $APP_VERSION" --generate-notes --target "$GITHUB_SHA"
+          # --latest=false: the PC app and the website read /releases/latest, so an Android release must never take that place
+          gh release create "$TAG" dist/* --title "Stellarock Industries (Android) $APP_VERSION" --generate-notes --latest=false --target "$GITHUB_SHA"
