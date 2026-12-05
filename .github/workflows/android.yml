@@ -90,12 +90,12 @@ jobs:
           echo "$OUT"
           if echo "$OUT" | grep -qi "Android Debug"; then echo "::error::APK is signed with the debug key"; exit 1; fi
           mkdir -p dist
-          cp "$APK" "dist/StellaRock-Panels-$APP_VERSION.apk"
-          (cd dist && sha256sum "StellaRock-Panels-$APP_VERSION.apk" > "StellaRock-Panels-$APP_VERSION.apk.sha256")
+          cp "$APK" "dist/StellaRock-App-$APP_VERSION.apk"
+          (cd dist && sha256sum "StellaRock-App-$APP_VERSION.apk" > "StellaRock-App-$APP_VERSION.apk.sha256")
 
       - uses: actions/upload-artifact@v4
         with:
-          name: StellaRock-Panels-${{ env.APP_VERSION }}
+          name: StellaRock-App-${{ env.APP_VERSION }}
           path: android-app/dist/*
           retention-days: 30
 
@@ -104,4 +104,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-$APP_VERSION"
-          gh release create "$TAG" dist/* --title "Panels $APP_VERSION" --generate-notes --target "$GITHUB_SHA"
+          gh release create "$TAG" dist/* --title "Stellarock App $APP_VERSION" --generate-notes --target "$GITHUB_SHA"
