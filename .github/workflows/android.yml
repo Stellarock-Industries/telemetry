@@ -24,15 +24,15 @@ jobs:
       run:
         working-directory: android-app
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: android-app/package-lock.json
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -92,7 +92,7 @@ jobs:
           cp "$APK" "dist/StellaRock-Panels-$APP_VERSION.apk"
           (cd dist && sha256sum "StellaRock-Panels-$APP_VERSION.apk" > "StellaRock-Panels-$APP_VERSION.apk.sha256")
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: StellaRock-Panels-${{ env.APP_VERSION }}
           path: android-app/dist/*
