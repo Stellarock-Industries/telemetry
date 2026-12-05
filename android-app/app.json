@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "Stellarock Panels",
+    "name": "Stellarock Industries",
     "slug": "stellarock-panels",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",

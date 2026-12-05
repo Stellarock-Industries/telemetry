@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, Pressable, ScrollView, StyleSheet, BackHandler } from 'react-native';
+import { View, Text, Pressable, ScrollView, StyleSheet, BackHandler, AppState } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as NavigationBar from 'expo-navigation-bar';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { getRandomBytes } from 'expo-crypto';
 import { Connection, PcConfig, SiteConfig, Status } from './src/core/connection';
 import { Layout, Widget, WidgetType, moveWidget, resizeWidget, addWidget, blankWidget, updateWidget, removeWidget, addPage, removePage, renamePage, importLayout, LayoutError, newId } from './src/core/layout';
-import { loadSaved, saveLayouts, saveActive, savePc, saveSite } from './src/storage';
+import { loadSaved, saveLayouts, saveActive, savePc, saveSite, loadPrefs, savePrefs } from './src/storage';
 import { Canvas } from './src/ui/Canvas';
 import { WidgetEditor } from './src/ui/Editor';
 import { Settings } from './src/ui/Settings';
@@ -14,10 +16,14 @@ import { Btn, Chip } from './src/ui/kit';
 import { C } from './src/ui/theme';
 
 const VERSION: string = require('./app.json').expo.version as string;
-const TYPES: { type: WidgetType; name: string }[] = [{ type: 'button', name: 'Button' }, { type: 'readout', name: 'Readout' }, { type: 'gauge', name: 'Gauge' }, { type: 'status', name: 'Lights' }, { type: 'text', name: 'Text' }, { type: 'online', name: 'Org online' }, { type: 'page', name: 'Page link' }];
+const TYPES: { type: WidgetType; name: string }[] = [{ type: 'button', name: 'Button' }, { type: 'readout', name: 'Readout' }, { type: 'gauge', name: 'Gauge' }, { type: 'status', name: 'Lights' }, { type: 'text', name: 'Text' }, { type: 'online', name: 'Org online' }, { type: 'hologram', name: 'Ship hologram' }, { type: 'page', name: 'Page link' }];
 
-export default function App() {
+export default function App() { return <SafeAreaProvider><Main /></SafeAreaProvider>; }
+
+function Main() {
   useKeepAwake();
+  const ins = useSafeAreaInsets();
+  const [fullscreen, setFullscreen] = useState(true);
   const conn = useRef<Connection | null>(null);
   if (!conn.current) conn.current = new Connection({ fetch, WebSocket, rand: getRandomBytes, appVersion: VERSION });
   const c = conn.current;
@@ -27,6 +33,17 @@ export default function App() {
   const [pc, setPc] = useState<PcConfig | null>(null); const [site, setSite] = useState<SiteConfig | null>(null);
   const [editing, setEditing] = useState(false); const [selected, setSelected] = useState<string | null>(null); const [editor, setEditor] = useState<Widget | null>(null); const [settings, setSettings] = useState(false);
   const [toast, setToast] = useState(''); const [, force] = useState(0); const toastTimer = useRef<any>(null);
+
+  // Fullscreen: hide the Android navigation bar (it comes back for a moment on an edge swipe, then hides again).
+  useEffect(() => {
+    if (!fullscreen) { NavigationBar.setVisibilityAsync('visible').catch(() => {}); return; }
+    const hide = () => { NavigationBar.setVisibilityAsync('hidden').catch(() => {}); };
+    let timer: any; hide();
+    const sub = NavigationBar.addVisibilityListener((e) => { if (e.visibility === 'visible') { clearTimeout(timer); timer = setTimeout(hide, 2500); } });
+    const app = AppState.addEventListener('change', (st_) => { if (st_ === 'active') hide(); });
+    return () => { clearTimeout(timer); sub.remove(); app.remove(); };
+  }, [fullscreen]);
+  useEffect(() => { loadPrefs().then((p) => setFullscreen(p.fullscreen)).catch(() => {}); }, []);
 
   const say = useCallback((m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3000); }, []);
   useEffect(() => { const off = c.subscribe(() => force((n) => n + 1)); return () => { off(); }; }, [c]);
@@ -49,8 +66,8 @@ export default function App() {
 
   return (
     <View style={st.root}>
-      <StatusBar hidden />
-      <View style={st.bar}>
+      <StatusBar hidden={fullscreen} />
+      <View style={[st.bar, { paddingTop: Math.max(4, ins.top), paddingLeft: Math.max(8, ins.left), paddingRight: Math.max(8, ins.right) }]}>
         <Pressable onPress={() => setSettings(true)} style={st.menu}><Text style={st.menuText}>Settings</Text></Pressable>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }} style={{ flex: 1 }}>
           {layout.pages.map((p) => <Chip key={p.id} title={p.name} on={p.id === page.id} onPress={() => setPageId(p.id)} />)}
@@ -61,7 +78,7 @@ export default function App() {
       </View>
 
       {editing ? (
-        <View style={st.tools}>
+        <View style={[st.tools, { paddingLeft: Math.max(8, ins.left), paddingRight: Math.max(8, ins.right) }]}>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
             {TYPES.map((t) => <Btn key={t.type} title={'+ ' + t.name} onPress={() => edit((l) => addWidget(l, page.id, blankWidget(t.type, page.id, l.pages.find((p) => p.id !== page.id)?.id)), 'No free space on this page.')} />)}
             <View style={st.sep} />
@@ -74,15 +91,17 @@ export default function App() {
         </View>
       ) : null}
 
+      <View style={{ flex: 1, paddingLeft: ins.left, paddingRight: ins.right, paddingBottom: ins.bottom }}>
       <Canvas layout={layout} page={page} ctx={ctx} selectedId={selected} onSelect={setSelected}
         onMove={(id, x, y) => edit((l) => moveWidget(l, page.id, id, x, y))} onResize={(id, w, h) => edit((l) => resizeWidget(l, page.id, id, w, h), 'It does not fit there.')} />
+      </View>
       {toast ? <View style={st.toast} pointerEvents="none"><Text style={{ color: C.text }}>{toast}</Text></View> : null}
 
       {editor ? <WidgetEditor widget={editor} pages={layout.pages}
         onClose={() => setEditor(null)} onDelete={() => { if (editor.id !== '__page') edit((l) => removeWidget(l, page.id, editor.id)); setEditor(null); setSelected(null); }}
         onSave={(w) => { if (w.id === '__page') { edit((l) => renamePage(l, page.id, w.label)); setEditor(null); return null; } let bad = false; edit((l) => { const n = updateWidget(l, page.id, w); bad = !n; return n; }); if (bad) return 'Something in this widget is not valid.'; setEditor(null); return null; }} /> : null}
 
-      {settings ? <Settings status={st_} pc={pc} site={site} layouts={layouts} activeId={activeId} version={VERSION}
+      {settings ? <Settings status={st_} pc={pc} site={site} layouts={layouts} activeId={activeId} version={VERSION} fullscreen={fullscreen} onFullscreen={(on) => { setFullscreen(on); savePrefs({ fullscreen: on }).catch(() => {}); }}
         onClose={() => setSettings(false)}
         onPc={(n) => { setPc(n); savePc(n).catch(() => {}); c.configure(n, site); }}
         onSite={(n) => { setSite(n); saveSite(n).catch(() => {}); c.configure(pc, n); }}

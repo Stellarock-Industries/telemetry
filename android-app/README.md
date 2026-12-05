@@ -1,6 +1,13 @@
-# StellaRock Panels (Android)
+# Stellarock Industries (Android app)
 
 A GameGlass-style second screen for Star Citizen. You build panels from gauges, buttons, readouts and sliders, drag them around in an editor, and they show live ship and player data. Buttons can press keys on your PC.
+
+## What's in it
+
+- **Page templates:** Flight / On foot / Org, Flight / On foot, Flight / Org, and On foot / Org (Settings > Layouts > Add from a template). Layouts with Flight also get a Ship tab.
+- **Button designs:** Classic, Neon, Slab, Hex, Tactical, Round, Switch, Minimal, each with an optional icon. Gauges come as Bar, Segments or Ring. Edit mode > select a widget > Edit.
+- **Ship hologram:** a rotating wire-frame ship (drag to turn it) with hull and shield state. It is a stylised model of the same type of ship picked from its name, because the game does not send real 3D models. Pick a different model by hand in the widget editor.
+- **Fullscreen:** the Android navigation bar is hidden (swipe from the edge to peek). Turn it off in Settings > Display.
 
 ## How it connects
 

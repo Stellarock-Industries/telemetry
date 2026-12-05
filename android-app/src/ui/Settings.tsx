@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Modal, View, Text, ScrollView, Share, StyleSheet, Pressable } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Layout } from '../core/layout';
 import { templates } from '../core/templates';
 import { PcConfig, SiteConfig, Status, pairWithPc } from '../core/connection';
@@ -10,7 +11,7 @@ import { Btn, Chip, Field, Row, Section, Dim } from './kit';
 import { C } from './theme';
 
 export interface SettingsProps {
-  status: Status; pc: PcConfig | null; site: SiteConfig | null; layouts: Layout[]; activeId: string; version: string;
+  status: Status; pc: PcConfig | null; site: SiteConfig | null; layouts: Layout[]; activeId: string; version: string; fullscreen: boolean; onFullscreen: (on: boolean) => void;
   onPc: (c: PcConfig | null) => void; onSite: (c: SiteConfig | null) => void; onSelect: (id: string) => void; onAddTemplate: (l: Layout) => void;
   onDelete: (id: string) => void; onRename: (id: string, name: string) => void; onImport: (text: string) => string | null; onClose: () => void;
 }
@@ -19,7 +20,7 @@ const deviceName = () => 'Phone';
 function Scanner({ onCode, onClose }: { onCode: (data: string) => void; onClose: () => void }) {
   const [perm, ask] = useCameraPermissions();
   return (
-    <Modal visible animationType="fade" onRequestClose={onClose}>
+    <Modal visible animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: '#000' }}>
         {perm?.granted ? <CameraView style={{ flex: 1 }} facing="back" barcodeScannerSettings={{ barcodeTypes: ['qr'] }} onBarcodeScanned={({ data }) => onCode(data)} />
           : <View style={{ flex: 1, justifyContent: 'center', padding: 20, gap: 12 }}><Text style={{ color: C.text }}>The camera is only used to read the pairing code shown in the PC app.</Text><Btn title="Allow camera" kind="primary" onPress={() => ask()} /></View>}
@@ -33,7 +34,7 @@ export function Settings(p: SettingsProps) {
   const [host, setHost] = useState(''), [port, setPort] = useState('47821'), [code, setCode] = useState(''), [pcMsg, setPcMsg] = useState(''), [scan, setScan] = useState(false), [busy, setBusy] = useState(false);
   const [url, setUrl] = useState(p.site?.url || ''), [tok, setTok] = useState(''), [siteMsg, setSiteMsg] = useState('');
   const [imp, setImp] = useState(''), [impMsg, setImpMsg] = useState(''), [ren, setRen] = useState('');
-  const active = p.layouts.find((l) => l.id === p.activeId);
+  const active = p.layouts.find((l) => l.id === p.activeId); const ins = useSafeAreaInsets();
 
   async function pair(hosts: string[], prt: number, cd: string) {
     setBusy(true); setPcMsg('Pairing...'); let last = '';
@@ -55,10 +56,15 @@ export function Settings(p: SettingsProps) {
   const pcState = p.status.pc === 'connected' ? 'Connected' + (p.status.keys ? ', keys on' : ', keys unavailable') : p.pc ? 'Looking for your PC...' : 'Not paired';
 
   return (
-    <Modal visible animationType="slide" onRequestClose={p.onClose}>
+    <Modal visible animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={p.onClose}>
       <View style={{ flex: 1, backgroundColor: C.bg }}>
-        <ScrollView contentContainerStyle={{ padding: 14 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ paddingTop: Math.max(14, ins.top + 8), paddingBottom: Math.max(14, ins.bottom + 8), paddingLeft: Math.max(14, ins.left + 8), paddingRight: Math.max(14, ins.right + 8) }} keyboardShouldPersistTaps="handled">
           <Row><Text style={st.title}>Settings</Text><View style={{ flex: 1 }} /><Btn title="Done" kind="primary" onPress={p.onClose} /></Row>
+
+          <Section title="Display">
+            <Row><Chip title="Fullscreen: hide the Android navigation bar" on={p.fullscreen} onPress={() => p.onFullscreen(!p.fullscreen)} /></Row>
+            <Dim>Swipe in from the screen edge to bring the bar back for a moment. Turn this off if your phone's gestures get in the way.</Dim>
+          </Section>
 
           <Section title="PC link (live data and key presses)">
             <Dim>Status: {pcState}</Dim>
@@ -93,7 +99,7 @@ export function Settings(p: SettingsProps) {
             <Row><Btn title="Paste" onPress={async () => setImp(await Clipboard.getStringAsync())} /><Btn title="Import" kind="primary" disabled={!imp.trim()} onPress={() => { const e = p.onImport(imp); setImpMsg(e || 'Imported.'); if (!e) setImp(''); }} /></Row>
             {impMsg ? <Dim>{impMsg}</Dim> : null}
           </Section>
-          <Dim>Stellarock Panels {p.version}. Key presses are sent to your PC over your own network only; nothing goes through a third party.</Dim>
+          <Dim>Stellarock Industries {p.version}. Key presses are sent to your PC over your own network only; nothing goes through a third party.</Dim>
         </ScrollView>
         {scan ? <Scanner onCode={scanned} onClose={() => setScan(false)} /> : null}
       </View>

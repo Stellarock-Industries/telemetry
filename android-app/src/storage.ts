@@ -4,7 +4,7 @@ import { Layout, parseLayout } from './core/layout';
 import { templates } from './core/templates';
 import { PcConfig, SiteConfig } from './core/connection';
 
-const K = { layouts: 'layouts.v1', active: 'active.v1', pc: 'pc.v1', site: 'site.v1' };
+const K = { prefs: 'prefs.v1', layouts: 'layouts.v1', active: 'active.v1', pc: 'pc.v1', site: 'site.v1' };
 
 export interface Saved { layouts: Layout[]; activeId: string; pc: PcConfig | null; site: SiteConfig | null }
 
@@ -22,3 +22,7 @@ export const saveLayouts = (l: Layout[]) => AsyncStorage.setItem(K.layouts, JSON
 export const saveActive = (id: string) => AsyncStorage.setItem(K.active, id);
 export async function savePc(c: PcConfig | null) { if (c) await SecureStore.setItemAsync(K.pc, JSON.stringify(c)); else await SecureStore.deleteItemAsync(K.pc); }
 export async function saveSite(c: SiteConfig | null) { if (c) await SecureStore.setItemAsync(K.site, JSON.stringify(c)); else await SecureStore.deleteItemAsync(K.site); }
+
+export interface Prefs { fullscreen: boolean }
+export async function loadPrefs(): Promise<Prefs> { try { const p = JSON.parse((await AsyncStorage.getItem(K.prefs)) || '{}'); return { fullscreen: p.fullscreen !== false }; } catch { return { fullscreen: true }; } }
+export const savePrefs = (p: Prefs) => AsyncStorage.setItem(K.prefs, JSON.stringify(p));

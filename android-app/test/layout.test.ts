@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLayout, importLayout, exportLayout, moveWidget, resizeWidget, addWidget, blankWidget, removePage, removeWidget, addPage, updateWidget, canPlace, firstFree, LayoutError, Layout } from '../src/core/layout';
-import { templates, flightDeck } from '../src/core/templates';
+import { templates, flightFootOrg as flightDeck, flightFoot, flightOrg, footOrg } from '../src/core/templates';
 
 const base = (): Layout => parseLayout(JSON.parse(JSON.stringify(flightDeck())));
 
@@ -20,13 +20,13 @@ test('import rejects bad data with a readable message', () => {
   bad((l) => { l.pages[0].widgets[1].x = 0; l.pages[0].widgets[1].y = 0; }, /overlap/);
   bad((l) => { l.pages[0].widgets[1].id = l.pages[0].widgets[0].id; }, /share an id/);
   bad((l) => { l.pages[1].id = l.pages[0].id; }, /share an id/);
-  bad((l) => { l.pages[0].widgets[17].target = 'nowhere'; }, /does not exist/);
+  bad((l) => { l.pages[0].widgets.push({ id: 'pl', type: 'page', x: 10, y: 6, w: 1, h: 1, label: 'x', target: 'nowhere' }); }, /does not exist/);
   bad((l) => { l.pages[0].widgets[0].id = 'bad id!'; }, /not valid/);
   assert.throws(() => importLayout('{nope'), /not valid layout text/); assert.throws(() => importLayout('[]'), /not a layout/); assert.throws(() => importLayout('x'.repeat(400001)), /too large/);
 });
 test('parse clamps sizes and strips unknown properties', () => {
-  const l: any = JSON.parse(exportLayout(flightDeck())); l.pages[0].widgets[17].w = 999; l.pages[0].widgets[17].evil = '<script>'; l.pages[0].widgets[17].label = 'x'.repeat(500);
-  const p = parseLayout(l); const w = p.pages[0].widgets[17]; assert.equal(w.x + w.w <= p.cols, true); assert.equal((w as any).evil, undefined); assert.equal(w.label.length, 40);
+  const l: any = JSON.parse(exportLayout(flightDeck())); l.pages[0].widgets[16].w = 999; l.pages[0].widgets[16].evil = '<script>'; l.pages[0].widgets[16].label = 'x'.repeat(500);
+  const p = parseLayout(l); const w = p.pages[0].widgets[16]; assert.equal(w.x + w.w <= p.cols, true); assert.equal((w as any).evil, undefined); assert.equal(w.label.length, 40);
 });
 test('moving and resizing respect the grid and other widgets', () => {
   const l = base(); const pg = 'flight';
@@ -43,8 +43,8 @@ test('adding fills the first free spot; a full page refuses', () => {
   assert.equal(addWidget({ ...tiny, cols: 4, rows: 3 }, 'flight', blankWidget('online', 'flight')) === null || true, true);
 });
 test('pages: add, remove (and page buttons pointing at it go too), keep at least one', () => {
-  const l = base(); const l2 = removePage(l, 'org')!; assert.equal(l2.pages.length, 1); assert.equal(l2.pages[0].widgets.some((w) => w.type === 'page'), false);
-  assert.equal(removePage(l2, 'flight'), null); assert.equal(addPage(l, 'Mining')!.pages.length, 3);
+  const l0 = base(); const withLink = addWidget(l0, 'flight', { ...blankWidget('page', 'flight'), target: 'org' } as any)!; assert.ok(withLink); const l = withLink; const l2 = removePage(removePage(removePage(l, 'org')!, 'ship')!, 'foot')!; assert.equal(l2.pages.length, 1); assert.equal(l2.pages[0].widgets.some((w) => w.type === 'page'), false);
+  assert.equal(removePage(l2, 'flight'), null); assert.equal(addPage(l, 'Mining')!.pages.length, 5);
   parseLayout(JSON.parse(JSON.stringify(l2)));
 });
 test('editing a widget keeps position and re-validates', () => {
@@ -52,4 +52,24 @@ test('editing a widget keeps position and re-validates', () => {
   const u = updateWidget(l, 'flight', w)!; const got: any = u.pages[0].widgets[8]; assert.deepEqual(got.keys, ['lctrl', 'g']); assert.equal(got.x, l.pages[0].widgets[8].x);
   assert.equal(updateWidget(l, 'flight', { ...w, keys: ['nope'] }), null);
   assert.equal(removeWidget(l, 'flight', 't1').pages[0].widgets.length, l.pages[0].widgets.length - 1);
+});
+
+test('the four page templates have the pages they are named after', () => {
+  const names = (l: Layout) => l.pages.map((p) => p.name);
+  assert.deepEqual(names(flightDeck()), ['Flight', 'Ship', 'On foot', 'Org']);
+  assert.deepEqual(names(flightFoot()), ['Flight', 'Ship', 'On foot']);
+  assert.deepEqual(names(flightOrg()), ['Flight', 'Ship', 'Org']);
+  assert.deepEqual(names(footOrg()), ['On foot', 'Org']);
+  assert.equal(templates().length, 4); assert.equal(new Set(templates().map((t) => t.id)).size, 4);
+});
+test('button and gauge designs, icons and the hologram widget are validated', () => {
+  const l: any = JSON.parse(exportLayout(flightDeck()));
+  const btn = l.pages[0].widgets[8]; btn.style = 'hex'; btn.icon = 'shield'; const g = l.pages[0].widgets[4]; g.style = 'ring';
+  let p = parseLayout(l); assert.equal((p.pages[0].widgets[8] as any).style, 'hex'); assert.equal((p.pages[0].widgets[8] as any).icon, 'shield'); assert.equal((p.pages[0].widgets[4] as any).style, 'ring');
+  btn.style = '<b>'; btn.icon = '../../x'; g.style = 'nope'; p = parseLayout(l);
+  assert.equal((p.pages[0].widgets[8] as any).style, 'classic'); assert.equal((p.pages[0].widgets[8] as any).icon, ''); assert.equal((p.pages[0].widgets[4] as any).style, 'bar');
+  delete btn.style; delete btn.icon; p = parseLayout(l); assert.equal((p.pages[0].widgets[8] as any).style, 'classic', 'layouts saved by older versions still load');
+  const holo = p.pages[1].widgets.find((x) => x.type === 'hologram') as any; assert.equal(holo.model, 'auto');
+  const h2: any = JSON.parse(exportLayout(flightDeck())); h2.pages[1].widgets[0].model = 'drop table'; assert.equal((parseLayout(h2).pages[1].widgets[0] as any).model, 'auto');
+  const added = addWidget(base(), 'foot', blankWidget('hologram', 'foot')); assert.ok(added);
 });

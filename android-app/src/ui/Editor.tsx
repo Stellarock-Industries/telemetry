@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { Modal, View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
-import { Widget, COLORS, GaugeW, ReadoutW, ButtonW, StatusW, Page } from '../core/layout';
+import { Widget, COLORS, GaugeW, ReadoutW, ButtonW, StatusW, Page, BUTTON_STYLES, GAUGE_STYLES } from '../core/layout';
+import { ICON_IDS } from '../core/icons';
+import { MODELS, MODEL_NAMES } from '../core/hologram';
+import { Icon } from './Icon';
 import { KEY_GROUPS, keyLabel, chordLabel, MAX_CHORD } from '../core/keys';
 import { CATALOG, validPath } from '../core/bindings';
 import { Btn, Chip, Field, Row, Dim, k } from './kit';
@@ -42,13 +45,17 @@ export function WidgetEditor({ widget, pages, onSave, onDelete, onClose }: { wid
     else set({ bind: path });
   };
   return (
-    <Modal visible animationType="slide" onRequestClose={onClose}>
+    <Modal visible animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <View style={st.wrap}>
         <ScrollView contentContainerStyle={{ padding: 14 }} keyboardShouldPersistTaps="handled">
           <Text style={st.title}>Edit {w.type}</Text>
           {w.type !== 'online' ? <Field label="Label" value={w.label} maxLength={40} onChangeText={(t) => set({ label: t })} autoCapitalize="sentences" /> : null}
           <Text style={k.label}>Colour</Text><Row>{COLORS.map((c) => <Pressable key={c} onPress={() => set({ color: c })} style={[st.swatch, { backgroundColor: ACCENT[c] }, w.color === c && st.swatchOn]} />)}</Row>
           {w.type === 'button' ? <>
+            <Text style={k.label}>Design</Text><Row>{BUTTON_STYLES.map((b) => <Chip key={b} title={b[0].toUpperCase() + b.slice(1)} on={(w as ButtonW).style === b} onPress={() => set({ style: b })} />)}</Row>
+            <Text style={k.label}>Icon</Text>
+            <Row><Pressable onPress={() => set({ icon: '' })} style={[st.ico, (w as ButtonW).icon === '' && st.icoOn]}><Text style={{ color: C.dim, fontSize: 11 }}>None</Text></Pressable>
+              {ICON_IDS.map((id) => <Pressable key={id} onPress={() => set({ icon: id })} style={[st.ico, (w as ButtonW).icon === id && st.icoOn]}><Icon id={id} color={(w as ButtonW).icon === id ? C.gold : C.text} size={22} /></Pressable>)}</Row>
             <KeyPicker value={(w as ButtonW).keys} onChange={(keys) => set({ keys })} />
             <Text style={k.label}>When pressed</Text><Row><Chip title="Tap (press and release)" on={(w as ButtonW).mode === 'tap'} onPress={() => set({ mode: 'tap' })} /><Chip title="Hold while pressed" on={(w as ButtonW).mode === 'hold'} onPress={() => set({ mode: 'hold' })} /></Row>
             <DataPicker label="Light up when this is on (optional)" value={(w as ButtonW).bind} onChange={(p) => set({ bind: p })} />
@@ -67,6 +74,7 @@ export function WidgetEditor({ widget, pages, onSave, onDelete, onClose }: { wid
             <Field label="Unit" value={(w as GaugeW).unit} maxLength={10} onChangeText={(t) => set({ unit: t })} />
             <Field label="Turn red below (optional)" keyboardType="numeric" value={(w as GaugeW).warnBelow === undefined ? '' : String((w as GaugeW).warnBelow)} onChangeText={(t) => set({ warnBelow: t === '' ? undefined : numOr(t, 0) })} />
             <Field label="Turn red above (optional)" keyboardType="numeric" value={(w as GaugeW).warnAbove === undefined ? '' : String((w as GaugeW).warnAbove)} onChangeText={(t) => set({ warnAbove: t === '' ? undefined : numOr(t, 0) })} />
+            <Text style={k.label}>Design</Text><Row>{GAUGE_STYLES.map((g) => <Chip key={g} title={g[0].toUpperCase() + g.slice(1)} on={(w as GaugeW).style === g} onPress={() => set({ style: g })} />)}</Row>
             <Row><Chip title="Horizontal" on={!(w as GaugeW).vertical} onPress={() => set({ vertical: false })} /><Chip title="Vertical" on={(w as GaugeW).vertical} onPress={() => set({ vertical: true })} /></Row>
           </> : null}
           {w.type === 'status' ? <>
@@ -77,6 +85,7 @@ export function WidgetEditor({ widget, pages, onSave, onDelete, onClose }: { wid
           </> : null}
           {w.type === 'text' ? <><Text style={k.label}>Size</Text><Row>{(['sm', 'md', 'lg'] as const).map((z) => <Chip key={z} title={z === 'sm' ? 'Small' : z === 'md' ? 'Medium' : 'Large'} on={(w as any).size === z} onPress={() => set({ size: z })} />)}</Row></> : null}
           {w.type === 'page' ? <><Text style={k.label}>Goes to page</Text><Row>{pages.map((p) => <Chip key={p.id} title={p.name} on={(w as any).target === p.id} onPress={() => set({ target: p.id })} />)}</Row></> : null}
+          {w.type === 'hologram' ? <><Text style={k.label}>Model</Text><Row><Chip title="Match my ship" on={(w as any).model === 'auto'} onPress={() => set({ model: 'auto' })} />{MODELS.map((m) => <Chip key={m} title={MODEL_NAMES[m]} on={(w as any).model === m} onPress={() => set({ model: m })} />)}</Row><Dim>A stylised wire-frame picked from your ship's name. The game does not send the real 3D model, so it shows a ship of the same type, not an exact copy.</Dim></> : null}
           {w.type === 'online' ? <Dim>Shows who in your org is online and in game. Needs the website link in Settings.</Dim> : null}
           {err ? <Text style={{ color: C.warn, marginTop: 8 }}>{err}</Text> : null}
           <Row><Btn title="Save" kind="primary" onPress={() => { const e = onSave(w); if (e) setErr(e); }} /><Btn title="Cancel" onPress={onClose} /><Btn title="Delete widget" kind="danger" onPress={onDelete} /></Row>
@@ -85,4 +94,4 @@ export function WidgetEditor({ widget, pages, onSave, onDelete, onClose }: { wid
     </Modal>
   );
 }
-const st = StyleSheet.create({ wrap: { flex: 1, backgroundColor: C.bg }, title: { color: C.text, fontSize: 20, fontWeight: '700', marginBottom: 12, textTransform: 'capitalize' }, swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: 'transparent' }, swatchOn: { borderColor: '#fff' }, item: { borderWidth: 1, borderColor: C.line, borderRadius: 8, padding: 8, marginBottom: 8 } });
+const st = StyleSheet.create({ wrap: { flex: 1, backgroundColor: C.bg }, title: { color: C.text, fontSize: 20, fontWeight: '700', marginBottom: 12, textTransform: 'capitalize' }, swatch: { width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: 'transparent' }, swatchOn: { borderColor: '#fff' }, ico: { width: 40, height: 40, borderRadius: 8, borderWidth: 1, borderColor: C.line, backgroundColor: C.panel2, alignItems: 'center', justifyContent: 'center' }, icoOn: { borderColor: C.gold }, item: { borderWidth: 1, borderColor: C.line, borderRadius: 8, padding: 8, marginBottom: 8 } });

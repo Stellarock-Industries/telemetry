@@ -1,22 +1,29 @@
 // Panel layouts: pages of widgets on a grid. Plain data (JSON), validated on import, so a shared layout can never carry anything but this shape.
 import { isKey, MAX_CHORD } from './keys';
 import { validPath, Format } from './bindings';
+import { isIcon } from './icons';
+import { MODELS } from './hologram';
 
 export const LAYOUT_VERSION = 1;
 export const MAX_PAGES = 12, MAX_WIDGETS = 120;
-export const COLORS = ['gold', 'blue', 'green', 'red', 'purple', 'grey'] as const;
+export const COLORS = ['gold', 'blue', 'green', 'red', 'purple', 'grey', 'cyan', 'orange'] as const;
+export const BUTTON_STYLES = ['classic', 'neon', 'slab', 'hex', 'tactical', 'round', 'switch', 'minimal'] as const;
+export type ButtonStyle = (typeof BUTTON_STYLES)[number];
+export const GAUGE_STYLES = ['bar', 'segments', 'ring'] as const;
+export type GaugeStyle = (typeof GAUGE_STYLES)[number];
 export type Color = (typeof COLORS)[number];
 export type Orientation = 'landscape' | 'portrait' | 'auto';
 
 interface Base { id: string; x: number; y: number; w: number; h: number; label: string; color: Color }
-export interface ButtonW extends Base { type: 'button'; keys: string[]; mode: 'tap' | 'hold'; bind: string }
+export interface ButtonW extends Base { type: 'button'; keys: string[]; mode: 'tap' | 'hold'; bind: string; style: ButtonStyle; icon: string }
 export interface ReadoutW extends Base { type: 'readout'; bind: string; format: Format; unit: string; decimals: number; scale: number }
-export interface GaugeW extends Base { type: 'gauge'; bind: string; min: number; max: number; unit: string; vertical: boolean; warnBelow?: number; warnAbove?: number }
+export interface GaugeW extends Base { type: 'gauge'; bind: string; min: number; max: number; unit: string; vertical: boolean; style: GaugeStyle; warnBelow?: number; warnAbove?: number }
 export interface StatusW extends Base { type: 'status'; items: { label: string; bind: string }[] }
 export interface TextW extends Base { type: 'text'; size: 'sm' | 'md' | 'lg' }
 export interface OnlineW extends Base { type: 'online' }
+export interface HologramW extends Base { type: 'hologram'; model: string }
 export interface PageW extends Base { type: 'page'; target: string }
-export type Widget = ButtonW | ReadoutW | GaugeW | StatusW | TextW | OnlineW | PageW;
+export type Widget = ButtonW | ReadoutW | GaugeW | StatusW | TextW | OnlineW | HologramW | PageW;
 export type WidgetType = Widget['type'];
 export interface Page { id: string; name: string; widgets: Widget[] }
 export interface Layout { v: number; id: string; name: string; orientation: Orientation; cols: number; rows: number; pages: Page[] }
@@ -50,11 +57,11 @@ export function parseWidget(raw: any, cols: number, rows: number): Widget {
       if (!Array.isArray(keys) || keys.length > MAX_CHORD) fail('Keys must be a list of up to ' + MAX_CHORD + '.');
       const ks = keys.map((k: unknown) => { if (!isKey(k)) fail('Unknown key: ' + String(k).slice(0, 20)); return (k as string).toLowerCase(); });
       if (new Set(ks).size !== ks.length) fail('A key is listed twice in one button.');
-      return { ...base, type: 'button', keys: ks, mode: raw.mode === 'hold' ? 'hold' : 'tap', bind: bindOf(raw.bind, 'Indicator') };
+      return { ...base, type: 'button', keys: ks, mode: raw.mode === 'hold' ? 'hold' : 'tap', bind: bindOf(raw.bind, 'Indicator'), style: (BUTTON_STYLES as readonly string[]).includes(raw.style) ? raw.style : 'classic', icon: isIcon(raw.icon) ? raw.icon : '' };
     }
     case 'readout': return { ...base, type: 'readout', bind: bindOf(raw.bind, 'Data'), format: ['number', 'percent', 'text', 'onoff'].includes(raw.format) ? raw.format : 'number', unit: str(raw.unit, 10, 'Unit'), decimals: Math.floor(num(raw.decimals, 0, 4, 'Decimals', 0)), scale: num(raw.scale, -1e6, 1e6, 'Scale', 1) };
     case 'gauge': {
-      const g: GaugeW = { ...base, type: 'gauge', bind: bindOf(raw.bind, 'Data'), min: num(raw.min, -1e9, 1e9, 'Min', 0), max: num(raw.max, -1e9, 1e9, 'Max', 100), unit: str(raw.unit, 10, 'Unit'), vertical: raw.vertical === true };
+      const g: GaugeW = { ...base, type: 'gauge', bind: bindOf(raw.bind, 'Data'), min: num(raw.min, -1e9, 1e9, 'Min', 0), max: num(raw.max, -1e9, 1e9, 'Max', 100), unit: str(raw.unit, 10, 'Unit'), vertical: raw.vertical === true, style: (GAUGE_STYLES as readonly string[]).includes(raw.style) ? raw.style : 'bar' };
       if (g.max <= g.min) fail('Gauge max must be bigger than min.');
       if (raw.warnBelow !== undefined && raw.warnBelow !== null) g.warnBelow = num(raw.warnBelow, -1e9, 1e9, 'Warn below');
       if (raw.warnAbove !== undefined && raw.warnAbove !== null) g.warnAbove = num(raw.warnAbove, -1e9, 1e9, 'Warn above');
@@ -66,6 +73,7 @@ export function parseWidget(raw: any, cols: number, rows: number): Widget {
     }
     case 'text': return { ...base, type: 'text', size: ['sm', 'md', 'lg'].includes(raw.size) ? raw.size : 'md' };
     case 'online': return { ...base, type: 'online' };
+    case 'hologram': return { ...base, type: 'hologram', model: raw.model === 'auto' || (MODELS as readonly string[]).includes(raw.model) ? raw.model : 'auto' };
     case 'page': return { ...base, type: 'page', target: id(raw.target, 'Page target') };
     default: return fail('Unknown widget type: ' + String(raw.type).slice(0, 20));
   }
@@ -120,26 +128,31 @@ export function resizeWidget(l: Layout, pageId: string, wid: string, w: number, 
   const n = clone(l); const t = find(n, pageId)!.widgets.find((o) => o.id === wid)!; t.w = w; t.h = h; return n;
 }
 export const newId = (prefix = 'w') => prefix + Math.random().toString(36).slice(2, 9);
-export const DEFAULT_SIZE: Record<WidgetType, { w: number; h: number }> = { button: { w: 2, h: 2 }, readout: { w: 3, h: 2 }, gauge: { w: 3, h: 1 }, status: { w: 3, h: 2 }, text: { w: 3, h: 1 }, online: { w: 3, h: 3 }, page: { w: 2, h: 1 } };
+export const DEFAULT_SIZE: Record<WidgetType, { w: number; h: number }> = { button: { w: 2, h: 2 }, readout: { w: 3, h: 2 }, gauge: { w: 3, h: 1 }, status: { w: 3, h: 2 }, text: { w: 3, h: 1 }, online: { w: 3, h: 3 }, hologram: { w: 5, h: 5 }, page: { w: 2, h: 1 } };
 export function blankWidget(type: WidgetType, pageId: string, targetPage = ''): Widget {
   const b = { id: newId(), x: 0, y: 0, ...DEFAULT_SIZE[type], label: '', color: 'gold' as Color };
   switch (type) {
-    case 'button': return { ...b, type, label: 'Button', keys: [], mode: 'tap', bind: '' };
+    case 'button': return { ...b, type, label: 'Button', keys: [], mode: 'tap', bind: '', style: 'classic', icon: '' };
     case 'readout': return { ...b, type, label: 'Speed', bind: 'ship.flight.speed', format: 'number', unit: 'm/s', decimals: 0, scale: 1 };
-    case 'gauge': return { ...b, type, label: 'Hull', bind: 'ship.hull', min: 0, max: 100, unit: '%', vertical: false, warnBelow: 25 };
+    case 'gauge': return { ...b, type, label: 'Hull', bind: 'ship.hull', min: 0, max: 100, unit: '%', vertical: false, style: 'bar', warnBelow: 25 };
     case 'status': return { ...b, type, label: 'Systems', items: [{ label: 'Gear', bind: 'ship.gear' }, { label: 'Lights', bind: 'ship.lights' }] };
     case 'text': return { ...b, type, label: 'Heading', size: 'md' };
     case 'online': return { ...b, type, label: 'Org online' };
+    case 'hologram': return { ...b, type, label: 'Ship', model: 'auto' };
     case 'page': return { ...b, type, label: 'Page', target: targetPage || pageId };
   }
 }
 export function addWidget(l: Layout, pageId: string, w: Widget): Layout | null {
-  const spot = firstFree(l, pageId, w.w, w.h) ?? firstFree(l, pageId, 1, 1); if (!spot) return null;
-  const n = clone(l); const p = find(n, pageId)!;
-  if (n.pages.reduce((a, q) => a + q.widgets.length, 0) >= MAX_WIDGETS) return null;
-  const placed = { ...w, ...spot, w: Math.min(w.w, l.cols - spot.x), h: Math.min(w.h, l.rows - spot.y) };
-  if (!canPlace(l, pageId, placed)) return null;
-  p.widgets.push(placed); return n;
+  if (!find(l, pageId) || l.pages.reduce((a, q) => a + q.widgets.length, 0) >= MAX_WIDGETS) return null;
+  // Largest size that still fits, trying the requested size first and shrinking one side at a time.
+  const sizes: { w: number; h: number }[] = [];
+  for (let ww = Math.min(w.w, l.cols); ww >= 1; ww--) for (let hh = Math.min(w.h, l.rows); hh >= 1; hh--) sizes.push({ w: ww, h: hh });
+  sizes.sort((a, b) => b.w * b.h - a.w * a.h || b.w - a.w);
+  for (const sz of sizes) {
+    const spot = firstFree(l, pageId, sz.w, sz.h); if (!spot) continue;
+    const n = clone(l); find(n, pageId)!.widgets.push({ ...w, ...spot, ...sz }); return n;
+  }
+  return null;
 }
 export function updateWidget(l: Layout, pageId: string, w: Widget): Layout | null {
   const n = clone(l); const p = find(n, pageId); if (!p) return null; const i = p.widgets.findIndex((o) => o.id === w.id); if (i < 0) return null;
