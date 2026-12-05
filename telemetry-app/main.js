@@ -52,11 +52,20 @@ async function linkNow() {
   }
 }
 
+let remote = null, keyboard = null;
+function startRemote() {
+  const { RemoteLink } = require('./src/remote'); const { Keyboard } = require('./src/keys');
+  keyboard = new Keyboard();
+  remote = new RemoteLink({ dir: app.getPath('userData'), keyboard, getState: () => lastState, getStatus: () => ({ game: (status.game && status.game.game) || 'idle', siteOk: !!(status.site && status.site.ok) }),
+    qr: (text) => require('qrcode').toDataURL(text, { margin: 1, width: 240, errorCorrectionLevel: 'M' }) });
+  remote.on('devices', () => send('phone', remote.view()));
+  if (remote.cfg.enabled) remote.start().then(() => send('phone', remote.view())).catch(() => { remote.cfg.enabled = false; remote.save(); });
+}
 function startServices() {
   game = new GameClient({ schemaDir: schemaDir() });
   uploader = new Uploader({ getConfig: () => ({ siteUrl: settings.data.siteUrl, token: settings.getToken(), mode: settings.data.mode }), appVersion: app.getVersion() });
-  game.on('status', (s) => { status.game = s; uploader.setGameUp(s.game === 'connected'); send('status', status); });
-  game.on('state', (s) => { lastState = s; uploader.setState(s); });
+  game.on('status', (s) => { status.game = s; uploader.setGameUp(s.game === 'connected'); send('status', status); remote && remote.notify(); });
+  game.on('state', (s) => { lastState = s; uploader.setState(s); remote && remote.notify(); });
   game.on('events', (e) => { events = [...e.map((x) => ({ ...x, t: Date.now() })), ...events].slice(0, 30); uploader.pushEvents(e); });
   uploader.on('status', (s) => { status.site = s; send('status', status); });
   uploader.on('prefs', (p) => { status.prefs = p; send('status', status); });
@@ -111,6 +120,11 @@ function registerIpc() {
   ipcMain.handle('med:request', chatCall((note) => uploader.medRequest(String(note || '').slice(0, 200))));
   ipcMain.handle('med:act', chatCall((action, id) => uploader.medAct(action === 'claim' ? 'claim' : 'resolve', Number(id) | 0)));
   ipcMain.handle('roster:get', async () => { try { const r = await uploader.roster(); return { ok: true, members: r.members || [], ships: r.ships || [], myKey: r.my_key || null, web: r.web || [], divisions: r.divisions || [], teams: r.teams || [] }; } catch (e) { return { ok: false, error: /unknown type/i.test(e.message) ? 'Your website is running an older version that cannot list online members yet. Ask a leader to update the site (src/telemetry.php and public/api/telemetry/index.php).' : e.message }; } });
+  const phoneCall = (fn) => async (_e, ...a) => { try { return Object.assign({ ok: true }, await fn(...a)); } catch (e) { return { ok: false, error: e.message }; } };
+  ipcMain.handle('phone:get', phoneCall(() => ({ phone: remote.view() })));
+  ipcMain.handle('phone:configure', phoneCall(async (p) => ({ phone: await remote.configure({ enabled: p && p.enabled, requireGame: p && p.requireGame, port: p && p.port }) })));
+  ipcMain.handle('phone:pair', phoneCall(async () => ({ pair: await remote.pairStart(), phone: remote.view() })));
+  ipcMain.handle('phone:revoke', phoneCall((id) => ({ phone: remote.revoke(String(id || '')) })));
   ipcMain.handle('prefs:save', async (_e, prefs) => {
     try { const r = await uploader.setPrefs(prefs); status.prefs = r.prefs; send('status', status); return { ok: true, prefs: r.prefs }; } catch (e) { return { ok: false, error: e.message }; }
   });
@@ -141,11 +155,11 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   session.defaultSession.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': ["default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"] } }));
   settings = new Settings(app.getPath('userData'), safeStorage);
-  registerIpc(); createWindow(); startServices();
+  registerIpc(); createWindow(); startServices(); startRemote();
   app.on('activate', () => { if (!win) createWindow(); });
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.on('before-quit', () => { try { game && game.stop(); uploader && uploader.setGameUp(false); } catch { /* */ } });
+app.on('before-quit', () => { try { remote && remote.stop(); keyboard && keyboard.stop(); } catch { /* */ } try { game && game.stop(); uploader && uploader.setGameUp(false); } catch { /* */ } });
 app.on('window-all-closed', async () => {
   // tell the site we are going offline before quitting (best effort, 2 s max)
   try { uploader.setGameUp(false); if (settings.data.siteUrl && settings.getToken()) await Promise.race([uploader.tick().then(() => uploader.goodbye()).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]); } catch { /* */ }

@@ -1,22 +1,23 @@
 {
   "name": "stellarock-telemetry",
   "productName": "Stellarock Telemetry",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Desktop companion that reads Star Citizen 5.0 telemetry on your PC and securely shares it with your org website.",
   "main": "main.js",
   "author": "Stellarock Industries",
   "license": "UNLICENSED",
   "private": true,
-  "repository": "https://github.com/Stellarock-Industries/telemetry",
   "scripts": {
     "start": "electron .",
-    "test": "node test/run-tests.js",
+    "test": "node test/run-tests.js && node test/phone-tests.js",
     "dist": "electron-builder --win nsis portable --publish never"
   },
   "dependencies": {
     "@grpc/grpc-js": "^1.12.0",
     "@grpc/proto-loader": "^0.7.13",
-    "electron-updater": "^6.8.11"
+    "electron-updater": "^6.8.11",
+    "qrcode": "^1.5.4",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "electron": "^33.0.0",
@@ -54,10 +55,7 @@
     },
     "publish": [
       {
-        "provider": "github",
-        "owner": "Stellarock-Industries",
-        "repo": "telemetry",
-        "channel": "latest"
+        "provider": "github"
       }
     ]
   },

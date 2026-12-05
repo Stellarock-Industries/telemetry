@@ -265,3 +265,35 @@ window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {});
 setInterval(() => { if (!document.hidden) window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {}); }, 15000);
 
 if (window.sct && window.sct.onSiteUrl) window.sct.onSiteUrl((u) => { const i = $('siteUrl'); if (i && document.activeElement !== i) i.value = u; });
+
+// ---- Phone link (Setup tab) ----
+(function phoneInit() {
+  if (!window.sct || !window.sct.phoneGet) return;
+  let ph = null, pairTimer = null;
+  const dt = (t) => (t ? new Date(t).toLocaleString() : 'never');
+  function draw(p) {
+    ph = p; $('phoneOn').checked = !!p.enabled; $('phoneReq').checked = !!p.requireGame;
+    $('phoneInfo').textContent = p.running ? 'Listening on ' + (p.urls.length ? p.urls.join('  ') : 'port ' + p.port) + (p.keysAvailable ? '' : '. Key sending needs Windows.') : 'Off.';
+    $('phonePair').disabled = !p.running;
+    const list = $('phoneList'); list.textContent = '';
+    for (const d of p.devices) {
+      const row = el('div', 'phone-dev'); row.appendChild(el('span', '', d.name + '  (last seen ' + dt(d.lastSeen) + ')'));
+      const b = el('button', 'btn', 'Remove'); b.type = 'button'; b.addEventListener('click', async () => { const r = await window.sct.phoneRevoke(d.id); if (r.ok) draw(r.phone); });
+      row.appendChild(b); list.appendChild(row);
+    }
+    if (!p.devices.length) list.appendChild(el('p', 'muted', 'No phones paired yet.'));
+    if (!p.pairing) { $('phonePairBox').hidden = true; clearTimeout(pairTimer); }
+  }
+  async function cfg(patch) { const r = await window.sct.phoneConfigure(patch); if (r.ok) { draw(r.phone); say('phoneMsg', '', true); } else { say('phoneMsg', r.error, false); const g = await window.sct.phoneGet(); if (g.ok) draw(g.phone); } }
+  $('phoneOn').addEventListener('change', () => cfg({ enabled: $('phoneOn').checked }));
+  $('phoneReq').addEventListener('change', () => cfg({ requireGame: $('phoneReq').checked }));
+  $('phonePair').addEventListener('click', async () => {
+    const r = await window.sct.phonePair(); if (!r.ok) return say('phoneMsg', r.error, false);
+    say('phoneMsg', '', true); $('phoneQr').src = r.pair.qr || ''; $('phoneQr').hidden = !r.pair.qr; $('phoneCode').textContent = r.pair.code.replace(/(\d{3})(\d{3})/, '$1 $2');
+    $('phoneUrls').textContent = r.pair.urls.length ? 'Or enter ' + r.pair.urls.join(' or ') + ' in the phone app.' : 'No home-network address found. Is this PC on Wi-Fi or Ethernet?';
+    $('phonePairBox').hidden = false; draw(r.phone);
+    clearTimeout(pairTimer); pairTimer = setTimeout(() => { $('phonePairBox').hidden = true; }, Math.max(1000, r.pair.expires - Date.now()));
+  });
+  window.sct.onPhone((p) => { draw(p); if (!p.pairing) $('phonePairBox').hidden = true; });
+  window.sct.phoneGet().then((r) => { if (r.ok) draw(r.phone); });
+})();

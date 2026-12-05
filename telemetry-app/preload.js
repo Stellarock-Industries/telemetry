@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('sct', {
   downloadSchema: invoke('schema:download'), openSchemaFolder: invoke('schema:open'), reloadSchema: invoke('schema:reload'),
   pickGameDir: invoke('cfg:pick'), useGameDir: invoke('cfg:use'), openGuide: invoke('open:guide'), cfgStatus: invoke('cfg:status'), cfgSet: invoke('cfg:set'), openExternal: invoke('open:external'), openGuide: invoke('guide:open'),
   updateGet: invoke('update:get'), updateCheck: invoke('update:check'), updateInstall: invoke('update:install'), updateDownload: invoke('update:download'),
+  phoneGet: invoke('phone:get'), phoneConfigure: invoke('phone:configure'), phonePair: invoke('phone:pair'), phoneRevoke: invoke('phone:revoke'), onPhone: (cb) => ipcRenderer.on('phone', (_e, p) => cb(p)),
   envStatus: invoke('env:status'), envSet: invoke('env:set'), envRemove: invoke('env:remove'),
   onSiteUrl: (cb) => ipcRenderer.on('site-url', (_e, p) => cb(p)),
   onUpdate: (cb) => ipcRenderer.on('update', (_e, p) => cb(p)),

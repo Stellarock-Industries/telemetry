@@ -98,8 +98,20 @@
     <div class="row"><button id="envOn" class="btn">Set variable</button><button id="envOff" class="btn">Remove</button><span id="envState" class="msg"></span></div>
   </section>
 
+  <section class="panel" id="phonePanel">
+    <h2><span class="eyebrow">04 / Phone</span>Phone link (Stellarock Panels)</h2>
+    <p class="muted">Lets the Android panels app on your home Wi-Fi read your live game data and press keys for you. Off by default. It only answers devices on your own network and each phone must be paired with a code.</p>
+    <label class="check"><input type="checkbox" id="phoneOn"> Turn the phone link on</label>
+    <label class="check"><input type="checkbox" id="phoneReq"> Only send keys while Star Citizen is connected</label>
+    <p class="muted" id="phoneInfo"></p>
+    <div class="row"><button id="phonePair" class="btn primary">Pair a phone</button><span id="phoneMsg" class="msg"></span></div>
+    <div id="phonePairBox" class="pair-box" hidden><img id="phoneQr" alt="QR code for pairing" width="180" height="180"><div><div class="muted">Pairing code (5 minutes)</div><div class="pair-code" id="phoneCode"></div><div class="muted small" id="phoneUrls"></div></div></div>
+    <div id="phoneList"></div>
+    <p class="muted small">Windows may ask to allow the app through the firewall the first time: allow it on private networks only.</p>
+  </section>
+
   <section class="panel">
-    <h2><span class="eyebrow">04 / Updates</span>App updates</h2>
+    <h2><span class="eyebrow">05 / Updates</span>App updates</h2>
     <p class="muted" id="updState">Checking…</p>
     <div class="row"><button id="updCheck" class="btn">Check for updates</button><span id="updMsg" class="msg"></span></div>
   </section>

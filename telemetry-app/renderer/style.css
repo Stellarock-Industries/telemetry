@@ -109,3 +109,9 @@ select.btn { flex:1 1 12rem; min-width:0; }
 .med-row { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; padding:.5rem .7rem; border:1px solid var(--line, #2a2d33); border-radius:.5rem; margin-bottom:.4rem; } .med-txt { flex:1; min-width:10rem; overflow-wrap:anywhere; }
 
 .chat-discord { width:1rem; height:1rem; margin-left:.4rem; color:#7c8cf8; flex:none; }
+
+.check { display:flex; align-items:center; gap:.5rem; margin:.4rem 0; }
+.pair-box { display:flex; gap:1rem; align-items:center; margin:.8rem 0; padding:.8rem; border:1px solid var(--line, #3a3d44); border-radius:8px; background:#fff1; }
+.pair-box img { background:#fff; border-radius:6px; padding:4px; }
+.pair-code { font:600 2rem/1.1 ui-monospace, Consolas, monospace; letter-spacing:.25em; color:#d4a73a; }
+.phone-dev { display:flex; justify-content:space-between; align-items:center; gap:.6rem; padding:.35rem 0; border-top:1px solid var(--line, #3a3d44); }
