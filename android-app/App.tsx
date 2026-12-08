@@ -17,10 +17,13 @@ import { Btn, Chip } from './src/ui/kit';
 import { useUpdater } from './src/ui/useUpdater';
 import { dueForCheck } from './src/core/update';
 import { C } from './src/ui/theme';
+import { useBluetooth } from './src/ui/useBluetooth';
+import { OutputRouter } from './src/core/output';
+import type { OutputPref } from './src/storage';
 
 const APP_JSON_VERSION: string = require('./app.json').expo.version as string;
 const VERSION: string = Application.nativeApplicationVersion || APP_JSON_VERSION;   // the release workflow bakes e.g. 1.1.0.57 into the APK
-const TYPES: { type: WidgetType; name: string }[] = [{ type: 'button', name: 'Button' }, { type: 'readout', name: 'Readout' }, { type: 'gauge', name: 'Gauge' }, { type: 'status', name: 'Lights' }, { type: 'text', name: 'Text' }, { type: 'online', name: 'Org online' }, { type: 'hologram', name: 'Ship hologram' }, { type: 'page', name: 'Page link' }];
+const TYPES: { type: WidgetType; name: string }[] = [{ type: 'button', name: 'Button' }, { type: 'stick', name: 'Stick' }, { type: 'readout', name: 'Readout' }, { type: 'gauge', name: 'Gauge' }, { type: 'status', name: 'Lights' }, { type: 'text', name: 'Text' }, { type: 'online', name: 'Org online' }, { type: 'hologram', name: 'Ship hologram' }, { type: 'page', name: 'Page link' }];
 
 export default function App() { return <SafeAreaProvider><Main /></SafeAreaProvider>; }
 
@@ -48,11 +51,12 @@ function Main() {
     const app = AppState.addEventListener('change', (st_) => { if (st_ === 'active') hide(); });
     return () => { clearTimeout(timer); sub.remove(); app.remove(); };
   }, [fullscreen]);
-  const prefs = useRef({ fullscreen: true, autoUpdate: true, lastUpdateCheck: 0 });
+  const [output, setOutput] = useState<OutputPref>('pc'); const [btAuto, setBtAuto] = useState(false);
+  const prefs = useRef<import('./src/storage').Prefs>({ fullscreen: true, autoUpdate: true, lastUpdateCheck: 0, output: 'pc', btAuto: false });
   const putPrefs = useCallback((patch: Partial<typeof prefs.current>) => { prefs.current = { ...prefs.current, ...patch }; savePrefs(prefs.current).catch(() => {}); }, []);
   useEffect(() => {   // saved preferences, then one automatic update check (at most every 6 hours)
     loadPrefs().then((p) => {
-      prefs.current = p; setFullscreen(p.fullscreen); setAutoUpdate(p.autoUpdate); lastCheck.current = p.lastUpdateCheck;
+      prefs.current = p; setOutput(p.output); setBtAuto(p.btAuto); if (p.btAuto) bt.start().then((ok) => { if (!ok) say('Could not turn the Bluetooth controller on.'); }); setFullscreen(p.fullscreen); setAutoUpdate(p.autoUpdate); lastCheck.current = p.lastUpdateCheck;
       if (p.autoUpdate && up.enabled && dueForCheck(p.lastUpdateCheck, Date.now())) {
         up.check().then((r) => { putPrefs({ lastUpdateCheck: Date.now() }); if (r.s === 'available') say('Update available: ' + r.info.version + '. Open Settings to install.'); });
       }
@@ -60,6 +64,14 @@ function Main() {
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const say = useCallback((m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3000); }, []);
+  const routerRef = useRef<OutputRouter | null>(null);
+  const bt = useBluetooth(() => { routerRef.current?.releaseAll(); say('Bluetooth device disconnected.'); });
+  const btReady = useRef(false); btReady.current = bt.ready;
+  if (!routerRef.current) routerRef.current = new OutputRouter({ mode: () => prefs.current.output, pc: (k, m) => c.press(k, m), hid: bt.driver, hidReady: () => btReady.current, say: (m) => say(m),
+    timers: { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), clearTimeout: (h: any) => clearTimeout(h) } as any });
+  const router = routerRef.current;
+  useEffect(() => { const a = AppState.addEventListener('change', (n) => { if (n !== 'active') router.releaseAll(); }); return () => a.remove(); }, [router]);
+  useEffect(() => { router.releaseAll(); }, [pageId, router]);
   useEffect(() => { const off = c.subscribe(() => force((n) => n + 1)); return () => { off(); }; }, [c]);
   useEffect(() => { (async () => { const s = await loadSaved(); setLayouts(s.layouts); setActiveId(s.activeId); setPageId(s.layouts.find((l) => l.id === s.activeId)!.pages[0].id); setPc(s.pc); setSite(s.site); c.configure(s.pc, s.site); c.start(); setReady(true); })(); return () => c.stop(); }, [c]);
 
@@ -72,7 +84,8 @@ function Main() {
 
   const edit = (fn: (l: Layout) => Layout | null, fail = 'That does not fit there.') => { if (!layout) return; const n = fn(layout); if (!n) return say(fail); setLayouts((ls) => ls.map((l) => (l.id === n.id ? n : l))); };
   const ctx = useMemo(() => ({ state: c.state, roster: c.roster, editing, goPage: (id: string) => setPageId(id),
-    press: (keys: string[], mode: 'tap' | 'down' | 'up') => { c.press(keys, mode).catch((e) => say(e.message)); } }), [c, c.state, c.roster, editing, say]);   // eslint-disable-line react-hooks/exhaustive-deps
+    act: (w: import('./src/core/layout').ButtonW, phase: 'tap' | 'down' | 'up') => router.button(w, phase), latched: (id: string) => router.isLatched(id),
+    stick: (side: 'left' | 'right' | 'mouse', x: number, y: number) => router.stick(side, x, y) }), [c, c.state, c.roster, editing, router]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!ready || !layout || !page) return <View style={st.root}><StatusBar hidden /></View>;
   const st_: Status = c.status; const sel = page.widgets.find((w) => w.id === selected) || null;
@@ -115,7 +128,9 @@ function Main() {
         onClose={() => setEditor(null)} onDelete={() => { if (editor.id !== '__page') edit((l) => removeWidget(l, page.id, editor.id)); setEditor(null); setSelected(null); }}
         onSave={(w) => { if (w.id === '__page') { edit((l) => renamePage(l, page.id, w.label)); setEditor(null); return null; } let bad = false; edit((l) => { const n = updateWidget(l, page.id, w); bad = !n; return n; }); if (bad) return 'Something in this widget is not valid.'; setEditor(null); return null; }} /> : null}
 
-      {settings ? <Settings status={st_} pc={pc} site={site} layouts={layouts} activeId={activeId} version={VERSION} fullscreen={fullscreen} onFullscreen={(on) => { setFullscreen(on); putPrefs({ fullscreen: on }); }}
+      {settings ? <Settings bt={{ available: bt.available, state: bt.state, running: bt.running, paired: bt.paired, message: bt.message, output, auto: btAuto,
+          onOutput: (o) => { setOutput(o); putPrefs({ output: o }); }, onAuto: (on) => { setBtAuto(on); putPrefs({ btAuto: on }); }, onStart: () => { bt.start(); }, onStop: bt.stop, onConnect: bt.connect, onDisconnect: bt.disconnect, onDiscoverable: bt.discoverable, onRefresh: bt.refresh }}
+        status={st_} pc={pc} site={site} layouts={layouts} activeId={activeId} version={VERSION} fullscreen={fullscreen} onFullscreen={(on) => { setFullscreen(on); putPrefs({ fullscreen: on }); }}
         updates={{ enabled: up.enabled, state: up.state, installed: up.installed, auto: autoUpdate, onAuto: (on) => { setAutoUpdate(on); putPrefs({ autoUpdate: on }); },
           onCheck: () => { up.check().then(() => putPrefs({ lastUpdateCheck: Date.now() })); }, onInstall: () => { if ('info' in up.state && up.state.info) up.install(up.state.info); },
           onRetry: () => { if (up.state.s === 'ready') up.retryInstall(up.state.uri, up.state.info); }, onPage: () => { if ('info' in up.state && up.state.info) up.openPage(up.state.info); } }}

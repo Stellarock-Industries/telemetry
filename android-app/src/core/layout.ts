@@ -3,6 +3,7 @@ import { isKey, MAX_CHORD } from './keys';
 import { validPath, Format } from './bindings';
 import { isIcon } from './icons';
 import { MODELS } from './hologram';
+import { isPadButton } from './hid';
 
 export const LAYOUT_VERSION = 1;
 export const MAX_PAGES = 12, MAX_WIDGETS = 120;
@@ -15,7 +16,16 @@ export type Color = (typeof COLORS)[number];
 export type Orientation = 'landscape' | 'portrait' | 'auto';
 
 interface Base { id: string; x: number; y: number; w: number; h: number; label: string; color: Color }
-export interface ButtonW extends Base { type: 'button'; keys: string[]; mode: 'tap' | 'hold'; bind: string; style: ButtonStyle; icon: string }
+export const ACTION_KINDS = ['keys', 'pad', 'mouse', 'macro'] as const;
+export type ActionKind = (typeof ACTION_KINDS)[number];
+export const BUTTON_MODES = ['tap', 'hold', 'toggle'] as const;
+export type ButtonMode = (typeof BUTTON_MODES)[number];
+export const MOUSE_BUTTONS = ['left', 'right', 'middle'] as const;
+export const MAX_MACRO_STEPS = 12, MAX_MACRO_MS = 5000;
+export interface MacroStep { keys: string[]; ms: number }
+/** What a button does. kind 'keys' is the original behaviour (key combination over the PC link and/or Bluetooth); the others need the Bluetooth controller. */
+export interface ButtonW extends Base { type: 'button'; kind: ActionKind; keys: string[]; pad: string; mouse: (typeof MOUSE_BUTTONS)[number]; macro: MacroStep[]; mode: ButtonMode; bind: string; style: ButtonStyle; icon: string }
+export interface StickW extends Base { type: 'stick'; side: 'left' | 'right' | 'mouse'; invertY: boolean }
 export interface ReadoutW extends Base { type: 'readout'; bind: string; format: Format; unit: string; decimals: number; scale: number }
 export interface GaugeW extends Base { type: 'gauge'; bind: string; min: number; max: number; unit: string; vertical: boolean; style: GaugeStyle; warnBelow?: number; warnAbove?: number }
 export interface StatusW extends Base { type: 'status'; items: { label: string; bind: string }[] }
@@ -23,7 +33,7 @@ export interface TextW extends Base { type: 'text'; size: 'sm' | 'md' | 'lg' }
 export interface OnlineW extends Base { type: 'online' }
 export interface HologramW extends Base { type: 'hologram'; model: string }
 export interface PageW extends Base { type: 'page'; target: string }
-export type Widget = ButtonW | ReadoutW | GaugeW | StatusW | TextW | OnlineW | HologramW | PageW;
+export type Widget = ButtonW | StickW | ReadoutW | GaugeW | StatusW | TextW | OnlineW | HologramW | PageW;
 export type WidgetType = Widget['type'];
 export interface Page { id: string; name: string; widgets: Widget[] }
 export interface Layout { v: number; id: string; name: string; orientation: Orientation; cols: number; rows: number; pages: Page[] }
@@ -57,8 +67,17 @@ export function parseWidget(raw: any, cols: number, rows: number): Widget {
       if (!Array.isArray(keys) || keys.length > MAX_CHORD) fail('Keys must be a list of up to ' + MAX_CHORD + '.');
       const ks = keys.map((k: unknown) => { if (!isKey(k)) fail('Unknown key: ' + String(k).slice(0, 20)); return (k as string).toLowerCase(); });
       if (new Set(ks).size !== ks.length) fail('A key is listed twice in one button.');
-      return { ...base, type: 'button', keys: ks, mode: raw.mode === 'hold' ? 'hold' : 'tap', bind: bindOf(raw.bind, 'Indicator'), style: (BUTTON_STYLES as readonly string[]).includes(raw.style) ? raw.style : 'classic', icon: isIcon(raw.icon) ? raw.icon : '' };
+      const kind: ActionKind = (ACTION_KINDS as readonly string[]).includes(raw.kind) ? raw.kind : 'keys';
+      const macro: MacroStep[] = []; const mr = raw.macro === undefined || raw.macro === null ? [] : raw.macro;
+      if (!Array.isArray(mr) || mr.length > MAX_MACRO_STEPS) fail('A macro has up to ' + MAX_MACRO_STEPS + ' steps.');
+      for (const m of mr) {
+        const mk = m && m.keys === undefined ? [] : m && m.keys; if (!Array.isArray(mk) || mk.length > MAX_CHORD) fail('Each macro step holds up to ' + MAX_CHORD + ' keys.');
+        macro.push({ keys: mk.map((k: unknown) => { if (!isKey(k)) fail('Unknown key in a macro: ' + String(k).slice(0, 20)); return (k as string).toLowerCase(); }), ms: Math.floor(num(m.ms, 0, MAX_MACRO_MS, 'Macro delay', 100)) });
+      }
+      return { ...base, type: 'button', kind, keys: ks, pad: isPadButton(raw.pad) ? raw.pad : 'a', mouse: (MOUSE_BUTTONS as readonly string[]).includes(raw.mouse) ? raw.mouse : 'left', macro,
+        mode: (BUTTON_MODES as readonly string[]).includes(raw.mode) ? raw.mode : 'tap', bind: bindOf(raw.bind, 'Indicator'), style: (BUTTON_STYLES as readonly string[]).includes(raw.style) ? raw.style : 'classic', icon: isIcon(raw.icon) ? raw.icon : '' };
     }
+    case 'stick': return { ...base, type: 'stick', side: ['left', 'right', 'mouse'].includes(raw.side) ? raw.side : 'left', invertY: raw.invertY === true };
     case 'readout': return { ...base, type: 'readout', bind: bindOf(raw.bind, 'Data'), format: ['number', 'percent', 'text', 'onoff'].includes(raw.format) ? raw.format : 'number', unit: str(raw.unit, 10, 'Unit'), decimals: Math.floor(num(raw.decimals, 0, 4, 'Decimals', 0)), scale: num(raw.scale, -1e6, 1e6, 'Scale', 1) };
     case 'gauge': {
       const g: GaugeW = { ...base, type: 'gauge', bind: bindOf(raw.bind, 'Data'), min: num(raw.min, -1e9, 1e9, 'Min', 0), max: num(raw.max, -1e9, 1e9, 'Max', 100), unit: str(raw.unit, 10, 'Unit'), vertical: raw.vertical === true, style: (GAUGE_STYLES as readonly string[]).includes(raw.style) ? raw.style : 'bar' };
@@ -128,11 +147,12 @@ export function resizeWidget(l: Layout, pageId: string, wid: string, w: number, 
   const n = clone(l); const t = find(n, pageId)!.widgets.find((o) => o.id === wid)!; t.w = w; t.h = h; return n;
 }
 export const newId = (prefix = 'w') => prefix + Math.random().toString(36).slice(2, 9);
-export const DEFAULT_SIZE: Record<WidgetType, { w: number; h: number }> = { button: { w: 2, h: 2 }, readout: { w: 3, h: 2 }, gauge: { w: 3, h: 1 }, status: { w: 3, h: 2 }, text: { w: 3, h: 1 }, online: { w: 3, h: 3 }, hologram: { w: 5, h: 5 }, page: { w: 2, h: 1 } };
+export const DEFAULT_SIZE: Record<WidgetType, { w: number; h: number }> = { button: { w: 2, h: 2 }, stick: { w: 4, h: 4 }, readout: { w: 3, h: 2 }, gauge: { w: 3, h: 1 }, status: { w: 3, h: 2 }, text: { w: 3, h: 1 }, online: { w: 3, h: 3 }, hologram: { w: 5, h: 5 }, page: { w: 2, h: 1 } };
 export function blankWidget(type: WidgetType, pageId: string, targetPage = ''): Widget {
   const b = { id: newId(), x: 0, y: 0, ...DEFAULT_SIZE[type], label: '', color: 'gold' as Color };
   switch (type) {
-    case 'button': return { ...b, type, label: 'Button', keys: [], mode: 'tap', bind: '', style: 'classic', icon: '' };
+    case 'button': return { ...b, type, label: 'Button', kind: 'keys', keys: [], pad: 'a', mouse: 'left', macro: [], mode: 'tap', bind: '', style: 'classic', icon: '' };
+    case 'stick': return { ...b, type, label: 'Stick', side: 'left', invertY: false };
     case 'readout': return { ...b, type, label: 'Speed', bind: 'ship.flight.speed', format: 'number', unit: 'm/s', decimals: 0, scale: 1 };
     case 'gauge': return { ...b, type, label: 'Hull', bind: 'ship.hull', min: 0, max: 100, unit: '%', vertical: false, style: 'bar', warnBelow: 25 };
     case 'status': return { ...b, type, label: 'Systems', items: [{ label: 'Gear', bind: 'ship.gear' }, { label: 'Lights', bind: 'ship.lights' }] };

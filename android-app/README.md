@@ -66,3 +66,12 @@ When a newer version exists the app downloads the APK, checks its SHA-256 agains
 - The first install from a browser needs "Install unknown apps" allowed for that browser. Later updates need it allowed for Stellarock Industries itself; Android asks the first time.
 - The website's **Stellarock Software** page reads the same releases and shows the current version and checksum automatically.
 - The workflow lives at the repository root as `.github/workflows/android.yml` (the copy in this folder is only for reference).
+
+## Bluetooth controller
+
+The phone can act as a Bluetooth keyboard, mouse and gamepad for any PC, console or tablet (Android 9+; needs a phone whose Bluetooth supports the HID device profile).
+
+- Settings > Controller (Bluetooth): choose the output (PC link, Bluetooth, or both), turn the controller on, press Make discoverable, then pair "Stellarock Controller" from the other device's Bluetooth settings. Later, use Connect next to it in the paired list.
+- Every button in Edit mode has an Action: Keys, Gamepad button, Mouse button or Macro (up to 12 steps), and a mode: Tap, Hold or Toggle.
+- The Stick widget gives a left or right analog stick, or a mouse pointer. The "Bluetooth gamepad" template has sticks, face buttons, shoulders, triggers and a D-pad.
+- Limits: the gamepad is a generic HID pad, so games that only accept Xbox (XInput) pads will not see it; keyboard and mouse buttons work everywhere. The native module is in `modules/stellarock-hid` (Kotlin).

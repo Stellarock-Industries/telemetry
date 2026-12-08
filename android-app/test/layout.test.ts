@@ -60,7 +60,7 @@ test('the four page templates have the pages they are named after', () => {
   assert.deepEqual(names(flightFoot()), ['Flight', 'Ship', 'On foot']);
   assert.deepEqual(names(flightOrg()), ['Flight', 'Ship', 'Org']);
   assert.deepEqual(names(footOrg()), ['On foot', 'Org']);
-  assert.equal(templates().length, 4); assert.equal(new Set(templates().map((t) => t.id)).size, 4);
+  assert.equal(templates().length, 5); assert.equal(new Set(templates().map((t) => t.id)).size, 5);
 });
 test('button and gauge designs, icons and the hologram widget are validated', () => {
   const l: any = JSON.parse(exportLayout(flightDeck()));
@@ -72,4 +72,20 @@ test('button and gauge designs, icons and the hologram widget are validated', ()
   const holo = p.pages[1].widgets.find((x) => x.type === 'hologram') as any; assert.equal(holo.model, 'auto');
   const h2: any = JSON.parse(exportLayout(flightDeck())); h2.pages[1].widgets[0].model = 'drop table'; assert.equal((parseLayout(h2).pages[1].widgets[0] as any).model, 'auto');
   const added = addWidget(base(), 'foot', blankWidget('hologram', 'foot')); assert.ok(added);
+});
+
+test('button actions: kinds, toggle, macro and old layouts', () => {
+  const base = { v: 1, id: 'x', name: 'x', orientation: 'landscape', cols: 12, rows: 7 };
+  const mk = (widgets: any[]) => ({ ...base, pages: [{ id: 'p', name: 'p', widgets }] });
+  const old = parseLayout(mk([{ id: 'a', type: 'button', x: 0, y: 0, w: 2, h: 2, label: 'Gear', color: 'gold', keys: ['n'], mode: 'tap', bind: '', style: 'neon', icon: '' }]));
+  const ob = old.pages[0].widgets[0] as any; assert.equal(ob.kind, 'keys'); assert.deepEqual(ob.keys, ['n']); assert.deepEqual(ob.macro, []);
+  const l = parseLayout(mk([
+    { id: 'b', type: 'button', x: 0, y: 0, w: 2, h: 2, label: 'A', color: 'gold', kind: 'pad', pad: 'a', mode: 'toggle', keys: [], bind: '', style: 'neon', icon: '' },
+    { id: 'c', type: 'stick', x: 2, y: 0, w: 4, h: 4, label: 'L', color: 'gold', side: 'left', invertY: true },
+    { id: 'd', type: 'button', x: 6, y: 0, w: 2, h: 2, label: 'M', color: 'gold', kind: 'macro', macro: [{ keys: ['lctrl', 'a'], ms: 50 }], mode: 'tap', keys: [], bind: '', style: 'neon', icon: '' },
+  ]));
+  const [b, c, d] = l.pages[0].widgets as any[];
+  assert.equal(b.kind, 'pad'); assert.equal(b.mode, 'toggle'); assert.equal(c.type, 'stick'); assert.equal(c.invertY, true); assert.equal(d.macro.length, 1);
+  const bad = parseLayout(mk([{ id: 'e', type: 'button', x: 0, y: 0, w: 2, h: 2, label: 'x', color: 'gold', kind: 'pad', pad: 'nope', mode: 'tap', keys: [], bind: '', style: 'neon', icon: '' }]));
+  assert.equal((bad.pages[0].widgets[0] as any).pad, 'a');
 });
