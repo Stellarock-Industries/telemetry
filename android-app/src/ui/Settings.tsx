@@ -9,9 +9,11 @@ import { PcConfig, SiteConfig, Status, pairWithPc } from '../core/connection';
 import { parseToken, normalizeSiteUrl } from '../core/signing';
 import { Btn, Chip, Field, Row, Section, Dim } from './kit';
 import { C } from './theme';
+import { UpdateState } from './useUpdater';
 
 export interface SettingsProps {
   status: Status; pc: PcConfig | null; site: SiteConfig | null; layouts: Layout[]; activeId: string; version: string; fullscreen: boolean; onFullscreen: (on: boolean) => void;
+  updates: { enabled: boolean; state: UpdateState; installed: string; auto: boolean; onAuto: (on: boolean) => void; onCheck: () => void; onInstall: () => void; onRetry: () => void; onPage: () => void };
   onPc: (c: PcConfig | null) => void; onSite: (c: SiteConfig | null) => void; onSelect: (id: string) => void; onAddTemplate: (l: Layout) => void;
   onDelete: (id: string) => void; onRename: (id: string, name: string) => void; onImport: (text: string) => string | null; onClose: () => void;
 }
@@ -28,6 +30,26 @@ function Scanner({ onCode, onClose }: { onCode: (data: string) => void; onClose:
       </View>
     </Modal>
   );
+}
+
+function UpdateBlock(u: SettingsProps['updates']) {
+  const s = u.state; const info = 'info' in s ? s.info : undefined; const busy = s.s === 'checking' || s.s === 'downloading' || s.s === 'verifying';
+  const line = !u.enabled ? 'Updates are not set up in this build. Install new versions from your org website.'
+    : s.s === 'checking' ? 'Checking for updates...' : s.s === 'current' ? 'You have the latest version.' : s.s === 'available' ? 'Version ' + s.info.version + ' is available.'
+    : s.s === 'downloading' ? 'Downloading ' + s.info.version + '... ' + s.pct + '%' : s.s === 'verifying' ? 'Checking the download...' : s.s === 'ready' ? 'Downloaded and verified. If the installer did not open, press Install again.'
+    : s.s === 'error' ? s.message : 'Installed version ' + u.installed + '.';
+  return (<>
+    <Dim>Installed: {u.installed}</Dim>
+    <Dim>{line}</Dim>
+    {info && info.notes && (s.s === 'available' || s.s === 'ready') ? <Dim>What is new: {info.notes}</Dim> : null}
+    {u.enabled ? <Row>
+      {s.s === 'available' ? <Btn title={'Download and install ' + s.info.version} kind="primary" onPress={u.onInstall} /> : s.s === 'ready' ? <Btn title="Install" kind="primary" onPress={u.onRetry} /> : s.s === 'error' && s.info ? <Btn title="Try again" kind="primary" onPress={u.onInstall} /> : null}
+      <Btn title={s.s === 'checking' ? 'Checking...' : 'Check for updates'} disabled={busy} onPress={u.onCheck} />
+      {info ? <Btn title="Release page" onPress={u.onPage} /> : null}
+    </Row> : null}
+    {u.enabled ? <Row><Chip title="Check automatically when the app opens" on={u.auto} onPress={() => u.onAuto(!u.auto)} /></Row> : null}
+    {u.enabled ? <Dim>Android asks you to confirm every install, and only accepts updates signed with the same key as this app. The first time it may ask you to allow installs from Stellarock Industries.</Dim> : null}
+  </>);
 }
 
 export function Settings(p: SettingsProps) {
@@ -64,6 +86,10 @@ export function Settings(p: SettingsProps) {
           <Section title="Display">
             <Row><Chip title="Fullscreen: hide the Android navigation bar" on={p.fullscreen} onPress={() => p.onFullscreen(!p.fullscreen)} /></Row>
             <Dim>Swipe in from the screen edge to bring the bar back for a moment. Turn this off if your phone's gestures get in the way.</Dim>
+          </Section>
+
+          <Section title="App updates">
+            <UpdateBlock {...p.updates} />
           </Section>
 
           <Section title="PC link (live data and key presses)">

@@ -37,7 +37,7 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@v3
 
       - name: Check signing secrets exist
         env:
@@ -62,6 +62,9 @@ jobs:
           echo "VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
           BASE=$(node -p "require('./package.json').version")
           echo "APP_VERSION=$BASE.${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Tell the app which repository to check for updates
+        run: printf "export const UPDATE_REPO = '%s';\n" "${{ github.repository }}" > src/updateRepo.ts
 
       - name: Generate the Android project
         run: npx expo prebuild --platform android --no-install --clean
@@ -89,12 +92,12 @@ jobs:
           echo "$OUT"
           if echo "$OUT" | grep -qi "Android Debug"; then echo "::error::APK is signed with the debug key"; exit 1; fi
           mkdir -p dist
-          cp "$APK" "dist/StellaRock-Panels-$APP_VERSION.apk"
-          (cd dist && sha256sum "StellaRock-Panels-$APP_VERSION.apk" > "StellaRock-Panels-$APP_VERSION.apk.sha256")
+          cp "$APK" "dist/Stellarock-Industries-$APP_VERSION.apk"
+          (cd dist && sha256sum "Stellarock-Industries-$APP_VERSION.apk" > "Stellarock-Industries-$APP_VERSION.apk.sha256")
 
       - uses: actions/upload-artifact@v6
         with:
-          name: StellaRock-Panels-${{ env.APP_VERSION }}
+          name: Stellarock-Industries-${{ env.APP_VERSION }}
           path: android-app/dist/*
           retention-days: 30
 

@@ -57,3 +57,12 @@ npx expo start      # needs a development build, the app uses native modules
 ```
 
 To build locally: `npx expo prebuild --platform android` then `cd android && ./gradlew assembleRelease` (set the `STELLAROCK_*` variables from `plugins/withReleaseSigning.js` to sign, otherwise it signs with the debug key).
+
+## Updates (built in)
+**Settings → App updates** checks this repository's GitHub releases (tags `android-<version>`), and the app checks by itself when it opens (at most every 6 hours; you can turn that off).
+When a newer version exists the app downloads the APK, checks its SHA-256 against the `.apk.sha256` file published with the release, and only then opens Android's installer. Android asks you to confirm, and only accepts the update if it is signed with the same key as the installed app, so keep using the same keystore.
+- The workflow writes the repository name into `src/updateRepo.ts` before it builds; with that file empty the updater switches itself off.
+- The installed version is the one baked in by the workflow (for example `1.1.0.57`), so "newer" means a higher build number.
+- The first install from a browser needs "Install unknown apps" allowed for that browser. Later updates need it allowed for Stellarock Industries itself; Android asks the first time.
+- The website's **Stellarock Software** page reads the same releases and shows the current version and checksum automatically.
+- The workflow lives at the repository root as `.github/workflows/android.yml` (the copy in this folder is only for reference).

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, Text, Pressable, ScrollView, StyleSheet, BackHandler, AppState } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as NavigationBar from 'expo-navigation-bar';
+import * as Application from 'expo-application';
 import { StatusBar } from 'expo-status-bar';
 import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -13,9 +14,12 @@ import { Canvas } from './src/ui/Canvas';
 import { WidgetEditor } from './src/ui/Editor';
 import { Settings } from './src/ui/Settings';
 import { Btn, Chip } from './src/ui/kit';
+import { useUpdater } from './src/ui/useUpdater';
+import { dueForCheck } from './src/core/update';
 import { C } from './src/ui/theme';
 
-const VERSION: string = require('./app.json').expo.version as string;
+const APP_JSON_VERSION: string = require('./app.json').expo.version as string;
+const VERSION: string = Application.nativeApplicationVersion || APP_JSON_VERSION;   // the release workflow bakes e.g. 1.1.0.57 into the APK
 const TYPES: { type: WidgetType; name: string }[] = [{ type: 'button', name: 'Button' }, { type: 'readout', name: 'Readout' }, { type: 'gauge', name: 'Gauge' }, { type: 'status', name: 'Lights' }, { type: 'text', name: 'Text' }, { type: 'online', name: 'Org online' }, { type: 'hologram', name: 'Ship hologram' }, { type: 'page', name: 'Page link' }];
 
 export default function App() { return <SafeAreaProvider><Main /></SafeAreaProvider>; }
@@ -23,7 +27,8 @@ export default function App() { return <SafeAreaProvider><Main /></SafeAreaProvi
 function Main() {
   useKeepAwake();
   const ins = useSafeAreaInsets();
-  const [fullscreen, setFullscreen] = useState(true);
+  const [fullscreen, setFullscreen] = useState(true); const [autoUpdate, setAutoUpdate] = useState(true); const lastCheck = useRef(0);
+  const up = useUpdater(APP_JSON_VERSION);
   const conn = useRef<Connection | null>(null);
   if (!conn.current) conn.current = new Connection({ fetch, WebSocket, rand: getRandomBytes, appVersion: VERSION });
   const c = conn.current;
@@ -43,7 +48,16 @@ function Main() {
     const app = AppState.addEventListener('change', (st_) => { if (st_ === 'active') hide(); });
     return () => { clearTimeout(timer); sub.remove(); app.remove(); };
   }, [fullscreen]);
-  useEffect(() => { loadPrefs().then((p) => setFullscreen(p.fullscreen)).catch(() => {}); }, []);
+  const prefs = useRef({ fullscreen: true, autoUpdate: true, lastUpdateCheck: 0 });
+  const putPrefs = useCallback((patch: Partial<typeof prefs.current>) => { prefs.current = { ...prefs.current, ...patch }; savePrefs(prefs.current).catch(() => {}); }, []);
+  useEffect(() => {   // saved preferences, then one automatic update check (at most every 6 hours)
+    loadPrefs().then((p) => {
+      prefs.current = p; setFullscreen(p.fullscreen); setAutoUpdate(p.autoUpdate); lastCheck.current = p.lastUpdateCheck;
+      if (p.autoUpdate && up.enabled && dueForCheck(p.lastUpdateCheck, Date.now())) {
+        up.check().then((r) => { putPrefs({ lastUpdateCheck: Date.now() }); if (r.s === 'available') say('Update available: ' + r.info.version + '. Open Settings to install.'); });
+      }
+    }).catch(() => {});
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
   const say = useCallback((m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3000); }, []);
   useEffect(() => { const off = c.subscribe(() => force((n) => n + 1)); return () => { off(); }; }, [c]);
@@ -68,7 +82,7 @@ function Main() {
     <View style={st.root}>
       <StatusBar hidden={fullscreen} />
       <View style={[st.bar, { paddingTop: Math.max(4, ins.top), paddingLeft: Math.max(8, ins.left), paddingRight: Math.max(8, ins.right) }]}>
-        <Pressable onPress={() => setSettings(true)} style={st.menu}><Text style={st.menuText}>Settings</Text></Pressable>
+        <Pressable onPress={() => setSettings(true)} style={st.menu}><Text style={st.menuText}>Settings{up.state.s === 'available' || up.state.s === 'ready' ? '  ●' : ''}</Text></Pressable>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }} style={{ flex: 1 }}>
           {layout.pages.map((p) => <Chip key={p.id} title={p.name} on={p.id === page.id} onPress={() => setPageId(p.id)} />)}
         </ScrollView>
@@ -101,7 +115,10 @@ function Main() {
         onClose={() => setEditor(null)} onDelete={() => { if (editor.id !== '__page') edit((l) => removeWidget(l, page.id, editor.id)); setEditor(null); setSelected(null); }}
         onSave={(w) => { if (w.id === '__page') { edit((l) => renamePage(l, page.id, w.label)); setEditor(null); return null; } let bad = false; edit((l) => { const n = updateWidget(l, page.id, w); bad = !n; return n; }); if (bad) return 'Something in this widget is not valid.'; setEditor(null); return null; }} /> : null}
 
-      {settings ? <Settings status={st_} pc={pc} site={site} layouts={layouts} activeId={activeId} version={VERSION} fullscreen={fullscreen} onFullscreen={(on) => { setFullscreen(on); savePrefs({ fullscreen: on }).catch(() => {}); }}
+      {settings ? <Settings status={st_} pc={pc} site={site} layouts={layouts} activeId={activeId} version={VERSION} fullscreen={fullscreen} onFullscreen={(on) => { setFullscreen(on); putPrefs({ fullscreen: on }); }}
+        updates={{ enabled: up.enabled, state: up.state, installed: up.installed, auto: autoUpdate, onAuto: (on) => { setAutoUpdate(on); putPrefs({ autoUpdate: on }); },
+          onCheck: () => { up.check().then(() => putPrefs({ lastUpdateCheck: Date.now() })); }, onInstall: () => { if ('info' in up.state && up.state.info) up.install(up.state.info); },
+          onRetry: () => { if (up.state.s === 'ready') up.retryInstall(up.state.uri, up.state.info); }, onPage: () => { if ('info' in up.state && up.state.info) up.openPage(up.state.info); } }}
         onClose={() => setSettings(false)}
         onPc={(n) => { setPc(n); savePc(n).catch(() => {}); c.configure(n, site); }}
         onSite={(n) => { setSite(n); saveSite(n).catch(() => {}); c.configure(pc, n); }}
