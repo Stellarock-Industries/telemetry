@@ -1,3 +1,4 @@
+
 name: Android build and sign
 
 # Builds a signed release APK on every push to main that touches android-app/, and on demand.
@@ -23,6 +24,7 @@ jobs:
     defaults:
       run:
         working-directory: android-app
+
     steps:
       - uses: actions/checkout@v5
 
@@ -47,7 +49,10 @@ jobs:
           KK: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           for v in KS KP KA KK; do
-            if [ -z "${!v}" ]; then echo "::error::Missing repository secret for $v. See README.md, section Signing."; exit 1; fi
+            if [ -z "${!v}" ]; then
+              echo "::error::Missing repository secret for $v. See README.md, section Signing."
+              exit 1
+            fi
           done
 
       - run: npm ci
@@ -57,11 +62,26 @@ jobs:
           npx tsc --noEmit
           npm test
 
-      - name: Version numbers
+      - name: Increment app version
         run: |
-          echo "VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
           BASE=$(node -p "require('./package.json').version")
-          echo "APP_VERSION=$BASE.${{ github.run_number }}" >> "$GITHUB_ENV"
+
+          if [[ ! "$BASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid package.json version: $BASE"
+            exit 1
+          fi
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$BASE"
+
+          APP_VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
+
+          echo "Previous version: $BASE"
+          echo "New version: $APP_VERSION"
+
+          npm version "$APP_VERSION" --no-git-tag-version
+
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
 
       - name: Tell the app which repository to check for updates
         run: printf "export const UPDATE_REPO = '%s';\n" "${{ github.repository }}" > src/updateRepo.ts
@@ -90,9 +110,15 @@ jobs:
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n1)
           OUT=$("$APKSIGNER" verify --verbose --print-certs "$APK")
           echo "$OUT"
-          if echo "$OUT" | grep -qi "Android Debug"; then echo "::error::APK is signed with the debug key"; exit 1; fi
+
+          if echo "$OUT" | grep -qi "Android Debug"; then
+            echo "::error::APK is signed with the debug key"
+            exit 1
+          fi
+
           mkdir -p dist
           cp "$APK" "dist/Stellarock-Industries-$APP_VERSION.apk"
+
           (cd dist && sha256sum "Stellarock-Industries-$APP_VERSION.apk" > "Stellarock-Industries-$APP_VERSION.apk.sha256")
 
       - uses: actions/upload-artifact@v6
@@ -106,5 +132,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="android-$APP_VERSION"
-          # --latest=false: the PC app and the website read /releases/latest, so an Android release must never take that place
-          gh release create "$TAG" dist/* --title "Stellarock Industries (Android) $APP_VERSION" --generate-notes --latest=false --target "$GITHUB_SHA"
+
+          # --latest=false: Android releases must never replace the PC app's latest release.
+          gh release create "$TAG" dist/* \
+            --title "Stellarock Industries (Android) $APP_VERSION" \
+            --generate-notes \
+            --latest=false \
+            --target "$GITHUB_SHA"
+
+      - name: Commit updated package version
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add package.json package-lock.json
+
+          git commit -m "chore(android): bump version to $APP_VERSION [skip ci]"
+
+          git push origin HEAD:main
