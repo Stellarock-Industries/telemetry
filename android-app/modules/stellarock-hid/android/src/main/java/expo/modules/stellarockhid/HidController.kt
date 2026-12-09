@@ -26,18 +26,26 @@ class HidController(private val context: Context, private val onChange: () -> Un
   private var descriptor: ByteArray = ByteArray(0)
   private var appName = "Stellarock Controller"
   private var wanted = false
+  var connecting = false; private set
+  var error = ""; private set
 
   private val callback = object : BluetoothHidDevice.Callback() {
     override fun onAppStatusChanged(pluggedDevice: BluetoothDevice?, registered: Boolean) {
       this@HidController.registered = registered
+      error = if (registered || !wanted) "" else "Android did not accept the controller. Another Bluetooth keyboard or controller app may be using it, or this phone does not allow it."
+      if (registered && pluggedDevice != null) host = pluggedDevice
       onChange()
     }
 
     override fun onConnectionStateChanged(device: BluetoothDevice?, state: Int) {
-      if (state == BluetoothProfile.STATE_CONNECTED) {
-        host = device
-      } else if (state == BluetoothProfile.STATE_DISCONNECTED && device != null && device.address == host?.address) {
-        host = null
+      if (state == BluetoothProfile.STATE_CONNECTING) {
+        connecting = true; error = ""
+      } else if (state == BluetoothProfile.STATE_CONNECTED) {
+        connecting = false; error = ""; host = device
+      } else if (state == BluetoothProfile.STATE_DISCONNECTED) {
+        if (connecting) error = "The connection to " + (device?.name ?: "the device") + " failed. Make sure it is paired, then connect from the PC's Bluetooth settings instead."
+        connecting = false
+        if (device != null && device.address == host?.address) host = null
       }
       onChange()
     }
@@ -69,7 +77,8 @@ class HidController(private val context: Context, private val onChange: () -> Un
   private fun registerApp() {
     val proxy = hid ?: return
     val sdp = BluetoothHidDeviceAppSdpSettings(appName, "Stellarock controller", "Stellarock", BluetoothHidDevice.SUBCLASS1_COMBO, descriptor)
-    proxy.registerApp(sdp, null, null, executor, callback)
+    val ok = proxy.registerApp(sdp, null, null, executor, callback)
+    if (!ok) { error = "Android refused to register the controller."; onChange() }
   }
 
   /** Starts the HID profile and registers the descriptor. Returns false when this phone has no Bluetooth or its Bluetooth stack has no HID device profile. */
@@ -112,7 +121,13 @@ class HidController(private val context: Context, private val onChange: () -> Un
     val a = adapter ?: return false
     val proxy = hid ?: return false
     if (!BluetoothAdapter.checkBluetoothAddress(address)) return false
-    return proxy.connect(a.getRemoteDevice(address))
+    if (!registered) { error = "The controller is not ready yet. Wait a moment and try again."; onChange(); return false }
+    val dev = a.getRemoteDevice(address)
+    if (dev.bondState != BluetoothDevice.BOND_BONDED) { error = "That device is not paired yet. Pair it first."; onChange(); return false }
+    error = ""
+    val ok = proxy.connect(dev)
+    if (!ok) { error = "Android could not start the connection."; onChange() }
+    return ok
   }
 
   fun disconnect(): Boolean {

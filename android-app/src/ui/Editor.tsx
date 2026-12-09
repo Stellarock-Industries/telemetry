@@ -7,7 +7,7 @@ import { MODELS, MODEL_NAMES } from '../core/hologram';
 import { Icon } from './Icon';
 import { KEY_GROUPS, keyLabel, chordLabel, MAX_CHORD } from '../core/keys';
 import { CATALOG, validPath } from '../core/bindings';
-import { Btn, Chip, Field, Row, Dim, k } from './kit';
+import { Btn, Chip, Field, Row, Dim, Toast, k } from './kit';
 import { ACCENT, C } from './theme';
 
 function KeyPicker({ value, onChange }: { value: string[]; onChange: (k: string[]) => void }) {
@@ -59,7 +59,7 @@ function DataPicker({ value, onChange, label = 'Data' }: { value: string; onChan
 }
 const numOr = (s: string, d: number) => { const n = Number(s); return Number.isFinite(n) ? n : d; };
 
-export function WidgetEditor({ widget, pages, onSave, onDelete, onClose }: { widget: Widget; pages: Page[]; onSave: (w: Widget) => string | null; onDelete: () => void; onClose: () => void }) {
+export function WidgetEditor({ widget, pages, toast, onSave, onDelete, onClose }: { toast: string; widget: Widget; pages: Page[]; onSave: (w: Widget) => string | null; onDelete: () => void; onClose: () => void }) {
   const [w, setW] = useState<Widget>(widget); const [err, setErr] = useState('');
   const set = (p: Partial<Widget> & Record<string, unknown>) => setW((cur) => ({ ...cur, ...p }) as Widget);
   const pick = (path: string, item?: (typeof CATALOG)[number]) => {
@@ -123,6 +123,7 @@ export function WidgetEditor({ widget, pages, onSave, onDelete, onClose }: { wid
           {err ? <Text style={{ color: C.warn, marginTop: 8 }}>{err}</Text> : null}
           <Row><Btn title="Save" kind="primary" onPress={() => { const e = onSave(w); if (e) setErr(e); }} /><Btn title="Cancel" onPress={onClose} /><Btn title="Delete widget" kind="danger" onPress={onDelete} /></Row>
         </ScrollView>
+        <Toast text={toast} />
       </View>
     </Modal>
   );

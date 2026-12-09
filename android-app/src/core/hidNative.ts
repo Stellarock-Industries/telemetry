@@ -4,9 +4,9 @@ import { PermissionsAndroid, Platform } from 'react-native';
 import { requireOptionalNativeModule } from 'expo';
 import { descriptorHex, Transport } from './hid';
 
-export interface HidState { supported: boolean; registered: boolean; connected: boolean; hostName: string; hostAddress: string }
+export interface HidState { supported: boolean; registered: boolean; connected: boolean; connecting: boolean; error: string; hostName: string; hostAddress: string }
 export interface PairedDevice { name: string; address: string }
-export const NO_HID: HidState = { supported: false, registered: false, connected: false, hostName: '', hostAddress: '' };
+export const NO_HID: HidState = { supported: false, registered: false, connected: false, connecting: false, error: '', hostName: '', hostAddress: '' };
 
 const Native: any = Platform.OS === 'android' ? requireOptionalNativeModule('StellarockHid') : null;
 export const hidAvailable = (): boolean => { try { return !!Native && !!Native.isSupported(); } catch { return false; } };

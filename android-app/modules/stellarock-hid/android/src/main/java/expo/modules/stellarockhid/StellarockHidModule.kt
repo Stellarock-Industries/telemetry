@@ -23,6 +23,8 @@ class StellarockHidModule : Module() {
       "supported" to (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && (c?.supported ?: true)),
       "registered" to (c?.isRegistered ?: false),
       "connected" to (c?.connected ?: false),
+      "connecting" to (c?.connecting ?: false),
+      "error" to (c?.error ?: ""),
       "hostName" to (c?.hostName ?: ""),
       "hostAddress" to (c?.hostAddress ?: "")
     )

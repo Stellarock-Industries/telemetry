@@ -23,3 +23,9 @@ export const k = StyleSheet.create({
   section: { backgroundColor: C.panel, borderRadius: 10, borderWidth: 1, borderColor: C.line, padding: 12, marginBottom: 12 }, h: { color: C.gold, fontWeight: '700', marginBottom: 8, fontSize: 15 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 4, alignItems: 'center' }, dim: { color: C.dim, fontSize: 12, marginVertical: 4 },
 });
+
+/** Floating message. Modals are separate windows, so each one renders its own copy to stay on top. */
+export const Toast = ({ text }: { text: string }) => text ? (
+  <View pointerEvents="none" style={{ position: 'absolute', left: 16, right: 16, bottom: 24, alignItems: 'center', zIndex: 999, elevation: 999 }}>
+    <View style={{ backgroundColor: '#000f', borderWidth: 1, borderColor: C.gold, borderRadius: 8, paddingHorizontal: 14, paddingVertical: 10, maxWidth: 520 }}><Text style={{ color: C.text, textAlign: 'center' }}>{text}</Text></View>
+  </View>) : null;

@@ -7,7 +7,7 @@ import { Layout } from '../core/layout';
 import { templates } from '../core/templates';
 import { PcConfig, SiteConfig, Status, pairWithPc } from '../core/connection';
 import { parseToken, normalizeSiteUrl } from '../core/signing';
-import { Btn, Chip, Field, Row, Section, Dim } from './kit';
+import { Btn, Chip, Field, Row, Section, Dim, Toast } from './kit';
 import { C } from './theme';
 import { UpdateState } from './useUpdater';
 import type { OutputPref } from '../storage';
@@ -16,7 +16,7 @@ import type { HidState, PairedDevice } from '../core/hidNative';
 export interface BtProps { available: boolean; state: HidState; running: boolean; paired: PairedDevice[]; message: string; output: OutputPref; auto: boolean;
   onOutput: (o: OutputPref) => void; onAuto: (on: boolean) => void; onStart: () => void; onStop: () => void; onConnect: (address: string) => void; onDisconnect: () => void; onDiscoverable: () => void; onRefresh: () => void }
 export interface SettingsProps {
-  bt: BtProps;
+  toast: string; bt: BtProps;
   status: Status; pc: PcConfig | null; site: SiteConfig | null; layouts: Layout[]; activeId: string; version: string; fullscreen: boolean; onFullscreen: (on: boolean) => void;
   updates: { enabled: boolean; state: UpdateState; installed: string; auto: boolean; onAuto: (on: boolean) => void; onCheck: () => void; onInstall: () => void; onRetry: () => void; onPage: () => void };
   onPc: (c: PcConfig | null) => void; onSite: (c: SiteConfig | null) => void; onSelect: (id: string) => void; onAddTemplate: (l: Layout) => void;
@@ -165,6 +165,7 @@ export function Settings(p: SettingsProps) {
           </Section>
           <Dim>Stellarock Industries {p.version}. Key presses are sent to your PC over your own network only; nothing goes through a third party.</Dim>
         </ScrollView>
+        <Toast text={p.toast} />
         {scan ? <Scanner onCode={scanned} onClose={() => setScan(false)} /> : null}
       </View>
     </Modal>

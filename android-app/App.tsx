@@ -13,7 +13,7 @@ import { loadSaved, saveLayouts, saveActive, savePc, saveSite, loadPrefs, savePr
 import { Canvas } from './src/ui/Canvas';
 import { WidgetEditor } from './src/ui/Editor';
 import { Settings } from './src/ui/Settings';
-import { Btn, Chip } from './src/ui/kit';
+import { Btn, Chip, Toast } from './src/ui/kit';
 import { useUpdater } from './src/ui/useUpdater';
 import { dueForCheck } from './src/core/update';
 import { C } from './src/ui/theme';
@@ -63,7 +63,7 @@ function Main() {
     }).catch(() => {});
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
 
-  const say = useCallback((m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 3000); }, []);
+  const say = useCallback((m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 4500); }, []);
   const routerRef = useRef<OutputRouter | null>(null);
   const bt = useBluetooth(() => { routerRef.current?.releaseAll(); say('Bluetooth device disconnected.'); });
   const btReady = useRef(false); btReady.current = bt.ready;
@@ -122,13 +122,13 @@ function Main() {
       <Canvas layout={layout} page={page} ctx={ctx} selectedId={selected} onSelect={setSelected}
         onMove={(id, x, y) => edit((l) => moveWidget(l, page.id, id, x, y))} onResize={(id, w, h) => edit((l) => resizeWidget(l, page.id, id, w, h), 'It does not fit there.')} />
       </View>
-      {toast ? <View style={st.toast} pointerEvents="none"><Text style={{ color: C.text }}>{toast}</Text></View> : null}
+      {!editor && !settings ? <Toast text={toast} /> : null}
 
-      {editor ? <WidgetEditor widget={editor} pages={layout.pages}
+      {editor ? <WidgetEditor toast={toast} widget={editor} pages={layout.pages}
         onClose={() => setEditor(null)} onDelete={() => { if (editor.id !== '__page') edit((l) => removeWidget(l, page.id, editor.id)); setEditor(null); setSelected(null); }}
         onSave={(w) => { if (w.id === '__page') { edit((l) => renamePage(l, page.id, w.label)); setEditor(null); return null; } let bad = false; edit((l) => { const n = updateWidget(l, page.id, w); bad = !n; return n; }); if (bad) return 'Something in this widget is not valid.'; setEditor(null); return null; }} /> : null}
 
-      {settings ? <Settings bt={{ available: bt.available, state: bt.state, running: bt.running, paired: bt.paired, message: bt.message, output, auto: btAuto,
+      {settings ? <Settings toast={toast} bt={{ available: bt.available, state: bt.state, running: bt.running, paired: bt.paired, message: bt.message, output, auto: btAuto,
           onOutput: (o) => { setOutput(o); putPrefs({ output: o }); }, onAuto: (on) => { setBtAuto(on); putPrefs({ btAuto: on }); }, onStart: () => { bt.start(); }, onStop: bt.stop, onConnect: bt.connect, onDisconnect: bt.disconnect, onDiscoverable: bt.discoverable, onRefresh: bt.refresh }}
         status={st_} pc={pc} site={site} layouts={layouts} activeId={activeId} version={VERSION} fullscreen={fullscreen} onFullscreen={(on) => { setFullscreen(on); putPrefs({ fullscreen: on }); }}
         updates={{ enabled: up.enabled, state: up.state, installed: up.installed, auto: autoUpdate, onAuto: (on) => { setAutoUpdate(on); putPrefs({ autoUpdate: on }); },
