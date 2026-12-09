@@ -1,6 +1,6 @@
 {
   "name": "stellarock-app",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "main": "index.ts",
   "dependencies": {
     "@noble/hashes": "^2.4.0",
