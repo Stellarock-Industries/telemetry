@@ -80,7 +80,9 @@ function BtBlock(b: BtProps) {
         <Row><Text style={st.sub}>Paired devices</Text><Btn title="Refresh" onPress={b.onRefresh} /></Row>
         {b.paired.length ? b.paired.map((d) => <Row key={d.address}><Text style={{ color: C.text, flex: 1 }}>{d.name || d.address}</Text><Btn title="Connect" onPress={() => b.onConnect(d.address)} /></Row>) : <Dim>None yet.</Dim>}
       </> : null}
-      <Dim>First time: turn the controller on, press Make discoverable, then on the PC or console open Bluetooth settings, add a device and pick "Stellarock Controller". Accept on both sides. Next time, press Connect next to it here, or connect from the PC.</Dim>
+      <Dim>Windows shows your phone under its normal Bluetooth name (for example "Jack's phone"), not "Stellarock Controller". That is expected.</Dim>
+      <Dim>First time: 1) On the PC, open Settings, Bluetooth and devices, and remove your phone if it is already listed (Windows remembers what it could do when first paired, and a phone paired before the controller was on will never show up as a controller). 2) Here, turn the controller on and press Make discoverable. 3) On the PC press Add device, Bluetooth, pick your phone and accept on both sides. 4) Back here, find your PC under Paired devices and press Connect. Windows then adds a keyboard and game controller under the phone.</Dim>
+      <Dim>If Connect fails, check the message above. Turn the controller off and on, then try Connect again. Next time, just turn the controller on and press Connect.</Dim>
     </> : null}
     <Dim>Keyboard and mouse buttons work in every game. The gamepad shows up as a generic HID controller, so games that only accept Xbox (XInput) pads will not see it. Some phones switch this Bluetooth feature off.</Dim>
   </>);
