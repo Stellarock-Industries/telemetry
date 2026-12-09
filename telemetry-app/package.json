@@ -24,7 +24,7 @@
     "electron-builder": "^25.0.0"
   },
   "build": {
-    "appId": "uk.jackodev.stellarock.telemetry",
+    "appId": "stellarock.telemetry",
     "productName": "Stellarock Telemetry",
     "files": [
       "main.js",
