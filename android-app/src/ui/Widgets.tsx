@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView, PanResponder } from 'react-native';
 import * as Haptics from 'expo-haptics';
-import { Widget, ButtonW, StickW } from '../core/layout';
+import { Widget, ButtonW } from '../core/layout';
 import { actionLabel, hasAction } from '../core/actions';
 import { GameState, getPath, formatValue, isOn, fraction, level } from '../core/bindings';
 import { RosterEntry } from '../core/connection';
@@ -10,7 +10,7 @@ import { ACCENT, C } from './theme';
 import { Icon } from './Icon';
 import { Hologram } from './Hologram';
 
-export interface Ctx { state: GameState; roster: RosterEntry[]; act: (w: ButtonW, phase: 'tap' | 'down' | 'up') => void; latched: (id: string) => boolean; stick: (side: 'left' | 'right' | 'mouse', x: number, y: number) => void; goPage: (id: string) => void; editing: boolean }
+export interface Ctx { state: GameState; roster: RosterEntry[]; act: (w: ButtonW, phase: 'tap' | 'down' | 'up') => void; latched: (id: string) => boolean; goPage: (id: string) => void; editing: boolean }
 
 const Label = ({ children }: { children: React.ReactNode }) => <Text style={s.label} numberOfLines={1}>{children}</Text>;
 
@@ -82,30 +82,6 @@ function Button({ w, ctx }: { w: ButtonW; ctx: Ctx }) {
   );
 }
 
-/** Virtual analog stick. The first touch is the centre, so it works wherever your thumb lands. */
-function Stick({ w, ctx }: { w: StickW; ctx: Ctx }) {
-  const [size, setSize] = useState(0); const [thumb, setThumb] = useState({ x: 0, y: 0 }); const col = ACCENT[w.color];
-  const live = useRef({ w, ctx, size }); live.current = { w, ctx, size };
-  const pan = useRef(PanResponder.create({
-    onStartShouldSetPanResponder: () => !live.current.ctx.editing, onMoveShouldSetPanResponder: () => !live.current.ctx.editing, onPanResponderTerminationRequest: () => false,
-    onPanResponderMove: (_e, g) => {
-      const r = Math.max(20, live.current.size * 0.32); let x = g.dx / r, y = g.dy / r; const len = Math.hypot(x, y); if (len > 1) { x /= len; y /= len; }
-      setThumb({ x: x * r, y: y * r }); live.current.ctx.stick(live.current.w.side, x, live.current.w.invertY ? -y : y);
-    },
-    onPanResponderRelease: () => { setThumb({ x: 0, y: 0 }); live.current.ctx.stick(live.current.w.side, 0, 0); },
-    onPanResponderTerminate: () => { setThumb({ x: 0, y: 0 }); live.current.ctx.stick(live.current.w.side, 0, 0); },
-  })).current;
-  const d = Math.max(20, size * 0.9), td = d * 0.38;
-  return (
-    <View style={[s.fill, s.center]} onLayout={(e) => setSize(Math.min(e.nativeEvent.layout.width, e.nativeEvent.layout.height))} {...(ctx.editing ? {} : pan.panHandlers)}>
-      <View style={[s.center, { width: d, height: d, borderRadius: d / 2, borderWidth: 2, borderColor: col + '88', backgroundColor: '#0a0b0d' }]}>
-        <View style={{ position: 'absolute', width: d * 0.6, height: d * 0.6, borderRadius: d * 0.3, borderWidth: 1, borderColor: C.line }} />
-        <View style={{ width: td, height: td, borderRadius: td / 2, backgroundColor: col, opacity: thumb.x || thumb.y ? 1 : 0.6, transform: [{ translateX: thumb.x }, { translateY: thumb.y }] }} />
-      </View>
-      {w.label ? <Text style={[s.keys, { position: 'absolute', bottom: 2 }]} numberOfLines={1}>{w.label}</Text> : null}
-    </View>
-  );
-}
 
 function SegBar({ f, col, vertical }: { f: number; col: string; vertical: boolean }) {
   const n = 20, on = Math.round(f * n);
@@ -127,7 +103,6 @@ function Ring({ f, col, text, label, warn }: { f: number; col: string; text: str
 export function WidgetView({ w, ctx }: { w: Widget; ctx: Ctx }) {
   switch (w.type) {
     case 'button': return <Button w={w} ctx={ctx} />;
-    case 'stick': return <Stick w={w} ctx={ctx} />;
     case 'readout': {
       const v = getPath(ctx.state, w.bind);
       return <View style={[s.fill, s.card, { borderColor: C.line }]}><Label>{w.label}</Label><Text style={[s.big, { color: ACCENT[w.color] }]} numberOfLines={1} adjustsFontSizeToFit>{formatValue(v, w)}</Text></View>;

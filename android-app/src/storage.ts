@@ -23,7 +23,6 @@ export const saveActive = (id: string) => AsyncStorage.setItem(K.active, id);
 export async function savePc(c: PcConfig | null) { if (c) await SecureStore.setItemAsync(K.pc, JSON.stringify(c)); else await SecureStore.deleteItemAsync(K.pc); }
 export async function saveSite(c: SiteConfig | null) { if (c) await SecureStore.setItemAsync(K.site, JSON.stringify(c)); else await SecureStore.deleteItemAsync(K.site); }
 
-export type OutputPref = 'pc' | 'bluetooth' | 'both';
-export interface Prefs { fullscreen: boolean; autoUpdate: boolean; lastUpdateCheck: number; output: OutputPref; btAuto: boolean }
-export async function loadPrefs(): Promise<Prefs> { try { const p = JSON.parse((await AsyncStorage.getItem(K.prefs)) || '{}'); return { fullscreen: p.fullscreen !== false, autoUpdate: p.autoUpdate !== false, lastUpdateCheck: Number(p.lastUpdateCheck) || 0, output: ['pc', 'bluetooth', 'both'].includes(p.output) ? p.output : 'pc', btAuto: p.btAuto === true }; } catch { return { fullscreen: true, autoUpdate: true, lastUpdateCheck: 0, output: 'pc', btAuto: false }; } }
+export interface Prefs { fullscreen: boolean; autoUpdate: boolean; lastUpdateCheck: number }
+export async function loadPrefs(): Promise<Prefs> { try { const p = JSON.parse((await AsyncStorage.getItem(K.prefs)) || '{}'); return { fullscreen: p.fullscreen !== false, autoUpdate: p.autoUpdate !== false, lastUpdateCheck: Number(p.lastUpdateCheck) || 0 }; } catch { return { fullscreen: true, autoUpdate: true, lastUpdateCheck: 0 }; } }
 export const savePrefs = (p: Prefs) => AsyncStorage.setItem(K.prefs, JSON.stringify(p));

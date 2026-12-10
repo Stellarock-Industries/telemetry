@@ -1,36 +1,24 @@
-// Decides where a button press goes: the PC link, the Bluetooth controller, or both, and runs toggles and macros.
-// Plain TypeScript so it is unit tested; the app gives it the real PC connection and the real HID driver.
+// Runs button presses over the PC link: taps, hold-while-pressed, toggles (latched on/off) and macros (a short key sequence).
+// Plain TypeScript so it is unit tested; the app gives it the real PC connection.
 import type { ButtonW } from './layout';
-import { PadButton, Phase, TAP_MS, Timers, MouseButton } from './hid';
 
-export type OutputMode = 'pc' | 'bluetooth' | 'both';
-export interface HidLike { key(names: string[], p: Phase): void; padButton(n: PadButton, p: Phase): void; mouseButton(n: MouseButton, p: Phase): void; stick(side: 'left' | 'right' | 'mouse', x: number, y: number): void; releaseAll(): void }
+export type Phase = 'tap' | 'down' | 'up';
+export const TAP_MS = 40;   // how long a macro step holds its keys before letting go
+export interface Timers { setTimeout(fn: () => void, ms: number): any; clearTimeout(h: any): void }
 export interface Targets {
-  mode(): OutputMode;
-  pc(keys: string[], mode: 'tap' | 'down' | 'up'): Promise<void>;
-  hid: HidLike; hidReady(): boolean;
+  pc(keys: string[], mode: Phase): Promise<void>;
   say(message: string): void; timers: Timers;
 }
-type Btn = Pick<ButtonW, 'id' | 'kind' | 'keys' | 'pad' | 'mouse' | 'macro' | 'mode'>;
+type Btn = Pick<ButtonW, 'id' | 'kind' | 'keys' | 'macro' | 'mode'>;
 
 export class OutputRouter {
-  private latched = new Map<string, boolean>(); private pcHeld = new Map<string, string[]>(); private macroRun = 0; private macroTimers = new Set<any>(); private lastWarn = 0;
+  private latched = new Map<string, boolean>(); private held = new Map<string, string[]>(); private macroRun = 0; private macroTimers = new Set<any>(); private lastWarn = 0;
   constructor(private d: Targets) {}
 
   private warn(m: string) { const n = Date.now(); if (n - this.lastWarn > 1500) { this.lastWarn = n; this.d.say(m); } }
-  private useHid(): boolean {
-    if (this.d.mode() === 'pc') { this.warn('This button needs the Bluetooth controller. Turn it on in Settings.'); return false; }
-    if (!this.d.hidReady()) { this.warn('The Bluetooth controller is not connected to a device yet. See Settings.'); return false; }
-    return true;
-  }
-  /** Key combination to the chosen target(s). */
   private keys(keys: string[], phase: Phase, holdId = '') {
-    const m = this.d.mode();
-    if (m !== 'bluetooth') {
-      if (holdId) { if (phase === 'down') this.pcHeld.set(holdId, keys); else if (phase === 'up') this.pcHeld.delete(holdId); }
-      this.d.pc(keys, phase).catch((e) => { if (m === 'pc' || !this.d.hidReady()) this.warn(e && e.message ? e.message : 'The key press failed.'); });
-    }
-    if (m !== 'pc') { if (this.d.hidReady()) this.d.hid.key(keys, phase); else if (m === 'bluetooth') this.warn('The Bluetooth controller is not connected to a device yet. See Settings.'); }
+    if (holdId) { if (phase === 'down') this.held.set(holdId, keys); else if (phase === 'up') this.held.delete(holdId); }
+    this.d.pc(keys, phase).catch((e) => this.warn(e && e.message ? e.message : 'The key press failed.'));
   }
 
   /** phase: 'tap' for a press-and-release, 'down'/'up' while a hold-style button is held. */
@@ -39,8 +27,6 @@ export class OutputRouter {
     if (w.mode === 'toggle' && w.kind !== 'macro') { if (phase !== 'tap') return; const on = !this.latched.get(w.id); this.latched.set(w.id, on); p = on ? 'down' : 'up'; }
     switch (w.kind ?? 'keys') {
       case 'keys': if (w.keys.length) this.keys(w.keys, p, w.id); break;
-      case 'pad': if (this.useHid()) this.d.hid.padButton(w.pad as PadButton, p); break;
-      case 'mouse': if (this.useHid()) this.d.hid.mouseButton(w.mouse, p); break;
       case 'macro': if (phase === 'tap' || phase === 'down') this.runMacro(w); break;
     }
   }
@@ -57,12 +43,9 @@ export class OutputRouter {
     step();
   }
 
-  stick(side: 'left' | 'right' | 'mouse', x: number, y: number) { if (this.d.mode() === 'pc' || !this.d.hidReady()) { if (x || y) this.useHid(); return; } this.d.hid.stick(side, x, y); }
-
-  /** Let go of everything held (page change, app in the background, Bluetooth device lost). */
+  /** Let go of everything held (page change, app in the background). */
   releaseAll() {
     this.macroRun++; for (const h of this.macroTimers) this.d.timers.clearTimeout(h); this.macroTimers.clear();
-    for (const [, keys] of this.pcHeld) this.d.pc(keys, 'up').catch(() => {}); this.pcHeld.clear(); this.latched.clear();
-    this.d.hid.releaseAll();
+    for (const [, keys] of this.held) this.d.pc(keys, 'up').catch(() => {}); this.held.clear(); this.latched.clear();
   }
 }

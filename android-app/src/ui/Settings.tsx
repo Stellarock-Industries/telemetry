@@ -10,13 +10,9 @@ import { parseToken, normalizeSiteUrl } from '../core/signing';
 import { Btn, Chip, Field, Row, Section, Dim, Toast } from './kit';
 import { C } from './theme';
 import { UpdateState } from './useUpdater';
-import type { OutputPref } from '../storage';
-import type { HidState, PairedDevice } from '../core/hidNative';
 
-export interface BtProps { available: boolean; state: HidState; running: boolean; paired: PairedDevice[]; message: string; output: OutputPref; auto: boolean;
-  onOutput: (o: OutputPref) => void; onAuto: (on: boolean) => void; onStart: () => void; onStop: () => void; onConnect: (address: string) => void; onDisconnect: () => void; onDiscoverable: () => void; onRefresh: () => void }
 export interface SettingsProps {
-  toast: string; bt: BtProps;
+  toast: string;
   status: Status; pc: PcConfig | null; site: SiteConfig | null; layouts: Layout[]; activeId: string; version: string; fullscreen: boolean; onFullscreen: (on: boolean) => void;
   updates: { enabled: boolean; state: UpdateState; installed: string; auto: boolean; onAuto: (on: boolean) => void; onCheck: () => void; onInstall: () => void; onRetry: () => void; onPage: () => void };
   onPc: (c: PcConfig | null) => void; onSite: (c: SiteConfig | null) => void; onSelect: (id: string) => void; onAddTemplate: (l: Layout) => void;
@@ -57,36 +53,6 @@ function UpdateBlock(u: SettingsProps['updates']) {
   </>);
 }
 
-function BtBlock(b: BtProps) {
-  const connected = b.running && b.state.connected;
-  const line = !b.available ? 'This phone or build cannot act as a Bluetooth controller.' : !b.running ? 'Controller is off.' : connected ? 'Connected to ' + (b.state.hostName || b.state.hostAddress) + '.' : 'On, waiting for a device to connect.';
-  return (<>
-    <Dim>Send button presses to any PC, console or tablet over Bluetooth, as a keyboard, mouse and gamepad. Button actions are set per button in Edit mode.</Dim>
-    <Row>
-      <Chip title="PC link only" on={b.output === 'pc'} onPress={() => b.onOutput('pc')} />
-      <Chip title="Bluetooth only" on={b.output === 'bluetooth'} onPress={() => b.onOutput('bluetooth')} />
-      <Chip title="Both" on={b.output === 'both'} onPress={() => b.onOutput('both')} />
-    </Row>
-    <Dim>Status: {line}</Dim>
-    {b.message ? <Dim>{b.message}</Dim> : null}
-    {b.available ? <>
-      <Row>
-        {b.running ? <Btn title="Turn controller off" onPress={b.onStop} /> : <Btn title="Turn controller on" kind="primary" onPress={b.onStart} />}
-        {b.running ? <Btn title="Make discoverable" onPress={b.onDiscoverable} /> : null}
-        {connected ? <Btn title="Disconnect" onPress={b.onDisconnect} /> : null}
-      </Row>
-      <Row><Chip title="Turn the controller on when the app opens" on={b.auto} onPress={() => b.onAuto(!b.auto)} /></Row>
-      {b.running && !connected ? <>
-        <Row><Text style={st.sub}>Paired devices</Text><Btn title="Refresh" onPress={b.onRefresh} /></Row>
-        {b.paired.length ? b.paired.map((d) => <Row key={d.address}><Text style={{ color: C.text, flex: 1 }}>{d.name || d.address}</Text><Btn title="Connect" onPress={() => b.onConnect(d.address)} /></Row>) : <Dim>None yet.</Dim>}
-      </> : null}
-      <Dim>Windows shows your phone under its normal Bluetooth name (for example "Jack's phone"), not "Stellarock Controller". That is expected.</Dim>
-      <Dim>First time: 1) On the PC, open Settings, Bluetooth and devices, and remove your phone if it is already listed (Windows remembers what it could do when first paired, and a phone paired before the controller was on will never show up as a controller). 2) Here, turn the controller on and press Make discoverable. 3) On the PC press Add device, Bluetooth, pick your phone and accept on both sides. 4) Back here, find your PC under Paired devices and press Connect. Windows then adds a keyboard and game controller under the phone.</Dim>
-      <Dim>If Connect fails, check the message above. Turn the controller off and on, then try Connect again. Next time, just turn the controller on and press Connect.</Dim>
-    </> : null}
-    <Dim>Keyboard and mouse buttons work in every game. The gamepad shows up as a generic HID controller, so games that only accept Xbox (XInput) pads will not see it. Some phones switch this Bluetooth feature off.</Dim>
-  </>);
-}
 
 export function Settings(p: SettingsProps) {
   const [host, setHost] = useState(''), [port, setPort] = useState('47821'), [code, setCode] = useState(''), [pcMsg, setPcMsg] = useState(''), [scan, setScan] = useState(false), [busy, setBusy] = useState(false);
@@ -126,10 +92,6 @@ export function Settings(p: SettingsProps) {
 
           <Section title="App updates">
             <UpdateBlock {...p.updates} />
-          </Section>
-
-          <Section title="Controller (Bluetooth)">
-            <BtBlock {...p.bt} />
           </Section>
 
           <Section title="PC link (live data and key presses)">

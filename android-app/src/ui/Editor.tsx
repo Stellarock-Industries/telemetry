@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { Modal, View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
-import { Widget, COLORS, GaugeW, ReadoutW, ButtonW, StickW, StatusW, Page, BUTTON_STYLES, GAUGE_STYLES, ACTION_KINDS, MOUSE_BUTTONS, MAX_MACRO_STEPS, MAX_MACRO_MS, MacroStep } from '../core/layout';
-import { PAD_BUTTONS, PAD_LABELS } from '../core/hid';
+import { Widget, COLORS, GaugeW, ReadoutW, ButtonW, StatusW, Page, BUTTON_STYLES, GAUGE_STYLES, ACTION_KINDS, MAX_MACRO_STEPS, MAX_MACRO_MS, MacroStep } from '../core/layout';
 import { ICON_IDS } from '../core/icons';
 import { MODELS, MODEL_NAMES } from '../core/hologram';
 import { Icon } from './Icon';
@@ -23,7 +22,7 @@ function KeyPicker({ value, onChange }: { value: string[]; onChange: (k: string[
     </View>
   );
 }
-const KIND_NAMES: Record<string, string> = { keys: 'Keys', pad: 'Gamepad', mouse: 'Mouse', macro: 'Macro' };
+const KIND_NAMES: Record<string, string> = { keys: 'Keys', macro: 'Macro' };
 function MacroEditor({ value, onChange }: { value: MacroStep[]; onChange: (m: MacroStep[]) => void }) {
   const [open, setOpen] = useState(-1);
   const upd = (i: number, p: Partial<MacroStep>) => onChange(value.map((m, j) => (j === i ? { ...m, ...p } : m)));
@@ -81,18 +80,10 @@ export function WidgetEditor({ widget, pages, toast, onSave, onDelete, onClose }
               {ICON_IDS.map((id) => <Pressable key={id} onPress={() => set({ icon: id })} style={[st.ico, (w as ButtonW).icon === id && st.icoOn]}><Icon id={id} color={(w as ButtonW).icon === id ? C.gold : C.text} size={22} /></Pressable>)}</Row>
             <Text style={k.label}>Action</Text><Row>{ACTION_KINDS.map((a) => <Chip key={a} title={KIND_NAMES[a]} on={(w as ButtonW).kind === a} onPress={() => set({ kind: a })} />)}</Row>
             {(w as ButtonW).kind === 'keys' ? <KeyPicker value={(w as ButtonW).keys} onChange={(keys) => set({ keys })} /> : null}
-            {(w as ButtonW).kind === 'pad' ? <><Text style={k.label}>Gamepad button</Text><Row>{PAD_BUTTONS.map((b) => <Chip key={b} title={PAD_LABELS[b]} on={(w as ButtonW).pad === b} onPress={() => set({ pad: b })} />)}</Row></> : null}
-            {(w as ButtonW).kind === 'mouse' ? <><Text style={k.label}>Mouse button</Text><Row>{MOUSE_BUTTONS.map((b) => <Chip key={b} title={b[0].toUpperCase() + b.slice(1)} on={(w as ButtonW).mouse === b} onPress={() => set({ mouse: b })} />)}</Row></> : null}
             {(w as ButtonW).kind === 'macro' ? <MacroEditor value={(w as ButtonW).macro} onChange={(macro) => set({ macro })} /> : null}
-            {(w as ButtonW).kind !== 'keys' ? <Dim>Gamepad, mouse and macro actions need the Bluetooth controller (Settings). Macro keys also go to the PC link if that output is on.</Dim> : null}
             {(w as ButtonW).kind !== 'macro' ? <><Text style={k.label}>When pressed</Text><Row><Chip title="Tap (press and release)" on={(w as ButtonW).mode === 'tap'} onPress={() => set({ mode: 'tap' })} /><Chip title="Hold while pressed" on={(w as ButtonW).mode === 'hold'} onPress={() => set({ mode: 'hold' })} /><Chip title="Toggle (stays on)" on={(w as ButtonW).mode === 'toggle'} onPress={() => set({ mode: 'toggle' })} /></Row></> : null}
             <DataPicker label="Light up when this is on (optional)" value={(w as ButtonW).bind} onChange={(p) => set({ bind: p })} />
             {(w as ButtonW).bind ? <Btn title="Remove indicator" onPress={() => set({ bind: '' })} /> : null}
-          </> : null}
-          {w.type === 'stick' ? <>
-            <Text style={k.label}>Controls</Text><Row>{(['left', 'right', 'mouse'] as const).map((sd) => <Chip key={sd} title={sd === 'mouse' ? 'Mouse pointer' : sd === 'left' ? 'Left stick' : 'Right stick'} on={(w as StickW).side === sd} onPress={() => set({ side: sd })} />)}</Row>
-            <Row><Chip title="Invert up / down" on={(w as StickW).invertY} onPress={() => set({ invertY: !(w as StickW).invertY })} /></Row>
-            <Dim>Needs the Bluetooth controller. Touch anywhere in the area and slide; it works like an analog stick, or moves the mouse pointer.</Dim>
           </> : null}
           {w.type === 'readout' ? <>
             <DataPicker value={(w as ReadoutW).bind} onChange={pick} />

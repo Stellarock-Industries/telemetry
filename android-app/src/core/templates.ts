@@ -7,24 +7,12 @@ let n = 0;
 const w = (type: Widget['type'], x: number, y: number, ww: number, h: number, label: string, extra: P = {}): Widget =>
   ({ id: `t${++n}`, type, x, y, w: ww, h, label, color: 'gold' as Color, ...extra }) as Widget;
 const btn = (x: number, y: number, label: string, keys: string[], color: Color, style: ButtonStyle, icon: string, extra: P = {}) =>
-  w('button', x, y, 2, 2, label, { kind: 'keys', keys, pad: 'a', mouse: 'left', macro: [], mode: 'tap', bind: '', style, icon, color, ...extra });
+  w('button', x, y, 2, 2, label, { kind: 'keys', keys, macro: [], mode: 'tap', bind: '', style, icon, color, ...extra });
 const readout = (x: number, y: number, label: string, bind: string, unit: string, color: Color, format = 'number', decimals = 0) =>
   w('readout', x, y, 3, 2, label, { bind, format, unit, decimals, scale: 1, color });
 const gauge = (x: number, y: number, ww: number, h: number, label: string, bind: string, color: Color, warnBelow: number, style: 'bar' | 'segments' | 'ring' = 'bar') =>
   w('gauge', x, y, ww, h, label, { bind, min: 0, max: 100, unit: '%', vertical: false, style, warnBelow, color });
 
-const pad = (x: number, y: number, label: string, b: string, color: Color, style: ButtonStyle = 'round', extra: P = {}) => btn(x, y, label, [], color, style, '', { kind: 'pad', pad: b, ...extra });
-const stick = (x: number, y: number, side: 'left' | 'right' | 'mouse', label: string) => w('stick', x, y, 4, 4, label, { side, invertY: false, color: 'gold' });
-
-const padPage = (): Page => ({ id: 'pad', name: 'Gamepad', widgets: [
-  pad(0, 0, 'LT', 'lt', 'gold', 'slab'), pad(2, 0, 'LB', 'lb', 'gold', 'slab'), pad(4, 0, 'Back', 'back', 'cyan', 'slab'), pad(6, 0, 'Start', 'start', 'cyan', 'slab'), pad(8, 0, 'RB', 'rb', 'gold', 'slab'), pad(10, 0, 'RT', 'rt', 'gold', 'slab'),
-  stick(0, 3, 'left', 'Left stick'), stick(8, 3, 'right', 'Right stick'),
-  pad(4, 2, 'Y', 'y', 'gold'), pad(6, 2, 'B', 'b', 'red'), pad(4, 4, 'X', 'x', 'blue'), pad(6, 4, 'A', 'a', 'green'),
-] });
-const dpadPage = (): Page => ({ id: 'dpad', name: 'D-pad', widgets: [
-  pad(2, 0, 'Up', 'dup', 'cyan', 'hex'), pad(0, 2, 'Left', 'dleft', 'cyan', 'hex'), pad(4, 2, 'Right', 'dright', 'cyan', 'hex'), pad(2, 4, 'Down', 'ddown', 'cyan', 'hex'),
-  pad(7, 0, 'L3', 'l3', 'gold', 'tactical'), pad(9, 0, 'R3', 'r3', 'gold', 'tactical'), pad(8, 3, 'Guide', 'guide', 'purple', 'tactical'),
-] });
 
 const flightPage = (): Page => ({ id: 'flight', name: 'Flight', widgets: [
   readout(0, 0, 'Speed', 'ship.flight.speed', 'm/s', 'cyan'), readout(3, 0, 'Altitude', 'ship.flight.altitude', 'm', 'cyan'),
@@ -65,5 +53,4 @@ export const flightFootOrg = (): Layout => build('tpl-flight-foot-org', 'Flight 
 export const flightFoot = (): Layout => build('tpl-flight-foot', 'Flight / On foot', [flightPage, shipPage, footPage]);
 export const flightOrg = (): Layout => build('tpl-flight-org', 'Flight / Org', [flightPage, shipPage, orgPage]);
 export const footOrg = (): Layout => build('tpl-foot-org', 'On foot / Org', [footPage, orgPage]);
-export const bluetoothPad = (): Layout => build('tpl-bt-pad', 'Bluetooth gamepad', [padPage, dpadPage]);
-export const templates = (): Layout[] => [flightFootOrg(), flightFoot(), flightOrg(), footOrg(), bluetoothPad()];
+export const templates = (): Layout[] => [flightFootOrg(), flightFoot(), flightOrg(), footOrg()];
