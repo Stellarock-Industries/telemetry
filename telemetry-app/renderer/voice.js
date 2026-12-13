@@ -1,5 +1,8 @@
 'use strict';
-// Voice tab: LiveKit rooms the site lets this member join, push-to-talk / open mic, a text chat per room, and leader tools.
+// Voice tab: LiveKit voice channels the site lets this member join, with a text chat per channel and leader tools.
+//  - Ship channels: any member makes one and anyone can join. You are in at most one at a time (joining another switches).
+//  - The command channel (chain-of-command ranks) is separate: you can be in it and a ship channel at once.
+//  - Two push-to-talk keys: one talks in the ship channel, the other in command. Holding the command key mutes you in the ship channel.
 // All DOM is built with textContent / createElement. The site decides who may join; this page only ever gets a short-lived token.
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -11,88 +14,127 @@
   };
   const KEY_NAMES = { Backquote: '`', Space: 'Space', ShiftLeft: 'Left Shift', ShiftRight: 'Right Shift', ControlLeft: 'Left Ctrl', ControlRight: 'Right Ctrl', AltLeft: 'Left Alt', AltRight: 'Right Alt', Mouse4: 'Mouse 4 (back)', Mouse5: 'Mouse 5 (forward)', CapsLock: 'Caps Lock', Tab: 'Tab' };
   const keyName = (c) => KEY_NAMES[c] || String(c).replace(/^Key/, '').replace(/^Digit/, '');
+  const SLOTS = ['ship', 'cmd'];
+  const slotOf = (r) => (r && r.kind === 'command' ? 'cmd' : 'ship');
 
-  let open = false, rooms = [], canManage = false, cur = 0, ready = true;
-  let conn = null;                       // { room: LiveKit Room, id, name }
-  let mode = store.get('mode', 'ptt') === 'open' ? 'open' : 'ptt', pttKey = store.get('key', 'KeyV'), micId = store.get('mic', ''), muted = false, binding = false;
-  let globalPtt = false, pttWhy = '', talking = false, lastMsg = 0, seen = {}, busy = false;
+  let open = false, rooms = [], canManage = false, canCommand = false, cur = 0, ready = true;
+  const conns = { ship: null, cmd: null };          // { room: LiveKit Room, id, name } per slot
+  const keys = { ship: store.get('key', 'KeyV'), cmd: store.get('cmdkey', 'KeyB') };
+  const held = { ship: false, cmd: false };
+  let mode = store.get('mode', 'ptt') === 'open' ? 'open' : 'ptt', micId = store.get('mic', ''), muted = false, binding = '';
+  let globalPtt = false, pttWhy = '', lastMsg = 0, seen = {}, busy = false;
   let members = [], listTimer = null, msgTimer = null, findTimer = null, confirmDelete = false;
 
   const note = (text) => { const n = $('voice-msg'); n.hidden = !text; n.textContent = text || ''; };
   const chatErr = (t) => { const e = $('voice-err'); e.hidden = !t; e.textContent = t || ''; };
   const roomById = (id) => rooms.find((r) => r.id === id);
+  const connFor = (id) => SLOTS.map((s) => conns[s]).find((c) => c && c.id === id) || null;
+  const anyConn = () => !!(conns.ship || conns.cmd);
 
-  // ---------- rooms list ----------
+  // ---------- channel list ----------
   function drawRooms() {
     const box = $('voice-rooms'); box.textContent = '';
-    rooms.forEach((r) => {
-      const b = el('button', 'chat-ch' + (r.id === cur ? ' active' : ''), '🔊 ' + r.name); b.type = 'button';
-      const right = el('span', 'voice-live', r.live ? String(r.live) + (r.max ? '/' + r.max : '') : (r.max ? '0/' + r.max : ''));
-      b.appendChild(right); b.addEventListener('click', () => selectRoom(r.id)); box.appendChild(b);
+    const groups = [['command', 'Command'], ['ship', 'Ship channels'], ['crew', 'Invite-only rooms']];
+    groups.forEach(([kind, title]) => {
+      const list = rooms.filter((r) => r.kind === kind);
+      if (!list.length && kind !== 'ship') return;
+      box.appendChild(el('div', 'voice-group', title));
+      list.forEach((r) => {
+        const b = el('button', 'chat-ch' + (r.id === cur ? ' active' : ''), (kind === 'command' ? '⭐ ' : '🔊 ') + r.name); b.type = 'button';
+        if (connFor(r.id)) b.appendChild(el('span', 'voice-in', '● in'));
+        b.appendChild(el('span', 'voice-live', r.live ? String(r.live) + (r.max ? '/' + r.max : '') : (r.max ? '0/' + r.max : '')));
+        b.addEventListener('click', () => selectRoom(r.id)); box.appendChild(b);
+      });
+      if (!list.length) box.appendChild(el('p', 'muted small voice-empty', 'No ship channels yet. Make one below.'));
     });
-    if (!rooms.length) box.appendChild(el('p', 'muted small voice-empty', canManage ? 'No rooms yet. Create one below.' : 'You have not been added to any voice rooms yet. Ask a leader.'));
-    $('voice-new').hidden = !canManage;
-    const live = conn ? 1 : 0, vc = $('voiceCount'); vc.hidden = !live; vc.textContent = live ? '●' : '';
+    $('voice-new').hidden = !ready; $('voice-new-crew-wrap').hidden = !canManage;
+    const n = (conns.ship ? 1 : 0) + (conns.cmd ? 1 : 0), vc = $('voiceCount'); vc.hidden = !n; vc.textContent = n ? '●' : '';
+    drawNow();
+  }
+  /** "You're in" box: each channel you're connected to, its key, and a Leave button. */
+  function drawNow() {
+    const box = $('voice-now'); box.textContent = ''; box.hidden = !anyConn();
+    SLOTS.forEach((slot) => {
+      const c = conns[slot]; if (!c) return;
+      const talking = slot === 'cmd' ? held.cmd : (mode === 'open' ? !muted && !held.cmd : held.ship && !held.cmd);
+      const row = el('div', 'voice-now-row' + (talking ? ' talking' : ''));
+      row.appendChild(el('span', '', (slot === 'cmd' ? '⭐ ' : '🔊 ') + c.name));
+      row.appendChild(el('kbd', '', slot === 'ship' && mode === 'open' ? (muted ? 'muted' : 'open mic') : keyName(keys[slot])));
+      const b = el('button', 'btn small-btn', 'Leave'); b.type = 'button'; b.addEventListener('click', () => leave(slot)); row.appendChild(b);
+      box.appendChild(row);
+    });
   }
   async function loadRooms() {
     const r = await window.sct.voiceRooms();
     if (!r.ok) { note(r.error); return; }
     note(r.ready ? '' : (r.can_manage ? 'Voice is not set up yet. Add the LiveKit address, key and secret in the website under Admin → Configuration → Voice rooms.' : 'Voice rooms are not set up on the website yet. Ask a leader.'));
-    rooms = r.rooms || []; canManage = !!r.can_manage; ready = !!r.ready;
-    if (cur && !roomById(cur)) { cur = 0; if (!conn) $('voice-main').hidden = true; }
+    rooms = (r.rooms || []).map((x) => Object.assign({}, x, { kind: ['ship', 'command'].includes(x.kind) ? x.kind : 'crew', can_edit: x.can_edit === undefined ? !!x.can_manage : !!x.can_edit })); canManage = !!r.can_manage; canCommand = !!r.can_command; ready = !!r.ready;
+    if (cur && !roomById(cur)) { cur = 0; $('voice-main').hidden = true; }
     drawRooms(); if (cur) drawHeader();
   }
 
-  // ---------- one room ----------
+  // ---------- one channel ----------
   function selectRoom(id) {
-    if (conn && conn.id !== id) { note('Leave the voice channel you are in before switching rooms.'); return; }
     cur = id; lastMsg = 0; seen = {}; $('voice-log').textContent = ''; chatErr(''); confirmDelete = false; $('voice-main').hidden = false;
-    drawRooms(); drawHeader(); drawPeople(); loadMsgs(true); if (canManage) loadMembers();
+    const r = roomById(id);
+    drawRooms(); drawHeader(); drawPeople(); loadMsgs(true); if (r && r.can_manage && r.kind === 'crew') loadMembers();
   }
   function drawHeader() {
     const r = roomById(cur); if (!r) return;
-    const inCall = !!conn && conn.id === cur;
-    $('voice-title').textContent = r.name; $('voice-sub').textContent = (r.max ? 'Limit ' + r.max + ' · ' : '') + r.members + ' member' + (r.members === 1 ? '' : 's') + (r.live ? ' · ' + r.live + ' in voice' : '');
-    $('voice-join').hidden = inCall; $('voice-leave').hidden = !inCall; $('voice-join').disabled = !ready;
-    $('voice-controls').hidden = !inCall; $('voice-mute').hidden = !inCall || mode !== 'open';
-    $('voice-key').hidden = mode !== 'ptt'; $('voice-key').textContent = binding ? 'Press a key…' : 'Key: ' + keyName(pttKey);
+    const inThis = !!connFor(cur), slot = slotOf(r), other = conns[slot] && !inThis;
+    $('voice-title').textContent = r.name;
+    $('voice-sub').textContent = (r.kind === 'command' ? 'Command channel · ' : r.kind === 'ship' ? 'Ship channel · ' : '') + (r.max ? 'Limit ' + r.max + ' · ' : '')
+      + (r.kind === 'crew' ? r.members + ' member' + (r.members === 1 ? '' : 's') + ' · ' : '') + (r.live ? r.live + ' in voice' : 'nobody in voice');
+    $('voice-join').hidden = inThis; $('voice-leave').hidden = !inThis; $('voice-join').disabled = !ready || busy;
+    $('voice-join').textContent = r.kind === 'command' ? 'Join command' : (other ? 'Switch to this channel' : 'Join voice');
+    $('voice-controls').hidden = !anyConn(); $('voice-mute').hidden = !conns.ship || mode !== 'open';
+    $('voice-key').hidden = mode !== 'ptt'; $('voice-key').textContent = binding === 'ship' ? 'Press a key…' : 'Ship key: ' + keyName(keys.ship);
+    $('voice-cmd-key').hidden = !canCommand; $('voice-cmd-key').textContent = binding === 'cmd' ? 'Press a key…' : 'Command key: ' + keyName(keys.cmd);
     $('voice-mode').value = mode;
-    $('voice-admin').hidden = !r.can_manage;
-    if (r.can_manage && document.activeElement !== $('voice-rename')) $('voice-rename').value = r.name;
-    if (r.can_manage && document.activeElement !== $('voice-limit')) $('voice-limit').value = r.max;
-    $('voice-delete').textContent = confirmDelete ? 'Click again to delete' : 'Delete room';
+    $('voice-admin').hidden = !r.can_edit && !(r.can_manage && r.kind === 'crew');
+    $('voice-admin-title').textContent = r.can_manage ? 'Leader tools' : 'Your channel';
+    $('voice-crew').hidden = !(r.can_manage && r.kind === 'crew');
+    $('voice-delete').hidden = r.kind === 'command';
+    if (document.activeElement !== $('voice-rename')) $('voice-rename').value = r.name;
+    if (document.activeElement !== $('voice-limit')) $('voice-limit').value = r.max;
+    $('voice-delete').textContent = confirmDelete ? 'Click again to delete' : 'Delete channel';
     hint();
   }
   function hint() {
-    const h = $('voice-hint'); if (!conn || conn.id !== cur) { h.textContent = ''; return; }
-    if (mode === 'open') { h.textContent = muted ? 'Open mic. You are muted.' : 'Open mic. Everyone in the room can hear you.'; return; }
-    h.textContent = globalPtt ? 'Hold ' + keyName(pttKey) + ' to talk. It works in any window. If it stops working in the game, the game is running as administrator: run this app as administrator too.' : 'Hold ' + keyName(pttKey) + ' to talk. This only works while this window has focus, because the global key hook could not start' + (pttWhy ? ' (' + pttWhy + ')' : '') + '. Open mic works everywhere.';
+    const h = $('voice-hint'); if (!anyConn()) { h.textContent = ''; return; }
+    const parts = [];
+    if (conns.ship) parts.push(mode === 'open' ? (muted ? 'Open mic in ' + conns.ship.name + ': you are muted.' : 'Open mic in ' + conns.ship.name + '.') : 'Hold ' + keyName(keys.ship) + ' to talk in ' + conns.ship.name + '.');
+    if (conns.cmd) parts.push('Hold ' + keyName(keys.cmd) + ' to talk to command' + (conns.ship ? ' (your ship channel can\'t hear you while you do).' : '.'));
+    const needsKey = conns.cmd || (conns.ship && mode === 'ptt');
+    if (needsKey) parts.push(globalPtt ? 'Keys work in any window. If they stop working in the game, the game is running as administrator: run this app as administrator too.'
+      : 'Keys only work while this window has focus, because the global key hook could not start' + (pttWhy ? ' (' + pttWhy + ')' : '') + '.');
+    h.textContent = parts.join(' ');
   }
 
   // ---------- participants ----------
   function uidOf(identity) { const m = /^u(\d+)$/.exec(identity || ''); return m ? Number(m[1]) : 0; }
   function drawPeople() {
-    const box = $('voice-people'); box.textContent = '';
-    if (!conn || conn.id !== cur) { const r = roomById(cur); if (r && r.live) box.appendChild(el('p', 'muted small', r.live + ' in voice right now. Join to hear them.')); return; }
-    const room = conn.room, list = [room.localParticipant, ...Array.from(room.remoteParticipants.values())];
+    const box = $('voice-people'); box.textContent = ''; const c = connFor(cur);
+    if (!c) { const r = roomById(cur); if (r && r.live) box.appendChild(el('p', 'muted small', r.live + ' in voice right now. Join to hear them.')); return; }
+    const room = c.room, list = [room.localParticipant, ...Array.from(room.remoteParticipants.values())];
     list.forEach((p) => {
       const local = p === room.localParticipant, row = el('div', 'voice-person' + (p.isSpeaking ? ' speaking' : '') + (!p.isMicrophoneEnabled ? ' muted' : ''));
       row.appendChild(el('span', 'voice-dot')); row.appendChild(el('span', 'voice-name', (p.name || p.identity) + (local ? ' (you)' : '')));
       row.appendChild(el('span', 'voice-state muted small', p.isMicrophoneEnabled ? '' : 'muted'));
       if (canManage && !local) {
-        const m = el('button', 'btn small-btn', 'Mute'); m.type = 'button'; m.addEventListener('click', () => modAct('mute', p));
-        const k = el('button', 'btn small-btn danger', 'Remove'); k.type = 'button'; k.addEventListener('click', () => modAct('kick', p));
+        const m = el('button', 'btn small-btn', 'Mute'); m.type = 'button'; m.addEventListener('click', () => modAct(c.id, 'mute', p));
+        const k = el('button', 'btn small-btn danger', 'Remove'); k.type = 'button'; k.addEventListener('click', () => modAct(c.id, 'kick', p));
         row.appendChild(m); row.appendChild(k);
       }
       box.appendChild(row);
     });
   }
-  async function modAct(action, p) {
-    const r = await window.sct.voiceManage(action, { room: conn.id, user: uidOf(p.identity) });
+  async function modAct(roomId, action, p) {
+    const r = await window.sct.voiceManage(action, { room: roomId, user: uidOf(p.identity) });
     if (!r.ok) note(r.error); else if (action === 'mute' && !r.muted) note((p.name || 'They') + ' has no microphone on right now.');
   }
 
-  // ---------- joining, leaving, microphone ----------
+  // ---------- microphone ----------
   async function micDevices() {
     const sel = $('voice-mic'); sel.textContent = '';
     let devs = []; try { devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId !== 'communications'); } catch { /* no access yet */ }
@@ -100,93 +142,114 @@
     devs.forEach((d, i) => sel.appendChild(new Option(d.label || 'Microphone ' + (i + 1), d.deviceId)));
     if (devs.some((d) => d.deviceId === micId)) sel.value = micId;
   }
-  function micSet(on) {
-    if (!conn) return Promise.resolve();
-    const lp = conn.room.localParticipant, pub = lp.getTrackPublication(LK().Track.Source.Microphone);
+  function micSet(c, on) {
+    if (!c) return Promise.resolve();
+    const lp = c.room.localParticipant, pub = lp.getTrackPublication(LK().Track.Source.Microphone);
     if (on) { if (!pub || !pub.track) return lp.setMicrophoneEnabled(true, micId ? { deviceId: micId } : undefined).catch(micFail); if (pub.isMuted) return pub.track.unmute(); }
     else if (pub && pub.track && !pub.isMuted) return pub.track.mute();
     return Promise.resolve();
   }
   function micFail(e) { note('Could not use the microphone: ' + ((e && e.message) || 'permission denied') + '. Check Windows Settings → Privacy → Microphone.'); }
-  const wantMic = () => (mode === 'open' ? !muted : talking);
-  const syncMic = () => micSet(wantMic()).then(() => { drawPeople(); drawHeader(); });
+  /** Who should hear you right now. The command key takes priority: while it is held the ship channel doesn't hear you. */
+  const wants = () => ({ cmd: held.cmd, ship: !held.cmd && (mode === 'open' ? !muted : held.ship) });
+  const syncMic = () => { const w = wants(); return Promise.all([micSet(conns.ship, w.ship), micSet(conns.cmd, w.cmd)]).then(() => { drawPeople(); drawHeader(); drawNow(); }); };
 
+  // ---------- joining and leaving ----------
   async function join() {
-    if (conn || busy) return; busy = true; $('voice-join').disabled = true; note('');
+    const r = roomById(cur); if (!r || connFor(r.id) || busy) return;
+    const slot = slotOf(r); busy = true; $('voice-join').disabled = true; note('');
     try {
       if (!LK()) { note('The voice library did not load. Reinstall the app.'); return; }
-      const j = await window.sct.voiceJoin(cur); if (!j.ok) { note(j.error); return; }
+      const j = await window.sct.voiceJoin(r.id); if (!j.ok) { note(j.error); return; }
+      if (conns[slot]) await leave(slot, true);           // one ship channel at a time: joining another switches
       const { Room, RoomEvent, Track } = LK();
       const room = new Room({ adaptiveStream: false, dynacast: false, audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
       const redraw = () => { drawPeople(); drawRooms(); };
       room.on(RoomEvent.ParticipantConnected, redraw).on(RoomEvent.ParticipantDisconnected, redraw).on(RoomEvent.ActiveSpeakersChanged, drawPeople)
         .on(RoomEvent.TrackMuted, drawPeople).on(RoomEvent.TrackUnmuted, drawPeople).on(RoomEvent.LocalTrackPublished, drawPeople)
-        .on(RoomEvent.TrackSubscribed, (track) => { if (track.kind === Track.Kind.Audio) { const a = track.attach(); a.hidden = true; $('voice-audio').parentNode.appendChild(a); a.dataset.voiceTrack = '1'; } })
+        .on(RoomEvent.TrackSubscribed, (track) => { if (track.kind === Track.Kind.Audio) { const a = track.attach(); a.hidden = true; $('voice-audio').parentNode.appendChild(a); a.dataset.voiceTrack = slot; } })
         .on(RoomEvent.TrackUnsubscribed, (track) => track.detach().forEach((a) => a.remove()))
-        .on(RoomEvent.Disconnected, (reason) => { const mine = conn && conn.room === room; cleanup(); if (mine) note(reason === LK().DisconnectReason.PARTICIPANT_REMOVED ? 'A leader removed you from the room.' : (reason === LK().DisconnectReason.ROOM_DELETED ? 'This room was deleted.' : 'Disconnected from voice.')); });
+        .on(RoomEvent.Disconnected, (reason) => {
+          if (!conns[slot] || conns[slot].room !== room) return;
+          const name = conns[slot].name; leave(slot);
+          note(reason === LK().DisconnectReason.PARTICIPANT_REMOVED ? 'A leader removed you from ' + name + '.' : (reason === LK().DisconnectReason.ROOM_DELETED ? name + ' was closed.' : 'Disconnected from ' + name + '.'));
+        });
       await room.connect(j.url, j.token);
-      conn = { room, id: cur, name: j.name }; talking = false; muted = false;
+      conns[slot] = { room, id: r.id, name: j.name || r.name }; held[slot] = false; if (slot === 'ship') muted = false;
       await micDevices();
       await startPtt();
-      if (mode === 'open') await micSet(true);
-      else { await micSet(true).catch(() => {}); await micSet(false); }      // publish once, then keep it muted until the key is held
+      await micSet(conns[slot], true).catch(() => {});      // publish once so the first key press is instant...
+      await syncMic();                                     // ...then back to what the keys / mode say
       drawHeader(); drawPeople(); drawRooms();
-    } catch (e) { note('Could not join: ' + ((e && e.message) || e)); cleanup(); }
-    finally { busy = false; $('voice-join').disabled = !ready; }
+    } catch (e) { note('Could not join: ' + ((e && e.message) || e)); }
+    finally { busy = false; drawHeader(); }
   }
-  async function startPtt() {
-    if (mode !== 'ptt') { await window.sct.pttSet(false); globalPtt = false; return; }
-    const r = await window.sct.pttSet(true, pttKey); globalPtt = !!(r.ok && r.global); pttWhy = (r.ok && !r.global && r.why) || '';
-    if (!r.ok) note(r.error);
-  }
-  function cleanup() {
-    const c = conn; conn = null; talking = false; globalPtt = false;
-    window.sct.voiceLeave().catch(() => {});
-    document.querySelectorAll('audio[data-voice-track]').forEach((a) => a.remove());
+  /** Leave one slot. switching: we're about to join another channel in the same slot, so keep the voice server allowed and let join() reset the keys. */
+  async function leave(slot, switching) {
+    const c = conns[slot]; conns[slot] = null; held[slot] = false;
+    document.querySelectorAll('audio[data-voice-track="' + slot + '"]').forEach((a) => a.remove());
     if (c) { try { c.room.disconnect(); } catch { /* already gone */ } }
+    if (!switching) { if (!anyConn()) { globalPtt = false; window.sct.voiceLeave().catch(() => {}); } else await startPtt(); }
     drawHeader(); drawPeople(); drawRooms();
   }
+  /** Tell the key hook which keys matter right now: the ship key (push-to-talk mode) and the command key, for the slots you're in. */
+  async function startPtt() {
+    const want = {}; if (conns.ship && mode === 'ptt') want.ship = keys.ship; if (conns.cmd) want.cmd = keys.cmd;
+    if (!want.ship && !want.cmd) { await window.sct.pttSet(false); globalPtt = false; return; }
+    const r = await window.sct.pttSet(true, want); globalPtt = !!(r.ok && r.global); pttWhy = (r.ok && !r.global && r.why) || '';
+    if (!r.ok) note(r.error);
+  }
   $('voice-join').addEventListener('click', join);
-  $('voice-leave').addEventListener('click', cleanup);
+  $('voice-leave').addEventListener('click', () => { const r = roomById(cur); const c = connFor(cur); if (c) leave(conns.cmd === c ? 'cmd' : 'ship'); else if (r) leave(slotOf(r)); });
   $('voice-mute').addEventListener('click', () => { muted = !muted; $('voice-mute').textContent = muted ? 'Unmute' : 'Mute'; syncMic(); });
   $('voice-mic').addEventListener('change', async (e) => {
     micId = e.target.value; store.set('mic', micId);
-    if (conn) { try { await conn.room.switchActiveDevice('audioinput', micId || 'default'); } catch (err) { micFail(err); } }
+    for (const slot of SLOTS) if (conns[slot]) { try { await conns[slot].room.switchActiveDevice('audioinput', micId || 'default'); } catch (err) { micFail(err); } }
   });
   $('voice-mode').addEventListener('change', async (e) => {
-    mode = e.target.value === 'open' ? 'open' : 'ptt'; store.set('mode', mode); muted = false; talking = false; $('voice-mute').textContent = 'Mute';
-    if (conn) { await startPtt(); await syncMic(); } drawHeader();
+    mode = e.target.value === 'open' ? 'open' : 'ptt'; store.set('mode', mode); muted = false; held.ship = false; $('voice-mute').textContent = 'Mute';
+    if (anyConn()) { await startPtt(); await syncMic(); } drawHeader(); drawNow();
   });
 
-  // ---------- push-to-talk key ----------
-  $('voice-key').addEventListener('click', () => { binding = true; drawHeader(); $('voice-key').focus(); });
+  // ---------- push-to-talk keys ----------
+  $('voice-key').addEventListener('click', () => { binding = 'ship'; drawHeader(); $('voice-key').focus(); });
+  $('voice-cmd-key').addEventListener('click', () => { binding = 'cmd'; drawHeader(); $('voice-cmd-key').focus(); });
   const finishBind = (code) => {
-    binding = false; if (code && code !== 'Escape') { pttKey = code; store.set('key', code); }
-    if (conn && mode === 'ptt') startPtt().then(drawHeader); else drawHeader();
+    const slot = binding; binding = '';
+    if (code && code !== 'Escape') {
+      const other = slot === 'ship' ? 'cmd' : 'ship';
+      if (code === keys[other]) note('That key is already your ' + (other === 'cmd' ? 'command' : 'ship') + ' key. Pick a different one.');
+      else { keys[slot] = code; store.set(slot === 'cmd' ? 'cmdkey' : 'key', code); note(''); }
+    }
+    if (anyConn()) startPtt().then(() => { drawHeader(); drawNow(); }); else drawHeader();
   };
-  // Only a box you type in blocks the key. A dropdown (microphone, mode) keeps focus after you pick from it and must not.
+  // Only a box you type in blocks the keys. A dropdown (microphone, mode) keeps focus after you pick from it and must not.
   const typing = () => { const a = document.activeElement; if (!a) return false; if (a.isContentEditable || a.tagName === 'TEXTAREA') return true;
     return a.tagName === 'INPUT' && !/^(button|checkbox|radio|range|color|file|submit|reset|image)$/i.test(a.type || 'text'); };
-  const localPtt = () => conn && mode === 'ptt' && !globalPtt;          // the global hook handles the key when it is available
-  const pttDown = () => { if (!talking) { talking = true; syncMic(); } };
-  const pttUp = () => { if (talking) { talking = false; syncMic(); } };
+  /** Which slot a key belongs to, when this window handles keys itself (the global hook does it when it is running). */
+  const slotForKey = (code) => { if (globalPtt) return ''; if (conns.cmd && code === keys.cmd) return 'cmd'; if (conns.ship && mode === 'ptt' && code === keys.ship) return 'ship'; return ''; };
+  const press = (slot, down) => { if (!slot || held[slot] === down) return; held[slot] = down; syncMic(); };
   const mouseName = (b) => (b === 3 ? 'Mouse4' : (b === 4 ? 'Mouse5' : ''));
   window.addEventListener('keydown', (e) => {
     if (binding) { e.preventDefault(); finishBind(e.code); return; }
-    if (!localPtt() || e.repeat || e.code !== pttKey || typing()) return;
+    const slot = slotForKey(e.code); if (!slot || e.repeat || typing()) return;
     if (e.target && e.target.tagName === 'SELECT') e.preventDefault();  // don't let the key change the dropdown's choice
-    pttDown();
+    press(slot, true);
   }, true);
-  window.addEventListener('keyup', (e) => { if (!binding && localPtt() && e.code === pttKey) pttUp(); }, true);
+  window.addEventListener('keyup', (e) => { if (!binding) press(slotForKey(e.code), false); }, true);
   window.addEventListener('mousedown', (e) => {
     const name = mouseName(e.button); if (!name) return;
     if (binding) { e.preventDefault(); finishBind(name); return; }
-    if (localPtt() && name === pttKey) { e.preventDefault(); pttDown(); }
+    const slot = slotForKey(name); if (slot) { e.preventDefault(); press(slot, true); }
   }, true);
-  window.addEventListener('mouseup', (e) => { if (!binding && localPtt() && mouseName(e.button) === pttKey) { e.preventDefault(); pttUp(); } }, true);
-  window.addEventListener('auxclick', (e) => { if (mouseName(e.button) && (binding || pttKey === mouseName(e.button))) e.preventDefault(); }, true);  // side buttons mean back/forward otherwise
-  window.addEventListener('blur', () => { if (talking && !globalPtt) { talking = false; syncMic(); } });
-  window.sct.onPtt((p) => { if (!conn || mode !== 'ptt') return; talking = p === 'down'; syncMic(); });
+  window.addEventListener('mouseup', (e) => { const slot = slotForKey(mouseName(e.button)); if (slot) { e.preventDefault(); press(slot, false); } }, true);
+  window.addEventListener('auxclick', (e) => { const n = mouseName(e.button); if (n && (binding || n === keys.ship || n === keys.cmd)) e.preventDefault(); }, true);  // side buttons mean back/forward otherwise
+  window.addEventListener('blur', () => { if (!globalPtt && (held.ship || held.cmd)) { held.ship = false; held.cmd = false; syncMic(); } });
+  window.sct.onPtt((p) => {
+    if (!p || !SLOTS.includes(p.slot) || !conns[p.slot]) return;
+    if (p.slot === 'ship' && mode !== 'ptt') return;
+    press(p.slot, !!p.down);
+  });
 
   // ---------- text chat ----------
   function addMsg(m) {
@@ -209,7 +272,7 @@
   });
   $('voice-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('voice-form').requestSubmit(); } });
 
-  // ---------- leader tools ----------
+  // ---------- channel settings (owner of a ship channel, or leaders) ----------
   const chip = (text, label, fn, cls) => { const c = el('span', 'voice-chip' + (cls ? ' ' + cls : '')); c.appendChild(el('span', '', text)); const b = el('button', 'voice-chip-btn', label); b.type = 'button'; b.addEventListener('click', fn); c.appendChild(b); return c; };
   async function manage(action, params) { const r = await window.sct.voiceManage(action, params); if (!r.ok) note(r.error); return r; }
   async function loadMembers() {
@@ -232,15 +295,15 @@
   $('voice-delete').addEventListener('click', async () => {
     if (!confirmDelete) { confirmDelete = true; drawHeader(); setTimeout(() => { confirmDelete = false; if (cur) drawHeader(); }, 4000); return; }
     const id = cur; confirmDelete = false; const r = await manage('delete', { room: id });
-    if (r.ok) { if (conn && conn.id === id) cleanup(); cur = 0; $('voice-main').hidden = true; loadRooms(); }
+    if (r.ok) { const c = connFor(id); if (c) await leave(conns.cmd === c ? 'cmd' : 'ship'); cur = 0; $('voice-main').hidden = true; loadRooms(); }
   });
   $('voice-new').addEventListener('submit', async (e) => {
     e.preventDefault(); const name = $('voice-new-name').value.trim(); if (!name) return;
-    const r = await manage('create', { name, max: Number($('voice-new-max').value) || 0 });
-    if (r.ok) { $('voice-new-name').value = ''; $('voice-new-max').value = ''; await loadRooms(); selectRoom(r.room); }
+    const r = await manage('create', { name, max: Number($('voice-new-max').value) || 0, kind: canManage && $('voice-new-crew').checked ? 'crew' : 'ship' });
+    if (r.ok) { $('voice-new-name').value = ''; $('voice-new-max').value = ''; $('voice-new-crew').checked = false; await loadRooms(); selectRoom(r.room); }
   });
 
-  // ---------- only talk to the site while the tab is open (or while in a call) ----------
+  // ---------- only talk to the site while the tab is open ----------
   function poll() {
     clearInterval(listTimer); clearInterval(msgTimer);
     if (!open) return;
@@ -248,8 +311,8 @@
   }
   document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
     open = b.dataset.tab === 'voice'; poll();
-    if (open) { loadRooms().then(() => { if (!cur && rooms.length) selectRoom(rooms[0].id); else if (cur) loadMsgs(false); }).catch(() => {}); }
+    if (open) { loadRooms().then(() => { if (!cur && rooms.length) selectRoom((rooms.find((r) => r.kind === 'ship') || rooms[0]).id); else if (cur) loadMsgs(false); }).catch(() => {}); }
   }));
-  window.addEventListener('beforeunload', () => { try { if (conn) conn.room.disconnect(); } catch { /* closing */ } });
-  $('voice-key').textContent = 'Key: ' + keyName(pttKey); $('voice-mode').value = mode;
+  window.addEventListener('beforeunload', () => { for (const slot of SLOTS) { try { if (conns[slot]) conns[slot].room.disconnect(); } catch { /* closing */ } } });
+  $('voice-key').textContent = 'Ship key: ' + keyName(keys.ship); $('voice-cmd-key').textContent = 'Command key: ' + keyName(keys.cmd); $('voice-mode').value = mode;
 })();

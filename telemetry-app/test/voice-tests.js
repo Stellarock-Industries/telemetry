@@ -57,6 +57,17 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     hook.emit('mousedown', { button: 1 }); assert.strictEqual(ev.length, 6);
     p.start(); p.start(); hook.emit('mousedown', { button: 4 }); assert.strictEqual(ev.length, 7, 'listeners are only attached once');
   });
+  await t('push-to-talk: two keys, one per channel, held independently', () => {
+    const { EventEmitter } = require('events'); const hook = new EventEmitter(); hook.start = () => { hook.started = true; }; hook.stop = () => { hook.started = false; };
+    const p = new Ptt(() => ({ uIOhook: hook, UiohookKey: { V: 47, B: 48 } })); const ev = []; p.on('down', (s) => ev.push(s + ' down')); p.on('up', (s) => ev.push(s + ' up'));
+    assert.ok(p.setKeys({ ship: 'KeyV', cmd: 'KeyB' })); assert.ok(p.start());
+    hook.emit('keydown', { keycode: 47 }); hook.emit('keydown', { keycode: 48 }); hook.emit('keydown', { keycode: 48 }); hook.emit('keyup', { keycode: 47 }); hook.emit('keyup', { keycode: 48 });
+    assert.deepStrictEqual(ev, ['ship down', 'cmd down', 'ship up', 'cmd up']);
+    hook.emit('keydown', { keycode: 48 }); assert.ok(p.setKeys({ ship: 'KeyV' })); assert.deepStrictEqual(ev.slice(-2), ['cmd down', 'cmd up'], 'changing keys releases a held key');
+    hook.emit('keydown', { keycode: 48 }); assert.strictEqual(ev.length, 6, 'the command key is off once removed');
+    assert.ok(!p.setKeys({ ship: 'KeyV', cmd: 'Escape' })); assert.ok(p.setKeys({ cmd: 'Mouse5' }));
+    hook.emit('mousedown', { button: 5 }); hook.emit('mouseup', { button: 5 }); assert.deepStrictEqual(ev.slice(-2), ['cmd down', 'cmd up']);
+  });
   await t('push-to-talk: without the native module it just reports unavailable', () => {
     const p = new Ptt(() => { throw new Error('no module'); }); p.setKey('KeyV');
     assert.strictEqual(p.available(), false); assert.strictEqual(p.start(), false); p.stop();

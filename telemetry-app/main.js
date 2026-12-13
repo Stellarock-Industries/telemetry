@@ -137,11 +137,14 @@ function registerIpc() {
   }));
   ipcMain.handle('voice:leave', () => { voiceHost = ''; ptt.stop(); return { ok: true }; });
   // Push-to-talk: a global key hook (optional native module) so holding the key works while the game has focus.
-  ptt.on('down', () => send('ptt', 'down')); ptt.on('up', () => send('ptt', 'up'));
-  ipcMain.handle('ptt:set', (_e, enabled, code) => {
+  // Two keys: one for the ship channel, one for the command channel. Each press is sent to the page with its slot.
+  ptt.on('down', (slot) => send('ptt', { slot, down: true })); ptt.on('up', (slot) => send('ptt', { slot, down: false }));
+  ipcMain.handle('ptt:set', (_e, enabled, keys) => {
     if (!enabled) { ptt.stop(); return { ok: true, global: ptt.available() }; }
-    if (!validPttKey(code)) return { ok: false, error: 'That key cannot be used for push-to-talk.' };
-    ptt.setKey(code); const started = ptt.start();
+    const k = keys && typeof keys === 'object' ? { ship: keys.ship || '', cmd: keys.cmd || '' } : { ship: keys };
+    if ((k.ship && !validPttKey(k.ship)) || (k.cmd && !validPttKey(k.cmd))) return { ok: false, error: 'That key cannot be used for push-to-talk.' };
+    if (k.ship && k.ship === k.cmd) return { ok: false, error: 'The ship and command keys must be different.' };
+    ptt.stop(); ptt.setKeys(k); const started = ptt.start();
     return { ok: true, global: started, why: started ? '' : (ptt.error || 'unknown') };   // false: only works while this window is focused
   });
   ipcMain.handle('med:status', chatCall(() => uploader.medStatus()));

@@ -44,12 +44,15 @@
 <main id="voice" class="view" hidden>
   <div id="voice-msg" class="notice" hidden></div>
   <div class="voicebox">
-    <nav class="voice-rooms" aria-label="Voice rooms">
+    <nav class="voice-rooms" aria-label="Voice channels">
+      <div id="voice-now" class="voice-now" hidden></div>
       <div id="voice-rooms"></div>
       <form id="voice-new" class="voice-new" autocomplete="off" hidden>
-        <input id="voice-new-name" type="text" maxlength="40" placeholder="New room name" aria-label="New room name">
+        <input id="voice-new-name" type="text" maxlength="40" placeholder="New ship channel, e.g. Carrack crew" aria-label="New channel name">
         <input id="voice-new-max" type="number" min="0" max="100" placeholder="Limit (0 = none)" aria-label="Size limit">
-        <button class="btn primary" type="submit">Create room</button>
+        <label class="small muted voice-new-crew" id="voice-new-crew-wrap" hidden><input id="voice-new-crew" type="checkbox"> Invite-only room</label>
+        <button class="btn primary" type="submit">Create channel</button>
+        <p class="small muted">Anyone can join a ship channel. It closes after 10 minutes with nobody in it.</p>
       </form>
     </nav>
     <section class="voice-main" id="voice-main" hidden>
@@ -58,7 +61,8 @@
       <div class="voice-controls" id="voice-controls">
         <label class="small muted">Microphone <select id="voice-mic" class="btn"></select></label>
         <label class="small muted">Mode <select id="voice-mode" class="btn"><option value="ptt">Push to talk</option><option value="open">Open mic</option></select></label>
-        <button class="btn" id="voice-key" type="button" title="Click, then press the key (or a mouse side button) you want to hold to talk">Key: V</button>
+        <button class="btn" id="voice-key" type="button" title="Click, then press the key (or a mouse side button) you hold to talk in your ship channel">Ship key: V</button>
+        <button class="btn" id="voice-cmd-key" type="button" title="Click, then press the key (or a mouse side button) you hold to talk in the command channel" hidden>Command key: B</button>
         <button class="btn" id="voice-mute" type="button" hidden>Mute</button>
       </div>
       <p class="small muted" id="voice-hint"></p>
@@ -69,14 +73,16 @@
         <div class="small chat-err" id="voice-err" hidden></div>
       </div>
       <div class="voice-admin" id="voice-admin" hidden>
-        <h3>Leader tools</h3>
+        <h3 id="voice-admin-title">Channel settings</h3>
         <div class="row"><input id="voice-rename" type="text" maxlength="40" aria-label="Room name"><button class="btn" id="voice-rename-go" type="button">Rename</button>
           <input id="voice-limit" type="number" min="0" max="100" aria-label="Size limit"><button class="btn" id="voice-limit-go" type="button">Set limit</button>
           <button class="btn danger" id="voice-delete" type="button">Delete room</button></div>
+        <div id="voice-crew" hidden>
         <h3>Members who can join</h3>
         <div id="voice-members" class="voice-chips"></div>
         <div class="row"><input id="voice-find" type="text" maxlength="40" placeholder="Find a member to add…" aria-label="Find a member"></div>
         <div id="voice-cands" class="voice-chips"></div>
+        </div>
       </div>
       <audio id="voice-audio" hidden></audio>
     </section>
