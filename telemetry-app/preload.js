@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('sct', {
   updateGet: invoke('update:get'), updateCheck: invoke('update:check'), updateInstall: invoke('update:install'), updateDownload: invoke('update:download'),
   phoneGet: invoke('phone:get'), phoneConfigure: invoke('phone:configure'), phonePair: invoke('phone:pair'), phoneRevoke: invoke('phone:revoke'), onPhone: (cb) => ipcRenderer.on('phone', (_e, p) => cb(p)),
   envStatus: invoke('env:status'), envSet: invoke('env:set'), envRemove: invoke('env:remove'),
+  voiceRooms: invoke('voice:rooms'), voiceJoin: invoke('voice:join'), voiceLeave: invoke('voice:leave'), voiceMessages: invoke('voice:messages'), voiceSend: invoke('voice:send'), voiceManage: invoke('voice:manage'), pttSet: invoke('ptt:set'), onPtt: (cb) => ipcRenderer.on('ptt', (_e, p) => cb(p)),
   onSiteUrl: (cb) => ipcRenderer.on('site-url', (_e, p) => cb(p)),
   onUpdate: (cb) => ipcRenderer.on('update', (_e, p) => cb(p)),
   onState: (cb) => ipcRenderer.on('state', (_e, p) => cb(p)), onStatus: (cb) => ipcRenderer.on('status', (_e, p) => cb(p)),

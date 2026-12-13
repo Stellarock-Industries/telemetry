@@ -10,7 +10,7 @@ let prefs = null;
 let orgTimer = null;
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
-  ['dash', 'org', 'chat', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
+  ['dash', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
   chatOpen = b.dataset.tab === 'chat'; if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
   if (b.dataset.tab === 'med') medLoad();
   clearInterval(orgTimer); if (b.dataset.tab === 'org') { loadOrg(); orgTimer = setInterval(loadOrg, 5000); }   // only talk to the site while the tab is open

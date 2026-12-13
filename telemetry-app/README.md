@@ -18,6 +18,17 @@ Needs Windows (or CI): `npm install && npm run dist`. The included GitHub Action
 ## Try it without the game
 `node test/mockGame.js` starts a fake telemetry server on 2942 using `test/schema`. `npm test` runs the unit tests and (if `TEL_SITE`, `TEL_TOKEN`, `TEL_SESS` are set) a full end-to-end test against a dev site.
 
+## Voice rooms
+
+The **Voice** tab uses your org's own LiveKit server (set up on the website under Admin → Configuration → Voice rooms).
+
+- **Who can join:** only members a leader added to that room (leaders can join any room). The website decides this and hands the app a short-lived token; the app never sees the LiveKit key.
+- **Leaders** (rank toggle *Manage voice rooms*) can create, rename and delete rooms, set a size limit, choose the members, and mute or remove people live from the room list.
+- **Talking:** push-to-talk (default key V, rebindable to any key or a mouse side button) or open mic with a mute button. Each room also has a text chat that works without joining the call.
+- **Global push-to-talk:** to hold the key while the game has focus, the app uses an optional native key hook (`uiohook-napi`). It only compares each key press with the one key you bound; nothing else is read, stored or sent. If the module is missing on a PC, push-to-talk only works while the app window has focus; open mic works everywhere.
+- **Network:** the app only connects to the LiveKit address the site gives it, and only if that address is `wss://` on the same domain as your site. Anything else the page tries to reach is blocked.
+- **Microphone:** Windows may ask for permission the first time (Settings → Privacy → Microphone).
+
 ## Security design
 - HTTPS only (plain http only for localhost dev). TLS certificates are always verified.
 - Per-device token; each request is signed with HMAC-SHA256 (method, path, timestamp, nonce, body hash). The secret is never sent.

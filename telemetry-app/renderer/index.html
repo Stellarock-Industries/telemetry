@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss: https:; media-src mediastream:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stellarock Telemetry (Beta)</title>
 <link rel="stylesheet" href="tel-ui.css">
@@ -15,6 +15,7 @@
     <button class="tab active" data-tab="dash" role="tab">Dashboard</button>
     <button class="tab" data-tab="org" role="tab">Org <span class="tab-count" id="orgCount" hidden></span></button>
     <button class="tab" data-tab="chat" role="tab">Chat <span class="tab-count" id="chatCount" hidden></span></button>
+    <button class="tab" data-tab="voice" role="tab">Voice <span class="tab-count voice-count" id="voiceCount" hidden></span></button>
     <button class="tab" data-tab="med" role="tab">Medical <span class="tab-count med-count" id="medCount" hidden></span></button>
     <button class="tab" data-tab="events" role="tab">Events</button>
     <button class="tab" data-tab="setup" role="tab">Setup</button>
@@ -37,6 +38,48 @@
       <div class="chat-log" id="chat-log"></div>
       <form class="chat-form" id="chat-form" autocomplete="off"><textarea id="chat-input" rows="1" maxlength="800" placeholder="Message…" aria-label="Message"></textarea><button class="btn primary" type="submit" id="chat-send">Send</button></form>
       <div class="small chat-err" id="chat-err" hidden></div></section>
+  </div>
+</main>
+
+<main id="voice" class="view" hidden>
+  <div id="voice-msg" class="notice" hidden></div>
+  <div class="voicebox">
+    <nav class="voice-rooms" aria-label="Voice rooms">
+      <div id="voice-rooms"></div>
+      <form id="voice-new" class="voice-new" autocomplete="off" hidden>
+        <input id="voice-new-name" type="text" maxlength="40" placeholder="New room name" aria-label="New room name">
+        <input id="voice-new-max" type="number" min="0" max="100" placeholder="Limit (0 = none)" aria-label="Size limit">
+        <button class="btn primary" type="submit">Create room</button>
+      </form>
+    </nav>
+    <section class="voice-main" id="voice-main" hidden>
+      <header class="voice-head"><div><strong id="voice-title">Room</strong> <span class="muted small" id="voice-sub"></span></div>
+        <div class="voice-actions"><button class="btn primary" id="voice-join" type="button">Join voice</button><button class="btn danger" id="voice-leave" type="button" hidden>Leave</button></div></header>
+      <div class="voice-controls" id="voice-controls">
+        <label class="small muted">Microphone <select id="voice-mic" class="btn"></select></label>
+        <label class="small muted">Mode <select id="voice-mode" class="btn"><option value="ptt">Push to talk</option><option value="open">Open mic</option></select></label>
+        <button class="btn" id="voice-key" type="button" title="Click, then press the key (or a mouse side button) you want to hold to talk">Key: V</button>
+        <button class="btn" id="voice-mute" type="button" hidden>Mute</button>
+      </div>
+      <p class="small muted" id="voice-hint"></p>
+      <div class="voice-people" id="voice-people"></div>
+      <div class="voice-chat">
+        <div class="chat-log" id="voice-log"></div>
+        <form class="chat-form" id="voice-form" autocomplete="off"><textarea id="voice-input" rows="1" maxlength="500" placeholder="Message this room…" aria-label="Message"></textarea><button class="btn primary" type="submit" id="voice-send">Send</button></form>
+        <div class="small chat-err" id="voice-err" hidden></div>
+      </div>
+      <div class="voice-admin" id="voice-admin" hidden>
+        <h3>Leader tools</h3>
+        <div class="row"><input id="voice-rename" type="text" maxlength="40" aria-label="Room name"><button class="btn" id="voice-rename-go" type="button">Rename</button>
+          <input id="voice-limit" type="number" min="0" max="100" aria-label="Size limit"><button class="btn" id="voice-limit-go" type="button">Set limit</button>
+          <button class="btn danger" id="voice-delete" type="button">Delete room</button></div>
+        <h3>Members who can join</h3>
+        <div id="voice-members" class="voice-chips"></div>
+        <div class="row"><input id="voice-find" type="text" maxlength="40" placeholder="Find a member to add…" aria-label="Find a member"></div>
+        <div id="voice-cands" class="voice-chips"></div>
+      </div>
+      <audio id="voice-audio" hidden></audio>
+    </section>
   </div>
 </main>
 
@@ -116,7 +159,9 @@
     <div class="row"><button id="updCheck" class="btn">Check for updates</button><span id="updMsg" class="msg"></span></div>
   </section>
 </main>
+<script src="vendor/livekit-client.umd.js"></script>
 <script src="tel-ui.js"></script>
 <script src="renderer.js"></script>
+<script src="voice.js"></script>
 </body>
 </html>

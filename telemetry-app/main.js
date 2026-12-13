@@ -9,11 +9,14 @@ const gameCfg = require('./src/gameCfg');
 const schemaFetch = require('./src/schemaFetch');
 const gameEnv = require('./src/gameEnv');
 const { Updater } = require('./src/updater');
+const { livekitUrlOk, requestAllowed, validPttKey, Ptt } = require('./src/voice');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 app.enableSandbox();
 
 let win = null, settings, game, uploader, updater;
+let voiceHost = '';                 // the LiveKit host the site handed us for the room we are in; the only server the UI may talk to
+const ptt = new Ptt();
 const status = { game: { game: 'waiting', text: 'Waiting for Star Citizen…' }, site: { ok: false, text: 'Not linked yet' }, prefs: null, user: '' };
 let lastState = {}, events = [];
 
@@ -116,6 +119,31 @@ function registerIpc() {
   ipcMain.handle('chat:channels', chatCall(() => uploader.chatChannels()));
   ipcMain.handle('chat:fetch', chatCall((c, after) => uploader.chatFetch(Number(c) | 0, Number(after) | 0)));
   ipcMain.handle('chat:send', chatCall((c, body) => uploader.chatSend(Number(c) | 0, String(body || '').slice(0, 800))));
+  // ---- voice rooms (LiveKit) ----
+  const voiceCall = (fn) => async (_e, ...a) => { try { return Object.assign({ ok: true }, await fn(...a)); } catch (e) { return { ok: false, error: /unknown type/i.test(e.message) ? 'Your website is running an older version without voice rooms. Ask a leader to update the site.' : e.message }; } };
+  ipcMain.handle('voice:rooms', voiceCall(() => uploader.voiceRooms()));
+  ipcMain.handle('voice:messages', voiceCall((r, after) => uploader.voiceMessages(Number(r) | 0, Number(after) | 0)));
+  ipcMain.handle('voice:send', voiceCall((r, body) => uploader.voiceSend(Number(r) | 0, String(body || '').slice(0, 500))));
+  ipcMain.handle('voice:manage', voiceCall((action, params) => {
+    const p = params && typeof params === 'object' ? params : {};
+    return uploader.voiceManage(String(action || '').slice(0, 20), { room: Number(p.room) | 0, user: Number(p.user) | 0, users: Array.isArray(p.users) ? p.users.slice(0, 50).map((x) => Number(x) | 0) : [], name: String(p.name || '').slice(0, 40), max: Number(p.max) | 0, q: String(p.q || '').slice(0, 40) });
+  }));
+  ipcMain.handle('voice:join', voiceCall(async (room) => {
+    const r = await uploader.voiceJoin(Number(room) | 0);
+    const ok = livekitUrlOk(normalizeSiteUrl(settings.data.siteUrl), r.url);
+    if (!ok.ok) throw new Error('The voice server address from the website does not match your site, so the app refused to connect to it.');
+    voiceHost = ok.host;
+    return { url: ok.url, token: r.token, room: r.room, name: r.name, identity: r.identity, can_manage: !!r.can_manage };
+  }));
+  ipcMain.handle('voice:leave', () => { voiceHost = ''; ptt.stop(); return { ok: true }; });
+  // Push-to-talk: a global key hook (optional native module) so holding the key works while the game has focus.
+  ptt.on('down', () => send('ptt', 'down')); ptt.on('up', () => send('ptt', 'up'));
+  ipcMain.handle('ptt:set', (_e, enabled, code) => {
+    if (!enabled) { ptt.stop(); return { ok: true, global: ptt.available() }; }
+    if (!validPttKey(code)) return { ok: false, error: 'That key cannot be used for push-to-talk.' };
+    ptt.setKey(code); const started = ptt.start();
+    return { ok: true, global: started };           // false: only works while this window is focused
+  });
   ipcMain.handle('med:status', chatCall(() => uploader.medStatus()));
   ipcMain.handle('med:request', chatCall((note) => uploader.medRequest(String(note || '').slice(0, 200))));
   ipcMain.handle('med:act', chatCall((action, id) => uploader.medAct(action === 'claim' ? 'claim' : 'resolve', Number(id) | 0)));
@@ -152,14 +180,19 @@ function registerIpc() {
 
 app.whenReady().then(() => {
   // No network access from the UI at all, no permissions, strict CSP.
-  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-  session.defaultSession.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': ["default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"] } }));
+  // The only permission the UI gets is the microphone (audio only) for voice rooms, and only for our own page.
+  const ownPage = (u) => typeof u === 'string' && u.startsWith('file://');
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb, details) => cb(perm === 'media' && ownPage(details && details.requestingUrl) && Array.isArray(details.mediaTypes) && details.mediaTypes.length > 0 && details.mediaTypes.every((t) => t === 'audio')));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm, origin) => perm === 'media' && ownPage(origin || ''));
+  // The UI makes no network requests, except to the LiveKit server of the room you are in (enforced here, not just by the page's CSP).
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => cb({ cancel: d.webContentsId != null && !requestAllowed(d.url, voiceHost) }));     // only the page's own requests; the main process (updater, site calls) is not touched
+  session.defaultSession.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': ["default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss: https:; media-src mediastream:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"] } }));
   settings = new Settings(app.getPath('userData'), safeStorage);
   registerIpc(); createWindow(); startServices(); startRemote();
   app.on('activate', () => { if (!win) createWindow(); });
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
-app.on('before-quit', () => { try { remote && remote.stop(); keyboard && keyboard.stop(); } catch { /* */ } try { game && game.stop(); uploader && uploader.setGameUp(false); } catch { /* */ } });
+app.on('before-quit', () => { try { ptt.stop(); } catch { /* */ } try { remote && remote.stop(); keyboard && keyboard.stop(); } catch { /* */ } try { game && game.stop(); uploader && uploader.setGameUp(false); } catch { /* */ } });
 app.on('window-all-closed', async () => {
   // tell the site we are going offline before quitting (best effort, 2 s max)
   try { uploader.setGameUp(false); if (settings.data.siteUrl && settings.getToken()) await Promise.race([uploader.tick().then(() => uploader.goodbye()).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]); } catch { /* */ }
