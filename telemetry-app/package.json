@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/run-tests.js && node test/phone-tests.js",
+    "test": "node test/run-tests.js && node test/phone-tests.js && node test/voice-tests.js",
     "dist": "electron-builder --win nsis portable --publish never"
   },
   "dependencies": {
@@ -57,10 +57,16 @@
       {
         "provider": "github"
       }
+    ],
+    "asarUnpack": [
+      "node_modules/uiohook-napi/**"
     ]
   },
   "engines": {
     "node": ">=20"
   },
-  "repository": "https://github.com/Stellarock-Industries/telemetry"
+  "repository": "https://github.com/Stellarock-Industries/telemetry",
+  "optionalDependencies": {
+    "uiohook-napi": "1.5.5"
+  }
 }

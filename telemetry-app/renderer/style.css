@@ -115,3 +115,30 @@ select.btn { flex:1 1 12rem; min-width:0; }
 .pair-box img { background:#fff; border-radius:6px; padding:4px; }
 .pair-code { font:600 2rem/1.1 ui-monospace, Consolas, monospace; letter-spacing:.25em; color:#d4a73a; }
 .phone-dev { display:flex; justify-content:space-between; align-items:center; gap:.6rem; padding:.35rem 0; border-top:1px solid var(--line, #3a3d44); }
+
+/* voice rooms */
+.voicebox { display:grid; grid-template-columns:13rem minmax(0,1fr); border:1px solid var(--line, #2a2d33); border-radius:.6rem; overflow:hidden; min-height:24rem; height:calc(100vh - 11rem); }
+.voice-rooms { border-right:1px solid var(--line, #2a2d33); padding:.4rem; overflow:auto; display:flex; flex-direction:column; gap:.4rem; }
+#voice-rooms { display:flex; flex-direction:column; gap:.15rem; } .voice-empty { padding:.4rem; margin:0; }
+.voice-live { font-size:.72rem; color:var(--ok); font-variant-numeric:tabular-nums; }
+.voice-new { display:flex; flex-direction:column; gap:.35rem; padding-top:.5rem; border-top:1px solid var(--line, #2a2d33); }
+.voice-new input, .voice-admin input[type=text], .voice-admin input[type=number], .voice-controls select { background:#0a1017; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.4rem .5rem; font:inherit; min-width:0; }
+.voice-admin input[type=number] { width:6rem; }
+.voice-main { display:flex; flex-direction:column; min-width:0; min-height:0; overflow:auto; }
+.voice-head { display:flex; justify-content:space-between; align-items:center; gap:.6rem; flex-wrap:wrap; padding:.55rem .8rem; border-bottom:1px solid var(--line, #2a2d33); }
+.voice-actions { display:flex; gap:.4rem; }
+.voice-controls { display:flex; flex-wrap:wrap; gap:.6rem; align-items:flex-end; padding:.5rem .8rem 0; } .voice-controls label { display:flex; flex-direction:column; gap:.15rem; }
+#voice-hint { margin:.3rem .8rem 0; }
+.voice-people { display:flex; flex-direction:column; gap:.25rem; padding:.5rem .8rem 0; }
+.voice-person { display:flex; align-items:center; gap:.5rem; padding:.3rem .5rem; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+.voice-dot { width:.65rem; height:.65rem; border-radius:50%; background:#5b6470; flex:0 0 auto; } .voice-person.speaking { border-color:var(--ok); } .voice-person.speaking .voice-dot { background:var(--ok); box-shadow:0 0 8px var(--ok); }
+.voice-person.muted .voice-name { opacity:.65; } .voice-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.small-btn { padding:.15rem .6rem; font-size:.78rem; }
+.voice-chat { display:flex; flex-direction:column; flex:1; min-height:11rem; margin-top:.6rem; border-top:1px solid var(--line, #2a2d33); }
+.voice-admin { border-top:1px solid var(--line, #2a2d33); padding:.3rem .8rem .8rem; } .voice-admin h3 { margin:.7rem 0 .3rem; font-size:.75rem; letter-spacing:.1em; text-transform:uppercase; color:var(--gold); }
+.voice-chips { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.4rem; }
+.voice-chip { display:inline-flex; align-items:center; gap:.35rem; padding:.15rem .25rem .15rem .6rem; border:1px solid var(--line); border-radius:999px; background:var(--panel); font-size:.85rem; }
+.voice-chip-btn { background:none; border:0; color:var(--bad); cursor:pointer; font:inherit; padding:0 .4rem; border-radius:999px; } .voice-chip.add .voice-chip-btn { color:var(--ok); }
+.voice-chip-btn:hover { background:rgba(255,255,255,.08); }
+@media (max-width: 720px) { .voicebox { grid-template-columns:1fr; height:auto; } .voice-rooms { border-right:0; border-bottom:1px solid var(--line, #2a2d33); } }
+.voice-controls select.btn { flex:0 0 auto; max-width:15rem; }
