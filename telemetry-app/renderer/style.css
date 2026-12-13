@@ -142,3 +142,11 @@ select.btn { flex:1 1 12rem; min-width:0; }
 .voice-chip-btn:hover { background:rgba(255,255,255,.08); }
 @media (max-width: 720px) { .voicebox { grid-template-columns:1fr; height:auto; } .voice-rooms { border-right:0; border-bottom:1px solid var(--line, #2a2d33); } }
 .voice-controls select.btn { flex:0 0 auto; max-width:15rem; }
+.voice-group { font-size:.68rem; letter-spacing:.12em; text-transform:uppercase; color:var(--gold); margin:.5rem .3rem .15rem; }
+.voice-group:first-child { margin-top:.1rem; }
+.voice-in { color:var(--ok); font-size:.7rem; margin-left:.3rem; }
+.voice-now { display:flex; flex-direction:column; gap:.3rem; padding:.45rem; border:1px solid var(--ok); border-radius:8px; background:rgba(60,200,120,.06); }
+.voice-now-row { display:flex; align-items:center; gap:.4rem; font-size:.82rem; } .voice-now-row span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.voice-now-row kbd { font:inherit; font-size:.72rem; padding:0 .35rem; border:1px solid var(--line); border-radius:4px; color:var(--muted, #9aa3ad); }
+.voice-now-row.talking { color:var(--ok); } .voice-now-row.talking kbd { border-color:var(--ok); color:var(--ok); }
+.voice-new-crew { display:flex; align-items:center; gap:.4rem; } .voice-new p { margin:0; }
