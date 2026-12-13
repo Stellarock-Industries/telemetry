@@ -15,7 +15,7 @@
   let open = false, rooms = [], canManage = false, cur = 0, ready = true;
   let conn = null;                       // { room: LiveKit Room, id, name }
   let mode = store.get('mode', 'ptt') === 'open' ? 'open' : 'ptt', pttKey = store.get('key', 'KeyV'), micId = store.get('mic', ''), muted = false, binding = false;
-  let globalPtt = false, talking = false, lastMsg = 0, seen = {}, busy = false;
+  let globalPtt = false, pttWhy = '', talking = false, lastMsg = 0, seen = {}, busy = false;
   let members = [], listTimer = null, msgTimer = null, findTimer = null, confirmDelete = false;
 
   const note = (text) => { const n = $('voice-msg'); n.hidden = !text; n.textContent = text || ''; };
@@ -66,7 +66,7 @@
   function hint() {
     const h = $('voice-hint'); if (!conn || conn.id !== cur) { h.textContent = ''; return; }
     if (mode === 'open') { h.textContent = muted ? 'Open mic. You are muted.' : 'Open mic. Everyone in the room can hear you.'; return; }
-    h.textContent = globalPtt ? 'Hold ' + keyName(pttKey) + ' to talk. It works while the game has focus.' : 'Hold ' + keyName(pttKey) + ' to talk. This only works while this window has focus (the global key hook is not available on this PC). Open mic works everywhere.';
+    h.textContent = globalPtt ? 'Hold ' + keyName(pttKey) + ' to talk. It works in any window. If it stops working in the game, the game is running as administrator: run this app as administrator too.' : 'Hold ' + keyName(pttKey) + ' to talk. This only works while this window has focus, because the global key hook could not start' + (pttWhy ? ' (' + pttWhy + ')' : '') + '. Open mic works everywhere.';
   }
 
   // ---------- participants ----------
@@ -136,7 +136,7 @@
   }
   async function startPtt() {
     if (mode !== 'ptt') { await window.sct.pttSet(false); globalPtt = false; return; }
-    const r = await window.sct.pttSet(true, pttKey); globalPtt = !!(r.ok && r.global);
+    const r = await window.sct.pttSet(true, pttKey); globalPtt = !!(r.ok && r.global); pttWhy = (r.ok && !r.global && r.why) || '';
     if (!r.ok) note(r.error);
   }
   function cleanup() {
@@ -164,14 +164,27 @@
     binding = false; if (code && code !== 'Escape') { pttKey = code; store.set('key', code); }
     if (conn && mode === 'ptt') startPtt().then(drawHeader); else drawHeader();
   };
+  // Only a box you type in blocks the key. A dropdown (microphone, mode) keeps focus after you pick from it and must not.
+  const typing = () => { const a = document.activeElement; if (!a) return false; if (a.isContentEditable || a.tagName === 'TEXTAREA') return true;
+    return a.tagName === 'INPUT' && !/^(button|checkbox|radio|range|color|file|submit|reset|image)$/i.test(a.type || 'text'); };
+  const localPtt = () => conn && mode === 'ptt' && !globalPtt;          // the global hook handles the key when it is available
+  const pttDown = () => { if (!talking) { talking = true; syncMic(); } };
+  const pttUp = () => { if (talking) { talking = false; syncMic(); } };
+  const mouseName = (b) => (b === 3 ? 'Mouse4' : (b === 4 ? 'Mouse5' : ''));
   window.addEventListener('keydown', (e) => {
     if (binding) { e.preventDefault(); finishBind(e.code); return; }
-    if (!conn || mode !== 'ptt' || globalPtt || e.repeat || e.code !== pttKey) return;                 // the global hook handles it when available
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) return;      // typing in a box
-    talking = true; syncMic();
+    if (!localPtt() || e.repeat || e.code !== pttKey || typing()) return;
+    if (e.target && e.target.tagName === 'SELECT') e.preventDefault();  // don't let the key change the dropdown's choice
+    pttDown();
   }, true);
-  window.addEventListener('keyup', (e) => { if (!binding && conn && mode === 'ptt' && !globalPtt && e.code === pttKey && talking) { talking = false; syncMic(); } }, true);
-  window.addEventListener('mousedown', (e) => { if (binding && (e.button === 3 || e.button === 4)) { e.preventDefault(); finishBind(e.button === 3 ? 'Mouse4' : 'Mouse5'); } }, true);
+  window.addEventListener('keyup', (e) => { if (!binding && localPtt() && e.code === pttKey) pttUp(); }, true);
+  window.addEventListener('mousedown', (e) => {
+    const name = mouseName(e.button); if (!name) return;
+    if (binding) { e.preventDefault(); finishBind(name); return; }
+    if (localPtt() && name === pttKey) { e.preventDefault(); pttDown(); }
+  }, true);
+  window.addEventListener('mouseup', (e) => { if (!binding && localPtt() && mouseName(e.button) === pttKey) { e.preventDefault(); pttUp(); } }, true);
+  window.addEventListener('auxclick', (e) => { if (mouseName(e.button) && (binding || pttKey === mouseName(e.button))) e.preventDefault(); }, true);  // side buttons mean back/forward otherwise
   window.addEventListener('blur', () => { if (talking && !globalPtt) { talking = false; syncMic(); } });
   window.sct.onPtt((p) => { if (!conn || mode !== 'ptt') return; talking = p === 'down'; syncMic(); });
 

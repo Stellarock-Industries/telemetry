@@ -142,7 +142,7 @@ function registerIpc() {
     if (!enabled) { ptt.stop(); return { ok: true, global: ptt.available() }; }
     if (!validPttKey(code)) return { ok: false, error: 'That key cannot be used for push-to-talk.' };
     ptt.setKey(code); const started = ptt.start();
-    return { ok: true, global: started };           // false: only works while this window is focused
+    return { ok: true, global: started, why: started ? '' : (ptt.error || 'unknown') };   // false: only works while this window is focused
   });
   ipcMain.handle('med:status', chatCall(() => uploader.medStatus()));
   ipcMain.handle('med:request', chatCall((note) => uploader.medRequest(String(note || '').slice(0, 200))));
