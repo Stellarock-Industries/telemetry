@@ -38,8 +38,8 @@ const validPttKey = (code) => Object.prototype.hasOwnProperty.call(CODE_TO_UIOHO
 /** Hold-to-talk that also works while the game has focus. Uses a global key hook when the optional native module is present;
  *  it only ever compares against the one bound key: nothing else is read, logged or sent anywhere. Emits 'down' / 'up'. */
 class Ptt extends EventEmitter {
-  constructor(loader) { super(); this.loader = loader || (() => require('uiohook-napi')); this.mod = undefined; this.code = ''; this.held = false; this.running = false; this.bound = false; }
-  available() { if (this.mod === undefined) { try { this.mod = this.loader() || null; } catch { this.mod = null; } } return !!this.mod; }
+  constructor(loader) { super(); this.loader = loader || (() => require('uiohook-napi')); this.mod = undefined; this.code = ''; this.held = false; this.running = false; this.bound = false; this.error = ''; }
+  available() { if (this.mod === undefined) { try { this.mod = this.loader() || null; if (!this.mod) this.error = 'module missing'; } catch (e) { this.mod = null; this.error = String((e && e.message) || e).split('\n')[0].slice(0, 160); } } return !!this.mod; }
   setKey(code) { if (!validPttKey(code)) return false; this.code = code; this.held = false; return true; }
   start() {
     if (!this.available() || !this.code) return false;
@@ -53,7 +53,7 @@ class Ptt extends EventEmitter {
       uIOhook.on('mousedown', (e) => down(e, true)); uIOhook.on('mouseup', (e) => up(e, true));
     }
     this.running = true; this.held = false;
-    try { uIOhook.start(); } catch { this.running = false; return false; }
+    try { uIOhook.start(); this.error = ''; } catch (e) { this.running = false; this.error = String((e && e.message) || e).slice(0, 160); return false; }
     return true;
   }
   stop() { if (this.held) { this.held = false; this.emit('up'); } this.running = false; try { if (this.mod) this.mod.uIOhook.stop(); } catch { /* not started */ } }

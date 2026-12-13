@@ -61,6 +61,12 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     const p = new Ptt(() => { throw new Error('no module'); }); p.setKey('KeyV');
     assert.strictEqual(p.available(), false); assert.strictEqual(p.start(), false); p.stop();
   });
+  await t('push-to-talk: says why the global hook could not start', () => {
+    const p = new Ptt(() => { throw new Error('The specified module could not be found.\nstack'); }); p.setKey('KeyV');
+    assert.strictEqual(p.start(), false); assert.strictEqual(p.error, 'The specified module could not be found.');
+    const fail = { uIOhook: { on() {}, start() { throw new Error('UIOHOOK_ERROR_SET_WINDOWS_HOOK_EX'); }, stop() {} }, UiohookKey: { V: 47 } };
+    const q = new Ptt(() => fail); q.setKey('KeyV'); assert.strictEqual(q.start(), false); assert.ok(/SET_WINDOWS_HOOK_EX/.test(q.error));
+  });
   await t('uploader: voice calls use the signed channel and the right types', async () => {
     const seen = [];
     const up = new Uploader({ getConfig: () => ({ siteUrl: 'https://x.test', token: 'sctd1.1.' + 'a'.repeat(48), mode: 'all' }), post: async (_o, _h, raw) => { seen.push(JSON.parse(raw)); return { status: 200, headers: {}, json: { ok: true } }; } });
