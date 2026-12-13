@@ -68,7 +68,7 @@
     const r = await window.sct.voiceRooms();
     if (!r.ok) { note(r.error); return; }
     note(r.ready ? '' : (r.can_manage ? 'Voice is not set up yet. Add the LiveKit address, key and secret in the website under Admin → Configuration → Voice rooms.' : 'Voice rooms are not set up on the website yet. Ask a leader.'));
-    rooms = r.rooms || []; canManage = !!r.can_manage; canCommand = !!r.can_command; ready = !!r.ready;
+    rooms = (r.rooms || []).map((x) => Object.assign({}, x, { kind: ['ship', 'command'].includes(x.kind) ? x.kind : 'crew', can_edit: x.can_edit === undefined ? !!x.can_manage : !!x.can_edit })); canManage = !!r.can_manage; canCommand = !!r.can_command; ready = !!r.ready;
     if (cur && !roomById(cur)) { cur = 0; $('voice-main').hidden = true; }
     drawRooms(); if (cur) drawHeader();
   }
