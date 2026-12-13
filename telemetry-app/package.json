@@ -67,6 +67,6 @@
   },
   "repository": "https://github.com/Stellarock-Industries/telemetry",
   "optionalDependencies": {
-    "uiohook-napi": "1.5.5"
+    "uiohook-napi": "1.5.4"
   }
 }
