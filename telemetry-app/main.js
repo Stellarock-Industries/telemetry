@@ -128,6 +128,7 @@ function registerIpc() {
     const p = params && typeof params === 'object' ? params : {};
     return uploader.voiceManage(String(action || '').slice(0, 20), { room: Number(p.room) | 0, user: Number(p.user) | 0, users: Array.isArray(p.users) ? p.users.slice(0, 50).map((x) => Number(x) | 0) : [], name: String(p.name || '').slice(0, 40), max: Number(p.max) | 0, q: String(p.q || '').slice(0, 40) });
   }));
+  ipcMain.handle('voice:auto', voiceCall((key, name) => uploader.voiceAuto(String(key || '').slice(0, 120), String(name || '').slice(0, 40))));
   ipcMain.handle('voice:join', voiceCall(async (room) => {
     const r = await uploader.voiceJoin(Number(room) | 0);
     const ok = livekitUrlOk(normalizeSiteUrl(settings.data.siteUrl), r.url);
@@ -189,7 +190,7 @@ app.whenReady().then(() => {
   session.defaultSession.setPermissionCheckHandler((_wc, perm, origin) => perm === 'media' && ownPage(origin || ''));
   // The UI makes no network requests, except to the LiveKit server of the room you are in (enforced here, not just by the page's CSP).
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => cb({ cancel: d.webContentsId != null && !requestAllowed(d.url, voiceHost) }));     // only the page's own requests; the main process (updater, site calls) is not touched
-  session.defaultSession.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': ["default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss: https:; media-src mediastream:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"] } }));
+  session.defaultSession.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': ["default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss: https:; media-src 'self' mediastream:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"] } }));
   settings = new Settings(app.getPath('userData'), safeStorage);
   registerIpc(); createWindow(); startServices(); startRemote();
   app.on('activate', () => { if (!win) createWindow(); });

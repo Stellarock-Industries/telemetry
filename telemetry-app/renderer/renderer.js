@@ -47,11 +47,23 @@ function renderOrg(r) {
   const oc = $('orgCount'), total = all.length + (r.web || []).length; oc.hidden = !total; oc.textContent = total;
   const sg = $('org-ship-grid'); sg.textContent = ''; $('org-ships').hidden = !r.ships.length;
   const byId = {}; all.forEach((m) => { byId[m.id] = m; });
+  const autoMin = Number(r.voice_auto_min) || 0;
   r.ships.forEach((s) => {
     const c = el('div', 'card ship-card' + (s.with_me ? ' with-me' : '')); const h = el('div', 'mhead');
     h.appendChild(T.shipHead(s.ship)); if (s.with_me) h.appendChild(el('span', 'badge', 'Your ship')); c.appendChild(h);
     const crew = el('div', 'crew'); s.ids.forEach((id) => { const m = byId[id]; if (!m) return; const cr = m.view.crew || {}; crew.appendChild(T.crewRow(m.name + (m.me ? ' (you)' : ''), cr.seat_role)); });
     if (crew.children.length) c.appendChild(crew);
+    if (s.with_me && autoMin > 0 && s.ids.length >= autoMin && window.VoiceTab) {
+      const btn = el('button', 'btn small-btn ship-voice-btn', 'Join ship voice'); btn.type = 'button';
+      btn.addEventListener('click', async () => {
+        btn.disabled = true; btn.textContent = 'Opening…';
+        const name = (s.ship && (s.ship.name || s.ship.class)) || 'Ship crew';
+        const resp = await window.sct.voiceAuto(s.key, name);
+        if (resp && resp.ok) await window.VoiceTab.openRoom(resp.room);
+        else { btn.disabled = false; btn.textContent = 'Join ship voice'; }
+      });
+      c.appendChild(btn);
+    }
     sg.appendChild(c);
   });
 }

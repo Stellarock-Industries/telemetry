@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss: https:; media-src mediastream:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss: https:; media-src 'self' mediastream:; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stellarock Telemetry (Beta)</title>
 <link rel="stylesheet" href="tel-ui.css">
@@ -54,10 +54,33 @@
         <button class="btn primary" type="submit">Create channel</button>
         <p class="small muted">Anyone can join a ship channel. It closes after 10 minutes with nobody in it.</p>
       </form>
+      <details class="voice-sounds" id="voice-sounds">
+        <summary>Sounds</summary>
+        <label class="small muted"><input id="snd-on" type="checkbox"> Play sounds</label>
+        <label class="small muted">Volume <input id="snd-vol" type="range" min="0" max="100"></label>
+        <label class="small muted">Ship push-to-talk <select id="snd-ptt-ship"></select></label>
+        <label class="small muted">Command push-to-talk <select id="snd-ptt-cmd"></select></label>
+        <label class="small muted">Command channel transmitting <select id="snd-cmd-tx"></select></label>
+        <label class="small muted">Someone joins <select id="snd-join"></select></label>
+        <label class="small muted">Someone leaves <select id="snd-leave"></select></label>
+      </details>
     </nav>
     <section class="voice-main" id="voice-main" hidden>
       <header class="voice-head"><div><strong id="voice-title">Room</strong> <span class="muted small" id="voice-sub"></span></div>
         <div class="voice-actions"><button class="btn primary" id="voice-join" type="button">Join voice</button><button class="btn danger" id="voice-leave" type="button" hidden>Leave</button></div></header>
+      <div class="voice-admin" id="voice-admin" hidden>
+        <h3 id="voice-admin-title">Channel settings</h3>
+        <div class="row"><input id="voice-rename" type="text" maxlength="40" aria-label="Room name"><button class="btn" id="voice-rename-go" type="button">Rename</button>
+          <input id="voice-limit" type="number" min="0" max="100" aria-label="Size limit"><button class="btn" id="voice-limit-go" type="button">Set limit</button>
+          <button class="btn danger" id="voice-delete" type="button">Delete room</button></div>
+        <div id="voice-crew" hidden>
+        <h3>Members who can join</h3>
+        <p class="small muted" id="voice-crew-hint">Only people added below (and leaders) can join this invite-only room.</p>
+        <div id="voice-members" class="voice-chips"></div>
+        <div class="row"><input id="voice-find" type="text" maxlength="40" placeholder="Find a member to add…" aria-label="Find a member"></div>
+        <div id="voice-cands" class="voice-chips"></div>
+        </div>
+      </div>
       <div class="voice-controls" id="voice-controls">
         <label class="small muted">Microphone <select id="voice-mic" class="btn"></select></label>
         <label class="small muted">Mode <select id="voice-mode" class="btn"><option value="ptt">Push to talk</option><option value="open">Open mic</option></select></label>
@@ -71,18 +94,6 @@
         <div class="chat-log" id="voice-log"></div>
         <form class="chat-form" id="voice-form" autocomplete="off"><textarea id="voice-input" rows="1" maxlength="500" placeholder="Message this room…" aria-label="Message"></textarea><button class="btn primary" type="submit" id="voice-send">Send</button></form>
         <div class="small chat-err" id="voice-err" hidden></div>
-      </div>
-      <div class="voice-admin" id="voice-admin" hidden>
-        <h3 id="voice-admin-title">Channel settings</h3>
-        <div class="row"><input id="voice-rename" type="text" maxlength="40" aria-label="Room name"><button class="btn" id="voice-rename-go" type="button">Rename</button>
-          <input id="voice-limit" type="number" min="0" max="100" aria-label="Size limit"><button class="btn" id="voice-limit-go" type="button">Set limit</button>
-          <button class="btn danger" id="voice-delete" type="button">Delete room</button></div>
-        <div id="voice-crew" hidden>
-        <h3>Members who can join</h3>
-        <div id="voice-members" class="voice-chips"></div>
-        <div class="row"><input id="voice-find" type="text" maxlength="40" placeholder="Find a member to add…" aria-label="Find a member"></div>
-        <div id="voice-cands" class="voice-chips"></div>
-        </div>
       </div>
       <audio id="voice-audio" hidden></audio>
     </section>

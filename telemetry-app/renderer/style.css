@@ -122,6 +122,11 @@ select.btn { flex:1 1 12rem; min-width:0; }
 #voice-rooms { display:flex; flex-direction:column; gap:.15rem; } .voice-empty { padding:.4rem; margin:0; }
 .voice-live { font-size:.72rem; color:var(--ok); font-variant-numeric:tabular-nums; }
 .voice-new { display:flex; flex-direction:column; gap:.35rem; padding-top:.5rem; border-top:1px solid var(--line, #2a2d33); }
+.voice-sounds { margin-top:.5rem; padding-top:.5rem; border-top:1px solid var(--line, #2a2d33); font-size:.82rem; }
+.voice-sounds summary { cursor:pointer; color:var(--gold); font-size:.72rem; letter-spacing:.1em; text-transform:uppercase; }
+.voice-sounds label { display:flex; justify-content:space-between; align-items:center; gap:.5rem; margin-top:.4rem; }
+.voice-sounds select, .voice-sounds input[type=range] { min-width:0; }
+.voice-sounds select { background:#0a1017; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.25rem .4rem; font:inherit; }
 .voice-new input, .voice-admin input[type=text], .voice-admin input[type=number], .voice-controls select { background:#0a1017; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:.4rem .5rem; font:inherit; min-width:0; }
 .voice-admin input[type=number] { width:6rem; }
 .voice-main { display:flex; flex-direction:column; min-width:0; min-height:0; overflow:auto; }

@@ -75,6 +75,7 @@ class Uploader extends EventEmitter {
   async voiceMessages(room, after) { return this.send({ type: 'voice_messages', room, after: after || 0, app_version: this.appVersion }); }
   async voiceSend(room, body) { return this.send({ type: 'voice_send', room, body, app_version: this.appVersion }); }
   async voiceManage(action, params) { return this.send({ ...params, type: 'voice_manage', action, app_version: this.appVersion }); }
+  async voiceAuto(key, name) { return this.send({ type: 'voice_auto', key, name, app_version: this.appVersion }); }
   /** The app is closing: the site shows this member as Offline straight away (best effort). */
   async goodbye() { this.closing = true; return this.send({ type: 'goodbye', app_version: this.appVersion }); }
   async setPrefs(prefs) { return this.send({ type: 'prefs', prefs, app_version: this.appVersion }); }
