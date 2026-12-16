@@ -26,9 +26,32 @@
   let members = [], listTimer = null, msgTimer = null, findTimer = null, confirmDelete = false;
 
   // ---------- sounds ----------
-  const SFX = { 'blip-low': 'sfx/blip-low.wav', 'blip-mid': 'sfx/blip-mid.wav', 'blip-high': 'sfx/blip-high.wav', 'blip-double': 'sfx/blip-double.wav', 'chime-up': 'sfx/chime-up.wav', 'chime-down': 'sfx/chime-down.wav', 'alert-cmd': 'sfx/alert-cmd.wav' };
-  const SND_LABELS = { off: 'Off', 'blip-low': 'Low blip', 'blip-mid': 'Mid blip', 'blip-high': 'High blip', 'blip-double': 'Double blip', 'chime-up': 'Chime up', 'chime-down': 'Chime down', 'alert-cmd': 'Alert' };
-  const SND_DEFAULTS = { 'ptt.ship': 'blip-low', 'ptt.cmd': 'blip-high', 'cmd-tx': 'alert-cmd', join: 'chime-up', leave: 'chime-down' };
+  const SFX = {
+    'blip-low': 'sfx/blip-low.wav',
+    'blip-mid': 'sfx/blip-mid.wav',
+    'blip-high': 'sfx/blip-high.wav',
+    'blip-double': 'sfx/blip-double.wav',
+    'chime-up': 'sfx/chime-up.wav',
+    'chime-down': 'sfx/chime-down.wav',
+    'alert-cmd': 'sfx/alert-cmd.wav'
+  };
+  const SND_LABELS = {
+    off: 'Off',
+    'blip-low': 'Low blip',
+    'blip-mid': 'Mid blip',
+    'blip-high': 'High blip',
+    'blip-double': 'Double blip',
+    'chime-up': 'Chime up',
+    'chime-down': 'Chime down',
+    'alert-cmd': 'Alert'
+  };
+  const SND_DEFAULTS = {
+    'ptt.ship': 'blip-low',
+    'ptt.cmd': 'blip-high',
+    'cmd-tx': 'alert-cmd',
+    join: 'chime-up',
+    leave: 'chime-down'
+  };
   const sndPool = {};
   const sndVol = () => Math.max(0, Math.min(100, Number(store.get('snd.vol', '70')))) / 100;
   const sndOn = () => store.get('snd.on', '1') === '1';
