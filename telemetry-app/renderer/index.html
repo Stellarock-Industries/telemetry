@@ -13,9 +13,9 @@
   <div class="brand"><img class="logo" src="logo.png" alt="" width="36" height="36"><div class="wm"><span class="wm-name">STELLAROCK <span class="beta-tag" title="This app is in beta: expect rough edges and frequent updates">BETA</span></span><span class="wm-sub">INDUSTRIES · TELEMETRY <small id="ver"></small></span></div></div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="dash" role="tab">Dashboard</button>
-    <button class="tab" data-tab="org" role="tab" hidden>Org <span class="tab-count" id="orgCount" hidden></span></button>
+    <button class="tab" data-tab="org" role="tab">Org <span class="tab-count" id="orgCount" hidden></span></button>
     <button class="tab" data-tab="chat" role="tab">Chat <span class="tab-count" id="chatCount" hidden></span></button>
-    <button class="tab" data-tab="voice" role="tab" hidden>Voice <span class="tab-count voice-count" id="voiceCount" hidden></span></button>
+    <button class="tab" data-tab="voice" role="tab">Voice <span class="tab-count voice-count" id="voiceCount" hidden></span></button>
     <button class="tab" data-tab="med" role="tab">Medical <span class="tab-count med-count" id="medCount" hidden></span></button>
     <button class="tab" data-tab="events" role="tab">Events</button>
     <button class="tab" data-tab="setup" role="tab">Setup</button>
@@ -46,11 +46,11 @@
   <div class="voicebox">
     <nav class="voice-rooms" aria-label="Voice channels">
       <div id="voice-now" class="voice-now" hidden></div>
-      <div id="voice-rooms"></div>
+      <div id="voice-rooms" class="voice-room-list"></div>
       <form id="voice-new" class="voice-new" autocomplete="off" hidden>
-        <input id="voice-new-name" type="text" maxlength="40" placeholder="New ship channel, e.g. Carrack crew" aria-label="New channel name">
+        <div class="voice-new-title">New channel</div>
+        <input id="voice-new-name" type="text" maxlength="40" placeholder="e.g. Carrack crew" aria-label="New channel name">
         <input id="voice-new-max" type="number" min="0" max="100" placeholder="Limit (0 = none)" aria-label="Size limit">
-        <label class="small muted voice-new-crew" id="voice-new-crew-wrap" hidden><input id="voice-new-crew" type="checkbox"> Invite-only room</label>
         <button class="btn primary" type="submit">Create channel</button>
         <p class="small muted">Anyone can join a ship channel. It closes after 10 minutes with nobody in it.</p>
       </form>
@@ -70,15 +70,10 @@
         <div class="voice-actions"><button class="btn primary" id="voice-join" type="button">Join voice</button><button class="btn danger" id="voice-leave" type="button" hidden>Leave</button></div></header>
       <div class="voice-admin" id="voice-admin" hidden>
         <h3 id="voice-admin-title">Channel settings</h3>
-        <div class="row"><input id="voice-rename" type="text" maxlength="40" aria-label="Room name"><button class="btn" id="voice-rename-go" type="button">Rename</button>
-          <input id="voice-limit" type="number" min="0" max="100" aria-label="Size limit"><button class="btn" id="voice-limit-go" type="button">Set limit</button>
-          <button class="btn danger" id="voice-delete" type="button">Delete room</button></div>
-        <div id="voice-crew" hidden>
-        <h3>Members who can join</h3>
-        <p class="small muted" id="voice-crew-hint">Only people added below (and leaders) can join this invite-only room.</p>
-        <div id="voice-members" class="voice-chips"></div>
-        <div class="row"><input id="voice-find" type="text" maxlength="40" placeholder="Find a member to add…" aria-label="Find a member"></div>
-        <div id="voice-cands" class="voice-chips"></div>
+        <div class="voice-admin-row">
+          <div class="field"><span class="field-label">Name</span><input id="voice-rename" type="text" maxlength="40" aria-label="Room name"><button class="btn" id="voice-rename-go" type="button">Rename</button></div>
+          <div class="field"><span class="field-label">Limit</span><input id="voice-limit" type="number" min="0" max="100" aria-label="Size limit"><button class="btn" id="voice-limit-go" type="button">Set limit</button></div>
+          <button class="btn danger" id="voice-delete" type="button">Delete room</button>
         </div>
       </div>
       <div class="voice-controls" id="voice-controls">
@@ -129,7 +124,7 @@
   <section class="panel">
     <h2><span class="eyebrow">01 / Link</span>Connect to your website</h2>
     <label for="siteUrl">Website address</label>
-    <input id="siteUrl" type="url" value="https://stellarock.org" placeholder="https://your-org-site.example" autocomplete="off" spellcheck="false">
+    <input id="siteUrl" type="url" value="https://stellarock.org" placeholder="https://stellarock.org" autocomplete="off" spellcheck="false">
     <label for="token">Device token <span class="muted">(from Account → Game telemetry)</span></label>
     <input id="token" type="password" placeholder="sctd1.…" autocomplete="off" spellcheck="false">
     <p class="muted" id="tokenState"></p>

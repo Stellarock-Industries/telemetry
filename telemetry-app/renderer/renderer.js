@@ -8,25 +8,7 @@ const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am fly
 let prefs = null;
 
 let orgTimer = null;
-// Tabs that need a permission from the website. Hidden until the site says this member has it (fail closed).
-// The site enforces the same permissions on its API; this only keeps the tabs out of sight.
-const TAB_PERMS = { org: 'telemetry.org', voice: 'voice.org' };
-let myPerms = [];
-const canTab = (tab) => !TAB_PERMS[tab] || myPerms.includes(TAB_PERMS[tab]);
-function applyTabPerms(me) {
-  myPerms = me && Array.isArray(me.perms) ? me.perms.map(String) : [];
-  for (const tab of Object.keys(TAB_PERMS)) {
-    const ok = canTab(tab), btn = document.querySelector('.tab[data-tab=' + tab + ']');
-    if (btn) btn.hidden = !ok;
-    if (!ok) {
-      if (tab === 'org') clearInterval(orgTimer);
-      if (tab === 'voice' && window.VoiceTab) window.VoiceTab.leaveAll();
-      if (!$(tab).hidden) document.querySelector('.tab[data-tab=dash]').click();   // they were on it: send them to the dashboard
-    }
-  }
-}
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
-  if (!canTab(b.dataset.tab)) return;
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
   ['dash', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
   chatOpen = b.dataset.tab === 'chat'; if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
@@ -71,7 +53,7 @@ function renderOrg(r) {
     h.appendChild(T.shipHead(s.ship)); if (s.with_me) h.appendChild(el('span', 'badge', 'Your ship')); c.appendChild(h);
     const crew = el('div', 'crew'); s.ids.forEach((id) => { const m = byId[id]; if (!m) return; const cr = m.view.crew || {}; crew.appendChild(T.crewRow(m.name + (m.me ? ' (you)' : ''), cr.seat_role)); });
     if (crew.children.length) c.appendChild(crew);
-    if (s.with_me && autoMin > 0 && s.ids.length >= autoMin && window.VoiceTab && canTab('voice')) {
+    if (s.with_me && autoMin > 0 && s.ids.length >= autoMin && window.VoiceTab) {
       const btn = el('button', 'btn small-btn ship-voice-btn', 'Join ship voice'); btn.type = 'button';
       btn.addEventListener('click', async () => {
         btn.disabled = true; btn.textContent = 'Opening…';
@@ -98,11 +80,18 @@ $('orgDiv').addEventListener('change', () => orgLast && renderOrg(orgLast)); $('
 function say(id, text, ok) { const m = $(id); m.textContent = text || ''; m.className = 'msg ' + (ok ? 'ok' : 'bad'); }
 
 function renderMe(me) {
-  applyTabPerms(me);
   const c = $('me-chip'); c.textContent = ''; if (!me || !me.name) { c.hidden = true; return; }
   c.hidden = false; c.appendChild(el('b', '', me.name)); if (me.rank) c.appendChild(T.rank(me.rank.name, me.rank.color));
   const extra = (me.divisions || [me.division]).concat(me.teams || []).filter(Boolean).join(' · '); if (extra) c.appendChild(el('span', '', extra));
   c.title = 'Rank, division and teams are set by the site, not by this app.' + (me.perms && me.perms.length ? ' Permissions: ' + me.perms.length : '');
+  // A Client-style rank (no org.access) keeps using the app, but has no site-side access to voice rooms or other members' stats -
+  // hide the tab so it isn't offered, rather than let every click end in a "cannot use voice rooms" error.
+  const orgMember = !me.perms || me.perms.includes('org.access');
+  const voiceTab = document.querySelector('.tab[data-tab=voice]');
+  if (voiceTab) {
+    voiceTab.hidden = !orgMember;
+    if (!orgMember && voiceTab.classList.contains('active')) document.querySelector('.tab[data-tab=dash]').click();
+  }
 }
 function renderStatus(s) {
   const st = $('pill-status'), linked = !!(s.site && s.site.ok), inGame = linked && s.game.game === 'connected';

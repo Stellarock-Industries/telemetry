@@ -23,35 +23,12 @@
   const held = { ship: false, cmd: false };
   let mode = store.get('mode', 'ptt') === 'open' ? 'open' : 'ptt', micId = store.get('mic', ''), muted = false, binding = '';
   let globalPtt = false, pttWhy = '', lastMsg = 0, seen = {}, busy = false;
-  let members = [], listTimer = null, msgTimer = null, findTimer = null, confirmDelete = false;
+  let listTimer = null, msgTimer = null, confirmDelete = false;
 
   // ---------- sounds ----------
-  const SFX = {
-    'blip-low': 'sfx/blip-low.wav',
-    'blip-mid': 'sfx/blip-mid.wav',
-    'blip-high': 'sfx/blip-high.wav',
-    'blip-double': 'sfx/blip-double.wav',
-    'chime-up': 'sfx/chime-up.wav',
-    'chime-down': 'sfx/chime-down.wav',
-    'alert-cmd': 'sfx/alert-cmd.wav'
-  };
-  const SND_LABELS = {
-    off: 'Off',
-    'blip-low': 'Low blip',
-    'blip-mid': 'Mid blip',
-    'blip-high': 'High blip',
-    'blip-double': 'Double blip',
-    'chime-up': 'Chime up',
-    'chime-down': 'Chime down',
-    'alert-cmd': 'Alert'
-  };
-  const SND_DEFAULTS = {
-    'ptt.ship': 'blip-low',
-    'ptt.cmd': 'blip-high',
-    'cmd-tx': 'alert-cmd',
-    join: 'chime-up',
-    leave: 'chime-down'
-  };
+  const SFX = { 'blip-low': 'sfx/blip-low.wav', 'blip-mid': 'sfx/blip-mid.wav', 'blip-high': 'sfx/blip-high.wav', 'blip-double': 'sfx/blip-double.wav', 'chime-up': 'sfx/chime-up.wav', 'chime-down': 'sfx/chime-down.wav', 'alert-cmd': 'sfx/alert-cmd.wav' };
+  const SND_LABELS = { off: 'Off', 'blip-low': 'Low blip', 'blip-mid': 'Mid blip', 'blip-high': 'High blip', 'blip-double': 'Double blip', 'chime-up': 'Chime up', 'chime-down': 'Chime down', 'alert-cmd': 'Alert' };
+  const SND_DEFAULTS = { 'ptt.ship': 'blip-low', 'ptt.cmd': 'blip-high', 'cmd-tx': 'alert-cmd', join: 'chime-up', leave: 'chime-down' };
   const sndPool = {};
   const sndVol = () => Math.max(0, Math.min(100, Number(store.get('snd.vol', '70')))) / 100;
   const sndOn = () => store.get('snd.on', '1') === '1';
@@ -74,7 +51,7 @@
   // ---------- channel list ----------
   function drawRooms() {
     const box = $('voice-rooms'); box.textContent = '';
-    const groups = [['command', 'Command'], ['ship', 'Ship channels'], ['crew', 'Invite-only rooms']];
+    const groups = [['command', 'Command'], ['ship', 'Ship channels']];
     groups.forEach(([kind, title]) => {
       const list = rooms.filter((r) => r.kind === kind);
       if (!list.length && kind !== 'ship') return;
@@ -87,7 +64,7 @@
       });
       if (!list.length) box.appendChild(el('p', 'muted small voice-empty', 'No ship channels yet. Make one below.'));
     });
-    $('voice-new').hidden = !ready; $('voice-new-crew-wrap').hidden = !canManage;
+    $('voice-new').hidden = !ready;
     const n = (conns.ship ? 1 : 0) + (conns.cmd ? 1 : 0), vc = $('voiceCount'); vc.hidden = !n; vc.textContent = n ? '●' : '';
     drawNow();
   }
@@ -108,7 +85,7 @@
     const r = await window.sct.voiceRooms();
     if (!r.ok) { note(r.error); return; }
     note(r.ready ? '' : (r.can_manage ? 'Voice is not set up yet. Add the LiveKit address, key and secret in the website under Admin → Configuration → Voice rooms.' : 'Voice rooms are not set up on the website yet. Ask a leader.'));
-    rooms = (r.rooms || []).map((x) => Object.assign({}, x, { kind: ['ship', 'command'].includes(x.kind) ? x.kind : 'crew', can_edit: x.can_edit === undefined ? !!x.can_manage : !!x.can_edit })); canManage = !!r.can_manage; canCommand = !!r.can_command; ready = !!r.ready;
+    rooms = (r.rooms || []).map((x) => Object.assign({}, x, { kind: ['ship', 'command'].includes(x.kind) ? x.kind : 'ship', can_edit: x.can_edit === undefined ? !!x.can_manage : !!x.can_edit })); canManage = !!r.can_manage; canCommand = !!r.can_command; ready = !!r.ready;
     if (cur && !roomById(cur)) { cur = 0; $('voice-main').hidden = true; }
     drawRooms(); if (cur) drawHeader();
   }
@@ -116,24 +93,22 @@
   // ---------- one channel ----------
   function selectRoom(id) {
     cur = id; lastMsg = 0; seen = {}; $('voice-log').textContent = ''; chatErr(''); confirmDelete = false; $('voice-main').hidden = false;
-    const r = roomById(id);
-    drawRooms(); drawHeader(); drawPeople(); loadMsgs(true); if (r && r.can_manage && r.kind === 'crew') loadMembers();
+    drawRooms(); drawHeader(); drawPeople(); loadMsgs(true);
   }
   function drawHeader() {
     const r = roomById(cur); if (!r) return;
     const inThis = !!connFor(cur), slot = slotOf(r), other = conns[slot] && !inThis;
     $('voice-title').textContent = r.name;
-    $('voice-sub').textContent = (r.kind === 'command' ? 'Command channel · ' : r.kind === 'ship' ? 'Ship channel · ' : '') + (r.max ? 'Limit ' + r.max + ' · ' : '')
-      + (r.kind === 'crew' ? r.members + ' member' + (r.members === 1 ? '' : 's') + ' · ' : '') + (r.live ? r.live + ' in voice' : 'nobody in voice');
+    $('voice-sub').textContent = (r.kind === 'command' ? 'Command channel · ' : 'Ship channel · ') + (r.max ? 'Limit ' + r.max + ' · ' : '')
+      + (r.live ? r.live + ' in voice' : 'nobody in voice');
     $('voice-join').hidden = inThis; $('voice-leave').hidden = !inThis; $('voice-join').disabled = !ready || busy;
     $('voice-join').textContent = r.kind === 'command' ? 'Join command' : (other ? 'Switch to this channel' : 'Join voice');
     $('voice-controls').hidden = !anyConn(); $('voice-mute').hidden = !conns.ship || mode !== 'open';
     $('voice-key').hidden = mode !== 'ptt'; $('voice-key').textContent = binding === 'ship' ? 'Press a key…' : 'Ship key: ' + keyName(keys.ship);
     $('voice-cmd-key').hidden = !canCommand; $('voice-cmd-key').textContent = binding === 'cmd' ? 'Press a key…' : 'Command key: ' + keyName(keys.cmd);
     $('voice-mode').value = mode;
-    $('voice-admin').hidden = !r.can_edit && !(r.can_manage && r.kind === 'crew');
+    $('voice-admin').hidden = !r.can_edit;
     $('voice-admin-title').textContent = r.can_manage ? 'Leader tools' : 'Your channel';
-    $('voice-crew').hidden = !(r.can_manage && r.kind === 'crew');
     $('voice-delete').hidden = r.kind === 'command';
     if (document.activeElement !== $('voice-rename')) $('voice-rename').value = r.name;
     if (document.activeElement !== $('voice-limit')) $('voice-limit').value = r.max;
@@ -323,23 +298,7 @@
   $('voice-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('voice-form').requestSubmit(); } });
 
   // ---------- channel settings (owner of a ship channel, or leaders) ----------
-  const chip = (text, label, fn, cls) => { const c = el('span', 'voice-chip' + (cls ? ' ' + cls : '')); c.appendChild(el('span', '', text)); const b = el('button', 'voice-chip-btn', label); b.type = 'button'; b.addEventListener('click', fn); c.appendChild(b); return c; };
   async function manage(action, params) { const r = await window.sct.voiceManage(action, params); if (!r.ok) note(r.error); return r; }
-  async function loadMembers() {
-    const r = await manage('members', { room: cur }); if (!r.ok) return; members = r.members || [];
-    const box = $('voice-members'); box.textContent = '';
-    if (!members.length) box.appendChild(el('span', 'muted small', 'Nobody has been added yet. Leaders can always join.'));
-    members.forEach((m) => box.appendChild(chip(m.name, '×', async () => { await manage('remove', { room: cur, user: m.id }); loadMembers(); loadRooms(); })));
-    findMembers();
-  }
-  async function findMembers() {
-    const q = $('voice-find').value.trim(), box = $('voice-cands'); box.textContent = ''; if (!q) return;
-    const r = await manage('candidates', { room: cur, q }); if (!r.ok) return;
-    const inRoom = new Set(members.map((m) => m.id));
-    (r.members || []).filter((m) => !inRoom.has(m.id)).forEach((m) => box.appendChild(chip(m.name, '+ Add', async () => { await manage('add', { room: cur, users: [m.id] }); $('voice-find').value = ''; loadMembers(); loadRooms(); }, 'add')));
-    if (!box.firstChild) box.appendChild(el('span', 'muted small', 'No matching members to add.'));
-  }
-  $('voice-find').addEventListener('input', () => { clearTimeout(findTimer); findTimer = setTimeout(findMembers, 250); });
   $('voice-rename-go').addEventListener('click', async () => { const r = await manage('rename', { room: cur, name: $('voice-rename').value }); if (r.ok) loadRooms(); });
   $('voice-limit-go').addEventListener('click', async () => { const r = await manage('limit', { room: cur, max: Number($('voice-limit').value) || 0 }); if (r.ok) loadRooms(); });
   $('voice-delete').addEventListener('click', async () => {
@@ -349,12 +308,8 @@
   });
   $('voice-new').addEventListener('submit', async (e) => {
     e.preventDefault(); const name = $('voice-new-name').value.trim(); if (!name) return;
-    const crew = canManage && $('voice-new-crew').checked;
-    const r = await manage('create', { name, max: Number($('voice-new-max').value) || 0, kind: crew ? 'crew' : 'ship' });
-    if (r.ok) {
-      $('voice-new-name').value = ''; $('voice-new-max').value = ''; $('voice-new-crew').checked = false; await loadRooms(); selectRoom(r.room);
-      if (crew) { note('Invite-only room created. Nobody but leaders can join until you add people below.'); $('voice-find').focus(); }
-    }
+    const r = await manage('create', { name, max: Number($('voice-new-max').value) || 0, kind: 'ship' });
+    if (r.ok) { $('voice-new-name').value = ''; $('voice-new-max').value = ''; await loadRooms(); selectRoom(r.room); }
   });
 
   // ---------- only talk to the site while the tab is open ----------
@@ -384,7 +339,6 @@
 
   // ---------- auto ship-grouping (triggered from the Org tab) ----------
   window.VoiceTab = {
-    async leaveAll() { for (const slot of SLOTS) { try { if (conns[slot]) await leave(slot); } catch { /* already gone */ } } },
     async openRoom(roomId) {
       document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'voice'));
       ['dash', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = id !== 'voice'; });

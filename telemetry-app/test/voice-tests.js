@@ -87,5 +87,11 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     const spoof = new Uploader({ getConfig: () => ({ siteUrl: 'https://x.test', token: 'sctd1.1.' + 'a'.repeat(48), mode: 'all' }), post: async (_o, _h, raw) => { seen.push(JSON.parse(raw)); return { status: 200, headers: {}, json: { ok: true } }; } });
     await spoof.voiceManage('kick', { type: 'state', room: 1 }); assert.strictEqual(seen[seen.length - 1].type, 'voice_manage', 'params cannot override the call type');
   });
+  await t('uploader: voiceAuto sends the ship key and name as voice_auto', async () => {
+    const seen = [];
+    const up = new Uploader({ getConfig: () => ({ siteUrl: 'https://x.test', token: 'sctd1.1.' + 'a'.repeat(48), mode: 'all' }), post: async (_o, _h, raw) => { seen.push(JSON.parse(raw)); return { status: 200, headers: {}, json: { ok: true, room: 42 } }; } });
+    const r = await up.voiceAuto('id:abc', 'Cutlass Black');
+    assert.strictEqual(seen[0].type, 'voice_auto'); assert.strictEqual(seen[0].key, 'id:abc'); assert.strictEqual(seen[0].name, 'Cutlass Black'); assert.strictEqual(r.room, 42);
+  });
   console.log(failed ? '\n' + failed + ' FAILED' : '\nALL PASSED'); process.exit(failed ? 1 : 0);
 })();
