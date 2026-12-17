@@ -7,6 +7,16 @@ const label = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpper
 const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance' };
 let prefs = null;
 
+const TAB_PERMS = { org: 'telemetry.org', voice: 'voice.org' };
+function applyTabPerms(me) {
+  const perms = (me && Array.isArray(me.perms)) ? me.perms : [];   // no data yet = hidden (fail closed)
+  for (const [tab, perm] of Object.entries(TAB_PERMS)) {
+    const ok = perms.includes(perm);
+    document.querySelector(`.tab[data-tab=${tab}]`).hidden = !ok;
+    if (!ok && !$(tab).hidden) document.querySelector('.tab[data-tab=dash]').click();   // kick them off it
+  }
+}
+
 let orgTimer = null;
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
