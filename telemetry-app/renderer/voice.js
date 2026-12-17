@@ -384,6 +384,7 @@
 
   // ---------- auto ship-grouping (triggered from the Org tab) ----------
   window.VoiceTab = {
+    async leaveAll() { for (const slot of SLOTS) { try { if (conns[slot]) await leave(slot); } catch { /* already gone */ } } },
     async openRoom(roomId) {
       document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'voice'));
       ['dash', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = id !== 'voice'; });
