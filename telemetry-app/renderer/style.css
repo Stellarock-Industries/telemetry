@@ -691,6 +691,38 @@ body { background: #080b10; height: 100vh; overflow: hidden; }
 .gg-resize-handle:hover { opacity: 1; border-color: var(--cyan); }
 .gg-guide-x { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(0,229,168,.65); pointer-events: none; z-index: 15; }
 .gg-guide-y { position: absolute; left: 0; right: 0; height: 1px; background: rgba(0,229,168,.65); pointer-events: none; z-index: 15; }
+
+/* ---- GameGlass Studio Designer ---- */
+.gg-studio {
+  display: grid; grid-template-columns: 230px 1fr 245px; gap: .65rem; align-items: start;
+}
+.gg-studio.no-edit { grid-template-columns: 1fr; }
+@media (max-width: 1050px) { .gg-studio { grid-template-columns: 1fr; } }
+
+.gg-palette, .gg-inspector {
+  background: #0c1118; border: 1px solid var(--line); border-radius: 8px; padding: .6rem;
+  display: flex; flex-direction: column; gap: .55rem; max-height: calc(100vh - 8.5rem); overflow-y: auto;
+}
+.gg-pal-sec { display: flex; flex-direction: column; gap: .28rem; }
+.gg-pal-head {
+  font-size: .62rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--amber); border-bottom: 1px solid var(--line); padding-bottom: .2rem;
+}
+.gg-pal-btn {
+  display: flex; align-items: center; justify-content: space-between; gap: .35rem;
+  background: #121923; border: 1px solid #1e2a3a; border-radius: 5px; padding: .3rem .48rem;
+  color: var(--text); font-size: .74rem; cursor: pointer; text-align: left;
+}
+.gg-pal-btn:hover { border-color: var(--cyan); background: #16202e; }
+.gg-pal-tag { font-size: .58rem; color: var(--muted); text-transform: uppercase; }
+.gg-item.selected { outline: 2px solid var(--amber); outline-offset: 1px; z-index: 12; }
+.gg-insp-field { display: flex; flex-direction: column; gap: .18rem; }
+.gg-insp-field label { margin: 0; font-size: .62rem; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); }
+.gg-insp-field input, .gg-insp-field select {
+  width: 100%; background: #080b10; color: var(--text); border: 1px solid var(--line);
+  border-radius: 5px; padding: .3rem .45rem; font-size: .76rem;
+}
+.gg-insp-2col { display: grid; grid-template-columns: 1fr 1fr; gap: .35rem; }
 @media (max-width: 640px) { .gg-item.span-2, .gg-item.span-3, .gg-item.span-4 { grid-column: span 1; } }
 
 .gg-edit-overlay {
