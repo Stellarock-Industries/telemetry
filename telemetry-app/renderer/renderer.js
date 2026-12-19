@@ -50,6 +50,24 @@ window.OrgNav = {
   getRosterMembers: () => (orgLast && orgLast.members) || [],
 };
 
+const DIV_PALETTE = ['#00e5a8', '#4da6ff', '#e2a43b', '#a78bfa', '#f472b6', '#34d399', '#fb923c', '#38bdf8'];
+function colorForDiv(name, explicit) {
+  if (/^#[0-9a-f]{6}$/i.test(String(explicit || ''))) return explicit;
+  let h = 0; const s = String(name || 'div');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  return DIV_PALETTE[h % DIV_PALETTE.length];
+}
+function colorizeChips(ch) {
+  if (!ch) return;
+  const teamDiv = {};
+  ((orgLast && orgLast.teams) || []).forEach((pt) => { if (pt && pt.name && pt.division) teamDiv[pt.name] = pt.division; });
+  ch.querySelectorAll('.tel-chip').forEach((chip) => {
+    const name = chip.textContent || '';
+    const divName = chip.classList.contains('div') ? name : (teamDiv[name] || '');
+    if (divName) { chip.classList.add('colored'); chip.style.setProperty('--div-c', colorForDiv(divName)); }
+  });
+}
+
 // ---- Org tab: who is online, as each member allows (locked out without org.access) ----
 const T = window.TelUI;
 const initials = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
@@ -78,7 +96,7 @@ function memberCard(m, mine) {
   t.appendChild(n);
   const meta = el('div', 'org-mmeta');
   if (m.rank) meta.appendChild(T.rank(m.rank, m.rank_color));
-  const ch = T.chips(m); if (ch) meta.appendChild(ch);
+  const ch = T.chips(m); if (ch) { colorizeChips(ch); meta.appendChild(ch); }
   if (meta.childNodes.length) t.appendChild(meta);
   head.appendChild(t);
   if (m.me) head.appendChild(el('span', 'org-you', 'YOU'));
@@ -148,7 +166,7 @@ function webCard(m) {
   const t = el('div', 'mtitle'), n = el('div', 'mname'); n.appendChild(el('span', 'pdot site')); n.appendChild(document.createTextNode(m.name + (m.me ? ' (you)' : ''))); t.appendChild(n);
   const meta = el('div', 'org-mmeta');
   if (m.rank) meta.appendChild(T.rank(m.rank, m.rank_color));
-  const ch = T.chips(m); if (ch) meta.appendChild(ch);
+  const ch = T.chips(m); if (ch) { colorizeChips(ch); meta.appendChild(ch); }
   if (meta.childNodes.length) t.appendChild(meta);
   head.appendChild(t); c.appendChild(head); return c;
 }
