@@ -601,8 +601,7 @@ async function declineTeamInvite(inv) {
 
 function handleTeamInvites(invites) {
   teamInvites = Array.isArray(invites) ? invites : [];
-  if ($('teamsCount')) { $('teamsCount').hidden = !teamInvites.length; $('teamsCount').textContent = String(teamInvites.length); }
-  if ($('orgBadge')) { $('orgBadge').hidden = !teamInvites.length; $('orgBadge').textContent = String(teamInvites.length); }
+  updateTeamBadges();
   teamInvites.forEach((inv) => {
     const k = 'team_inv_' + inv.team_id;
     if (seenInviteIds.has(k)) return;
@@ -623,7 +622,57 @@ function handleTeamInvites(invites) {
   renderTeams();
 }
 
+let teamRequests = [];
+function updateTeamBadges() {
+  const cnt = teamInvites.length + teamRequests.length;
+  if ($('teamsCount')) { $('teamsCount').hidden = !cnt; $('teamsCount').textContent = String(cnt); }
+  if ($('orgBadge')) { $('orgBadge').hidden = !cnt; $('orgBadge').textContent = String(cnt); }
+}
+async function approveTeamRequest(teamId, userId, userName) {
+  if (!window.sct.teamApprove) return;
+  const r = await window.sct.teamApprove(teamId, userId);
+  if (r && r.ok) {
+    teamRequests = teamRequests.filter((x) => !(x.team_id === teamId && x.user_id === userId));
+    if (Array.isArray(r.teams)) { tempTeams = r.teams; saveTempTeams(); }
+    updateTeamBadges();
+    pushToast({ title: 'Member Approved', body: (userName || 'Member') + ' joined the team.', timeoutMs: 3500 });
+    renderTeams();
+  }
+}
+async function denyTeamRequest(teamId, userId) {
+  if (!window.sct.teamDeny) return;
+  const r = await window.sct.teamDeny(teamId, userId);
+  if (r && r.ok) {
+    teamRequests = teamRequests.filter((x) => !(x.team_id === teamId && x.user_id === userId));
+    if (Array.isArray(r.teams)) { tempTeams = r.teams; saveTempTeams(); }
+    updateTeamBadges();
+    renderTeams();
+  }
+}
+function handleTeamRequests(reqs) {
+  teamRequests = Array.isArray(reqs) ? reqs : [];
+  updateTeamBadges();
+  teamRequests.forEach((req) => {
+    const k = 'team_req_' + req.team_id + '_' + req.user_id;
+    if (seenInviteIds.has(k)) return;
+    seenInviteIds.add(k);
+    const txt = req.user_name + ' requested to join temp team "' + req.team_name + '".';
+    try { new Notification('Team Join Request', { body: txt }); } catch {}
+    pushToast({
+      key: k,
+      title: 'Join Request',
+      body: txt,
+      actions: [
+        { label: 'Approve', primary: true, onClick: () => approveTeamRequest(req.team_id, req.user_id, req.user_name) },
+        { label: 'Deny', danger: true, onClick: () => denyTeamRequest(req.team_id, req.user_id) },
+      ],
+    });
+  });
+  renderTeams();
+}
+
 if (window.sct && window.sct.onTeamInvites) window.sct.onTeamInvites(handleTeamInvites);
+if (window.sct && window.sct.onTeamRequests) window.sct.onTeamRequests(handleTeamRequests);
 setInterval(() => { if (!document.hidden && hasOrgAccess) loadTeams().catch(() => {}); }, 8000);
 setTimeout(() => { if (hasOrgAccess) loadTeams().catch(() => {}); }, 2500);
 
@@ -633,6 +682,7 @@ async function loadTeams() {
   if (r && r.ok) {
     if (Array.isArray(r.teams)) { tempTeams = r.teams; saveTempTeams(); }
     if (Array.isArray(r.invites)) handleTeamInvites(r.invites);
+    if (Array.isArray(r.requests)) handleTeamRequests(r.requests);
   }
   renderTeams();
 }
@@ -693,6 +743,22 @@ function renderTeams() {
       });
       card.appendChild(memWrap);
 
+      if (t.is_owner && t.requests && t.requests.length) {
+        const reqWrap = el('div', 'team-members');
+        reqWrap.appendChild(el('span', 'muted small', 'Requests:'));
+        t.requests.forEach((rq) => {
+          const chip = el('span', 'team-member-chip');
+          chip.appendChild(document.createTextNode(rq.name + ' '));
+          const okB = el('button', 'btn small-btn primary', '✓'); okB.type = 'button'; okB.title = 'Approve';
+          okB.addEventListener('click', () => approveTeamRequest(t.id, rq.id, rq.name));
+          const noB = el('button', 'team-kick', '×'); noB.type = 'button'; noB.title = 'Deny';
+          noB.addEventListener('click', () => denyTeamRequest(t.id, rq.id));
+          chip.appendChild(okB); chip.appendChild(noB);
+          reqWrap.appendChild(chip);
+        });
+        card.appendChild(reqWrap);
+      }
+
       const actRow = el('div', 'row');
       if (t.is_owner !== false) {
         const sel = el('select', 'btn');
@@ -714,20 +780,36 @@ function renderTeams() {
           saveTempTeams(); renderTeams();
         });
         actRow.appendChild(sel); actRow.appendChild(invBtn);
+      } else if (!t.is_member) {
+        const reqBtn = el('button', 'btn primary small-btn', t.has_requested ? 'Requested…' : 'Request Join');
+        reqBtn.type = 'button'; reqBtn.disabled = !!t.has_requested;
+        reqBtn.addEventListener('click', async () => {
+          if (!window.sct.teamRequest) return;
+          reqBtn.disabled = true;
+          const rr = await window.sct.teamRequest(t.id);
+          if (rr && rr.ok) {
+            t.has_requested = true;
+            pushToast({ title: 'Request Sent', body: 'Requested to join ' + t.name + '.', timeoutMs: 3500 });
+            renderTeams();
+          } else reqBtn.disabled = false;
+        });
+        actRow.appendChild(reqBtn);
       }
-      if (t.room_id && window.VoiceTab) {
+      if (t.room_id && window.VoiceTab && (t.is_member || t.is_owner !== false)) {
         const vBtn = el('button', 'btn primary small-btn', 'Join Voice'); vBtn.type = 'button';
         vBtn.addEventListener('click', () => window.VoiceTab.openRoom(t.room_id));
         actRow.appendChild(vBtn);
       }
-      const disBtn = el('button', 'btn danger small-btn', t.is_owner !== false ? 'Disband' : 'Leave'); disBtn.type = 'button';
-      disBtn.addEventListener('click', async () => {
-        if (window.sct.teamLeave && t.remote) await window.sct.teamLeave(t.id).catch(() => {});
-        if (t.room_id && t.is_owner !== false && window.sct.voiceManage) await window.sct.voiceManage('delete', { room: t.room_id }).catch(() => {});
-        tempTeams = tempTeams.filter((x) => x.id !== t.id);
-        saveTempTeams(); renderTeams();
-      });
-      actRow.appendChild(disBtn);
+      if (t.is_member || t.is_owner !== false) {
+        const disBtn = el('button', 'btn danger small-btn', t.is_owner !== false ? 'Disband' : 'Leave'); disBtn.type = 'button';
+        disBtn.addEventListener('click', async () => {
+          if (window.sct.teamLeave && t.remote) await window.sct.teamLeave(t.id).catch(() => {});
+          if (t.room_id && t.is_owner !== false && window.sct.voiceManage) await window.sct.voiceManage('delete', { room: t.room_id }).catch(() => {});
+          tempTeams = tempTeams.filter((x) => x.id !== t.id);
+          saveTempTeams(); renderTeams();
+        });
+        actRow.appendChild(disBtn);
+      }
       card.appendChild(actRow);
       list.appendChild(card);
     });

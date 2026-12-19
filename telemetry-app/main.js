@@ -84,6 +84,7 @@ function startServices() {
   uploader.on('update-info', (u) => updater && updater.noteSite(u));
   uploader.on('med', (m) => send('med', m));
   uploader.on('team-invites', (ti) => send('team-invites', ti));
+  uploader.on('team-requests', (tr) => send('team-requests', tr));
   uploader.on('me', (m) => { status.me = m; status.user = m.name; send('status', status); });
   // Self-update: installed (NSIS) builds update themselves from GitHub Releases; the portable build / source runs only get a notice.
   let au = null; const auto = app.isPackaged && process.platform === 'win32' && !process.env.PORTABLE_EXECUTABLE_FILE;
@@ -198,6 +199,9 @@ function registerIpc() {
   ipcMain.handle('team:invite', teamCall((teamId, userId) => uploader.teamInvite(String(teamId || '').slice(0, 64), Number(userId) | 0)));
   ipcMain.handle('team:accept', teamCall((teamId) => uploader.teamAccept(String(teamId || '').slice(0, 64))));
   ipcMain.handle('team:decline', teamCall((teamId) => uploader.teamDecline(String(teamId || '').slice(0, 64))));
+  ipcMain.handle('team:request', teamCall((teamId) => uploader.teamRequest(String(teamId || '').slice(0, 64))));
+  ipcMain.handle('team:approve', teamCall((teamId, userId) => uploader.teamApprove(String(teamId || '').slice(0, 64), Number(userId) | 0)));
+  ipcMain.handle('team:deny', teamCall((teamId, userId) => uploader.teamDeny(String(teamId || '').slice(0, 64), Number(userId) | 0)));
   ipcMain.handle('team:remove', teamCall((teamId, userId) => uploader.teamRemove(String(teamId || '').slice(0, 64), Number(userId) | 0)));
   ipcMain.handle('team:leave', teamCall((teamId) => uploader.teamLeave(String(teamId || '').slice(0, 64))));
   ipcMain.handle('me:refresh', async () => {
