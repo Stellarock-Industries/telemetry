@@ -45,7 +45,8 @@ jobs:
         shell: pwsh
         working-directory: telemetry-app
         run: |
-          npm version patch --no-git-tag-version
+          $next = node -e "const [M,m,p]=require('./package.json').version.split('.').map(Number); console.log(p>=9 ? [M,m+1,0].join('.') : [M,m,p+1].join('.'))"
+          npm version $next --no-git-tag-version
           if ($LASTEXITCODE -ne 0) { throw "Failed to increment application version" }
 
           # tells the built app (and electron-builder) which GitHub repo publishes its updates
