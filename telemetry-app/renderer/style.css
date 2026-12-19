@@ -591,7 +591,6 @@ body { background: #080b10; height: 100vh; overflow: hidden; }
   display: flex; align-items: center; gap: .4rem; padding: .34rem .48rem; border-radius: 7px;
   border: 1px solid #1d2838; background: #0a0f16; color: #7e8da3; font-size: .72rem; font-weight: 600;
   cursor: default; text-align: left; min-width: 0; position: relative;
-  transition: transform .08s ease, border-color .12s ease, box-shadow .12s ease;
 }
 .cp-tgl.clickable {
   cursor: pointer; justify-content: center; text-align: center; padding: .48rem .65rem;
@@ -600,7 +599,7 @@ body { background: #080b10; height: 100vh; overflow: hidden; }
   background: linear-gradient(180deg, #131b26 0%, #0b1017 100%);
 }
 .cp-tgl.clickable .cp-dot { position: absolute; top: 6px; right: 7px; width: 7px; height: 7px; }
-.cp-tgl.clickable:hover { border-color: var(--cyan); color: #ffffff; transform: translateY(-1px); }
+.cp-tgl.clickable:hover { border-color: var(--cyan); color: #ffffff; }
 .cp-tgl.clickable.on {
   border-color: var(--cyan); color: #ffffff;
   box-shadow: inset 0 0 14px rgba(0,229,168,.16), 0 0 8px rgba(0,229,168,.18);
@@ -711,9 +710,9 @@ body { background: #080b10; height: 100vh; overflow: hidden; }
   width: 100%; height: 100%; min-height: 82px; border-radius: 8px; border: 1px solid #223044;
   background: linear-gradient(180deg, #131b26 0%, #0b1017 100%); color: var(--text);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .35rem;
-  cursor: pointer; padding: .75rem; transition: all .12s ease; position: relative;
+  cursor: pointer; padding: .75rem; position: relative;
 }
-.gg-action-btn:hover { border-color: var(--cyan); transform: translateY(-1px); }
+.gg-action-btn:hover { border-color: var(--cyan); }
 .gg-action-btn:active { transform: translateY(1px); }
 .gg-action-btn.lit { border-color: var(--cyan); box-shadow: inset 0 0 18px rgba(0,229,168,.15), 0 0 10px rgba(0,229,168,.2); }
 .gg-action-btn.tone-amber.lit { border-color: var(--amber); box-shadow: inset 0 0 18px rgba(226,164,59,.18); }
