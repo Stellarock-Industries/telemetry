@@ -63,6 +63,16 @@
       <div class="top-right">
         <span class="me-chip" id="me-chip" hidden></span>
         <button class="btn edit-btn" id="dash-custom" type="button" aria-expanded="false" hidden>EDIT</button>
+        <div class="notif-wrap">
+          <button class="pill pill-btn notif-btn" id="notif-btn" type="button" title="Notifications" aria-expanded="false" aria-controls="notif-panel">
+            <svg viewBox="0 0 24 24" class="notif-ico" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1l-2-2z"/></svg>
+            <span class="tab-count" id="notif-count" hidden>0</span>
+          </button>
+          <div id="notif-panel" class="notif-panel" hidden>
+            <div class="notif-head"><strong>Notifications</strong><button class="btn small-btn" id="notif-clear" type="button">Clear all</button></div>
+            <div id="notif-list" class="notif-list"><div class="muted small">No notifications yet.</div></div>
+          </div>
+        </div>
         <button class="pill pill-btn" id="guideBtn" type="button">Setup guide ↗</button>
       </div>
       <div id="update-bar" class="update-bar" hidden><span id="update-text"></span><button id="update-btn" class="btn primary" type="button" hidden></button></div>
@@ -96,7 +106,7 @@
       <main id="org" class="view" hidden>
         <nav class="org-subtabs" role="tablist" aria-label="Org sections">
           <button class="subtab active" data-subtab="roster" role="tab">Roster <span class="tab-count" id="orgCount" hidden></span></button>
-          <button class="subtab" data-subtab="teams" role="tab">Teams</button>
+          <button class="subtab" data-subtab="teams" role="tab">Teams <span class="tab-count" id="teamsCount" hidden></span></button>
           <button class="subtab" data-subtab="chat" role="tab">Chat <span class="tab-count" id="chatCount" hidden></span></button>
           <button class="subtab" data-subtab="voice" role="tab">Voice <span class="tab-count voice-count" id="voiceCount" hidden></span></button>
           <button class="subtab" data-subtab="med" role="tab">Medical <span class="tab-count med-count" id="medCount" hidden></span></button>
@@ -143,6 +153,7 @@
                   <input id="team-new-act" type="text" maxlength="40" placeholder="Activity (e.g. Salvaging)" aria-label="Activity">
                   <button class="btn primary" type="submit">Create team &amp; voice</button>
                 </form>
+                <div id="team-invites-box" class="teams-grid"></div>
                 <div id="temp-teams-list" class="teams-grid"></div>
               </section>
               <section class="panel">
@@ -357,6 +368,7 @@
   </div>
 </div>
 
+<div id="toast-stack" class="toast-stack" aria-live="polite"></div>
 <script src="vendor/livekit-client.umd.js"></script>
 <script src="tel-ui.js"></script>
 <script src="dash.js"></script>

@@ -423,8 +423,16 @@ function medDraw(d) {
   const open = (d.alerts || []);
   if (d.medic !== undefined) medIsMedic = !!d.medic; else if (d.alerts) medIsMedic = true;
   const cnt = $('medCount'), waiting = open.filter((a) => a.status === 'open').length; cnt.hidden = !waiting; cnt.textContent = waiting;
-  // new alerts -> desktop notification (first batch after start-up is only remembered, not announced)
-  open.forEach((a) => { if (!medKnown.has(a.id)) { medKnown.add(a.id); if (!medFirst && a.status === 'open') { try { new Notification('Medical alert', { body: medLine(a) }); } catch (e) { /* notifications unavailable */ } } } });
+  // new alerts -> desktop notification + in-app toast (first batch after start-up is only remembered, not announced)
+  open.forEach((a) => {
+    if (!medKnown.has(a.id)) {
+      medKnown.add(a.id);
+      if (!medFirst && a.status === 'open') {
+        try { new Notification('Medical alert', { body: medLine(a) }); } catch (e) { /* notifications unavailable */ }
+        pushToast({ key: 'med_' + a.id, title: 'Medical Alert', body: medLine(a) + (a.note ? ': ' + a.note : ''), timeoutMs: 12000 });
+      }
+    }
+  });
   medFirst = false;
   $('med-medic').hidden = !medIsMedic; const list = $('med-list'); list.textContent = ''; $('med-empty').hidden = open.length > 0;
   open.forEach((a) => {
@@ -455,25 +463,204 @@ window.sct.onMed((m) => medDraw({ alerts: m.alerts }));            // arrives wi
 window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {});
 setInterval(() => { if (!document.hidden) window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {}); }, 15000);
 
+// ---- In-App Notification System & History Dropdown ----
+const activeToasts = new Map();
+let notifHistory = [];
+let notifUnread = 0;
+
+function renderNotifPanel() {
+  const cnt = $('notif-count'), list = $('notif-list');
+  if (cnt) { cnt.hidden = !notifUnread; cnt.textContent = String(notifUnread); }
+  if (!list) return;
+  list.textContent = '';
+  if (!notifHistory.length) {
+    list.appendChild(el('div', 'muted small', 'No notifications yet.'));
+    return;
+  }
+  notifHistory.forEach((n) => {
+    const item = el('div', 'notif-item' + (n.unread ? ' unread' : ''));
+    const top = el('div', 'notif-item-top');
+    top.appendChild(el('span', 'notif-item-title', n.title));
+    top.appendChild(el('span', 'notif-item-time', new Date(n.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+    item.appendChild(top);
+    if (n.body) item.appendChild(el('div', 'toast-body', n.body));
+    if (n.actions && n.actions.length) {
+      const row = el('div', 'toast-actions');
+      n.actions.forEach((a) => {
+        const b = el('button', 'btn small-btn' + (a.primary ? ' primary' : a.danger ? ' danger' : ''), a.label);
+        b.type = 'button';
+        b.addEventListener('click', async () => {
+          b.disabled = true;
+          try { await a.onClick(); } finally {
+            n.actions = [];
+            if (n.key) dismissToast(n.key);
+            renderNotifPanel();
+          }
+        });
+        row.appendChild(b);
+      });
+      item.appendChild(row);
+    }
+    list.appendChild(item);
+  });
+}
+
+if ($('notif-btn')) {
+  $('notif-btn').addEventListener('click', (e) => {
+    e.stopPropagation();
+    const panel = $('notif-panel');
+    if (!panel) return;
+    panel.hidden = !panel.hidden;
+    $('notif-btn').setAttribute('aria-expanded', String(!panel.hidden));
+    if (!panel.hidden) {
+      notifUnread = 0;
+      notifHistory.forEach((n) => { n.unread = false; });
+      renderNotifPanel();
+    }
+  });
+}
+if ($('notif-clear')) {
+  $('notif-clear').addEventListener('click', () => {
+    notifHistory = [];
+    notifUnread = 0;
+    renderNotifPanel();
+  });
+}
+document.addEventListener('click', (e) => {
+  const panel = $('notif-panel'), btn = $('notif-btn');
+  if (panel && !panel.hidden && !panel.contains(e.target) && btn && !btn.contains(e.target)) {
+    panel.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
+  }
+});
+
+function dismissToast(key) {
+  const t = activeToasts.get(key);
+  if (t) { t.remove(); activeToasts.delete(key); }
+}
+function pushToast({ key, title, body, actions, timeoutMs }) {
+  const stack = $('toast-stack'); if (!stack) return;
+  if (key && activeToasts.has(key)) return;
+  const entry = { key, title: title || 'Notification', body, actions: actions || [], at: Date.now(), unread: true };
+  notifHistory.unshift(entry);
+  if (notifHistory.length > 30) notifHistory.length = 30;
+  notifUnread++;
+  renderNotifPanel();
+
+  const card = el('div', 'toast');
+  const head = el('div', 'toast-head');
+  head.appendChild(el('span', 'toast-title', entry.title));
+  const cls = el('button', 'toast-close', '×'); cls.type = 'button';
+  cls.addEventListener('click', () => { if (key) activeToasts.delete(key); card.remove(); });
+  head.appendChild(cls);
+  card.appendChild(head);
+  if (body) card.appendChild(el('div', 'toast-body', body));
+  if (actions && actions.length) {
+    const row = el('div', 'toast-actions');
+    actions.forEach((a) => {
+      const b = el('button', 'btn small-btn' + (a.primary ? ' primary' : a.danger ? ' danger' : ''), a.label);
+      b.type = 'button';
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try { await a.onClick(); } finally {
+          entry.actions = [];
+          renderNotifPanel();
+          if (key) dismissToast(key); else card.remove();
+        }
+      });
+      row.appendChild(b);
+    });
+    card.appendChild(row);
+  }
+  stack.appendChild(card);
+  if (key) activeToasts.set(key, card);
+  if (timeoutMs) setTimeout(() => { if (key) dismissToast(key); else card.remove(); }, timeoutMs);
+}
+
 // ---- Org Temporary Teams & Divisions ----
-let tempTeams = [];
+let tempTeams = [], teamInvites = [], seenInviteIds = new Set();
 try { tempTeams = JSON.parse(localStorage.getItem('sct.tempTeams.v1') || '[]'); if (!Array.isArray(tempTeams)) tempTeams = []; } catch { tempTeams = []; }
 function saveTempTeams() { try { localStorage.setItem('sct.tempTeams.v1', JSON.stringify(tempTeams)); } catch {} }
+
+async function acceptTeamInvite(inv, joinVoice) {
+  if (!window.sct.teamAccept) return;
+  const r = await window.sct.teamAccept(inv.team_id);
+  if (r && r.ok) {
+    teamInvites = teamInvites.filter((x) => x.team_id !== inv.team_id);
+    if (Array.isArray(r.teams)) { tempTeams = r.teams; saveTempTeams(); }
+    renderTeams();
+    if (joinVoice && (r.room || inv.room_id) && window.VoiceTab) await window.VoiceTab.openRoom(r.room || inv.room_id);
+  }
+}
+async function declineTeamInvite(inv) {
+  if (!window.sct.teamDecline) return;
+  await window.sct.teamDecline(inv.team_id).catch(() => {});
+  teamInvites = teamInvites.filter((x) => x.team_id !== inv.team_id);
+  renderTeams();
+}
+
+function handleTeamInvites(invites) {
+  teamInvites = Array.isArray(invites) ? invites : [];
+  if ($('teamsCount')) { $('teamsCount').hidden = !teamInvites.length; $('teamsCount').textContent = String(teamInvites.length); }
+  if ($('orgBadge')) { $('orgBadge').hidden = !teamInvites.length; $('orgBadge').textContent = String(teamInvites.length); }
+  teamInvites.forEach((inv) => {
+    const k = 'team_inv_' + inv.team_id;
+    if (seenInviteIds.has(k)) return;
+    seenInviteIds.add(k);
+    const txt = inv.from_name + ' invited you to temp team "' + inv.name + '"' + (inv.activity ? ' (' + inv.activity + ')' : '') + '.';
+    try { new Notification('Team Invite', { body: txt }); } catch {}
+    pushToast({
+      key: k,
+      title: 'Temp Team Invite',
+      body: txt,
+      actions: [
+        { label: 'Accept & Join Voice', primary: true, onClick: () => acceptTeamInvite(inv, true) },
+        { label: 'Accept', onClick: () => acceptTeamInvite(inv, false) },
+        { label: 'Decline', danger: true, onClick: () => declineTeamInvite(inv) },
+      ],
+    });
+  });
+  renderTeams();
+}
+
+if (window.sct && window.sct.onTeamInvites) window.sct.onTeamInvites(handleTeamInvites);
+setInterval(() => { if (!document.hidden && hasOrgAccess) loadTeams().catch(() => {}); }, 8000);
+setTimeout(() => { if (hasOrgAccess) loadTeams().catch(() => {}); }, 2500);
 
 async function loadTeams() {
   if (!hasOrgAccess || !window.sct.teamList) return renderTeams();
   const r = await window.sct.teamList();
-  if (r && r.ok && Array.isArray(r.teams)) {
-    tempTeams = r.teams;
-    saveTempTeams();
+  if (r && r.ok) {
+    if (Array.isArray(r.teams)) { tempTeams = r.teams; saveTempTeams(); }
+    if (Array.isArray(r.invites)) handleTeamInvites(r.invites);
   }
   renderTeams();
 }
 
 function renderTeams() {
-  const list = $('temp-teams-list'), divsList = $('org-divs-list');
+  const list = $('temp-teams-list'), divsList = $('org-divs-list'), invBox = $('team-invites-box');
   if (!list || !divsList) return;
   list.textContent = ''; divsList.textContent = '';
+  if (invBox) {
+    invBox.textContent = '';
+    invBox.hidden = !teamInvites.length;
+    teamInvites.forEach((inv) => {
+      const card = el('div', 'team-card div-group');
+      card.style.setProperty('--div-c', '#e2a43b');
+      const head = el('div', 'team-card-head');
+      head.appendChild(el('strong', '', 'Invite: ' + inv.name));
+      if (inv.activity) head.appendChild(el('span', 'team-tag', inv.activity));
+      card.appendChild(head);
+      card.appendChild(el('div', 'muted small', 'From: ' + inv.from_name));
+      const row = el('div', 'row');
+      const a1 = el('button', 'btn primary small-btn', 'Accept & Join Voice'); a1.type = 'button'; a1.addEventListener('click', () => acceptTeamInvite(inv, true));
+      const a2 = el('button', 'btn small-btn', 'Accept'); a2.type = 'button'; a2.addEventListener('click', () => acceptTeamInvite(inv, false));
+      const d = el('button', 'btn danger small-btn', 'Decline'); d.type = 'button'; d.addEventListener('click', () => declineTeamInvite(inv));
+      row.appendChild(a1); row.appendChild(a2); row.appendChild(d);
+      card.appendChild(row);
+      invBox.appendChild(card);
+    });
+  }
   const rosterMembers = (orgLast && orgLast.members) || [];
   const webMembers = (orgLast && orgLast.web) || [];
   const allMembers = rosterMembers.concat(webMembers);
@@ -517,7 +704,10 @@ function renderTeams() {
         invBtn.addEventListener('click', async () => {
           if (!sel.value) return;
           const uid = Number(sel.value), uname = sel.options[sel.selectedIndex].text;
-          if (window.sct.teamInvite && t.remote) await window.sct.teamInvite(t.id, uid).catch(() => {});
+          if (window.sct.teamInvite && t.remote) {
+            const ir = await window.sct.teamInvite(t.id, uid).catch(() => null);
+            if (ir && ir.ok) pushToast({ title: 'Invite Sent', body: 'Invited ' + uname + ' to ' + t.name + '.', timeoutMs: 4000 });
+          }
           if (t.room_id && window.sct.voiceManage) await window.sct.voiceManage('invite', { room: t.room_id, user: uid }).catch(() => {});
           t.members = t.members || [];
           if (!t.members.some((x) => x.id === uid)) t.members.push({ id: uid, name: uname });
@@ -628,6 +818,7 @@ if ($('team-create-form')) {
     tempTeams.unshift({ id: teamId, name, activity, room_id: roomId, is_owner: true, remote, members: [] });
     saveTempTeams();
     $('team-new-name').value = ''; $('team-new-act').value = '';
+    pushToast({ title: 'Temp Team Created', body: name + (roomId ? ' · Voice channel ready' : ''), timeoutMs: 4000 });
     renderTeams();
   });
 }

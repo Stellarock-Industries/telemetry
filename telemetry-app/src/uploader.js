@@ -53,6 +53,7 @@ class Uploader extends EventEmitter {
     if (r.status === 200 && r.json && typeof r.json.site_url === 'string') this.emit('site-url', r.json.site_url);   // the site's own address: lets the app follow a move to a new domain
     if (r.status === 200 && r.json && r.json.me && r.json.me.name) { this.me = r.json.me; this.emit('me', this.me); }   // rank, permissions, division, teams - always read from the site     // newest / oldest-allowed version, from the site
     if (r.status === 200 && r.json && r.json.med) this.emit('med', r.json.med);                    // medics: open alerts ride along with every upload
+    if (r.status === 200 && r.json && Array.isArray(r.json.team_invites)) this.emit('team-invites', r.json.team_invites);
     if (r.status === 200) { if (r.json.prefs) { this.prefs = r.json.prefs; this.emit('prefs', this.prefs); } this.backoff = 0; return r.json; }
     const err = new Error(r.json.error || ('HTTP ' + r.status)); err.status = r.status; err.json = r.json;
     if (r.status === 401 || r.status === 426) err.fatal = true;            // 426 = this version is too old for the site
@@ -77,6 +78,8 @@ class Uploader extends EventEmitter {
   async teamList() { return this.send({ type: 'team_list', app_version: this.appVersion }); }
   async teamCreate(name, activity) { return this.send({ type: 'team_create', name, activity, app_version: this.appVersion }); }
   async teamInvite(teamId, userId) { return this.send({ type: 'team_invite', team_id: teamId, user: userId, app_version: this.appVersion }); }
+  async teamAccept(teamId) { return this.send({ type: 'team_accept', team_id: teamId, app_version: this.appVersion }); }
+  async teamDecline(teamId) { return this.send({ type: 'team_decline', team_id: teamId, app_version: this.appVersion }); }
   async teamRemove(teamId, userId) { return this.send({ type: 'team_remove', team_id: teamId, user: userId, app_version: this.appVersion }); }
   async teamLeave(teamId) { return this.send({ type: 'team_leave', team_id: teamId, app_version: this.appVersion }); }
   // Voice rooms (LiveKit). The site decides who may join and hands back a short-lived token.
