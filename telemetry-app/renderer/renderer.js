@@ -199,7 +199,7 @@ async function loadOrg() {
   if (!r.ok) { msg.hidden = false; msg.textContent = 'Could not load the org list: ' + r.error + (/https|token/i.test(r.error) ? '. Check Setup.' : ''); return; }
   msg.hidden = true; orgLast = r;
   if (window.DashUI && window.DashUI.setOrgRoster) window.DashUI.setOrgRoster(r, hasOrgAccess);
-  fillSel($('orgDiv'), 'All divisions', r.divisions || []); fillSel($('orgTeam'), 'All teams', (r.teams || []).map((t) => t.name));
+  fillSel($('orgDiv'), 'All divisions', (r.divisions || []).map((d) => (typeof d === 'string' ? d : d.name))); fillSel($('orgTeam'), 'All teams', (r.teams || []).map((t) => (typeof t === 'string' ? t : t.name)));
   $('org-filters').hidden = !(r.divisions || []).length && !(r.teams || []).length;
   renderOrg(r);
 }
@@ -525,23 +525,66 @@ function renderTeams() {
     });
   }
 
-  const divs = (orgLast && orgLast.divisions) || [];
-  const preTeams = (orgLast && orgLast.teams) || [];
+  const DIV_PALETTE = ['#00e5a8', '#4da6ff', '#e2a43b', '#a78bfa', '#f472b6', '#34d399', '#fb923c', '#38bdf8'];
+  const colorForDiv = (name, explicit) => {
+    if (/^#[0-9a-f]{6}$/i.test(String(explicit || ''))) return explicit;
+    let h = 0; const s = String(name || 'div');
+    for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return DIV_PALETTE[h % DIV_PALETTE.length];
+  };
+
+  const rawDivs = (orgLast && orgLast.divisions) || [];
+  const rawTeams = (orgLast && orgLast.teams) || [];
+  const divs = rawDivs.map((d) => (typeof d === 'string' ? { name: d, color: colorForDiv(d) } : { name: d.name || String(d), color: colorForDiv(d.name || String(d), d.color) }));
+  const preTeams = rawTeams.map((pt) => (typeof pt === 'string' ? { name: pt, division: '', color: '' } : pt));
+
   if (!divs.length && !preTeams.length) {
     divsList.appendChild(el('div', 'muted small', 'No pre-defined divisions or teams loaded from the site yet.'));
   } else {
+    const usedTeams = new Set();
     divs.forEach((d) => {
-      const card = el('div', 'team-card');
-      card.appendChild(el('strong', '', d));
-      card.appendChild(el('span', 'team-tag', 'Division'));
+      const card = el('div', 'team-card div-group');
+      card.style.setProperty('--div-c', d.color);
+      const head = el('div', 'team-card-head');
+      head.appendChild(el('strong', '', d.name));
+      const badge = el('span', 'div-badge', 'Division');
+      head.appendChild(badge);
+      card.appendChild(head);
+
+      const childTeams = preTeams.filter((pt) => (pt.division || pt.div || '').toLowerCase() === d.name.toLowerCase());
+      if (childTeams.length) {
+        const wrap = el('div', 'div-teams-list');
+        childTeams.forEach((pt) => {
+          usedTeams.add(pt);
+          const pill = el('span', 'div-team-pill', pt.name || String(pt));
+          pill.style.setProperty('--div-c', /^#[0-9a-f]{6}$/i.test(String(pt.color || '')) ? pt.color : d.color);
+          wrap.appendChild(pill);
+        });
+        card.appendChild(wrap);
+      } else {
+        card.appendChild(el('div', 'muted small', 'No teams assigned to this division.'));
+      }
       divsList.appendChild(card);
     });
-    preTeams.forEach((pt) => {
-      const card = el('div', 'team-card');
-      card.appendChild(el('strong', '', pt.name || String(pt)));
-      card.appendChild(el('span', 'team-tag', 'Pre-defined Team'));
+
+    const otherTeams = preTeams.filter((pt) => !usedTeams.has(pt));
+    if (otherTeams.length) {
+      const card = el('div', 'team-card div-group');
+      card.style.setProperty('--div-c', '#8696a8');
+      const head = el('div', 'team-card-head');
+      head.appendChild(el('strong', '', 'General Teams'));
+      head.appendChild(el('span', 'div-badge', 'Org'));
+      card.appendChild(head);
+      const wrap = el('div', 'div-teams-list');
+      otherTeams.forEach((pt) => {
+        const c = colorForDiv(pt.name || String(pt), pt.color);
+        const pill = el('span', 'div-team-pill', pt.name || String(pt));
+        pill.style.setProperty('--div-c', c);
+        wrap.appendChild(pill);
+      });
+      card.appendChild(wrap);
       divsList.appendChild(card);
-    });
+    }
   }
 }
 

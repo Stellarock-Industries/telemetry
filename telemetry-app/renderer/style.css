@@ -747,6 +747,14 @@ body { background: #080b10; height: 100vh; overflow: hidden; }
 @media (max-width: 900px) { .teams-layout { grid-template-columns: minmax(0, 1fr); } }
 .teams-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: .7rem; margin-top: .8rem; }
 .team-card { background: #0a0e14; border: 1px solid var(--line); border-radius: 8px; padding: .75rem; display: flex; flex-direction: column; gap: .45rem; }
+.team-card.div-group { border-left: 3px solid var(--div-c, var(--cyan)); background: linear-gradient(90deg, rgba(255,255,255,.02) 0%, #0a0e14 40%); }
+.div-badge { font-size: .64rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: .1rem .45rem; border-radius: 999px; border: 1px solid var(--div-c, var(--cyan)); color: var(--div-c, var(--cyan)); }
+.div-teams-list { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .25rem; }
+.div-team-pill {
+  font-size: .74rem; font-weight: 600; padding: .22rem .55rem; border-radius: 6px;
+  border: 1px solid var(--div-c, var(--cyan)); color: var(--text); background: rgba(255,255,255,.04);
+  box-shadow: inset 3px 0 0 var(--div-c, var(--cyan));
+}
 .team-card-head { display: flex; justify-content: space-between; align-items: center; gap: .4rem; }
 .team-tag { font-size: .65rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: .1rem .45rem; border-radius: 999px; background: rgba(0,229,168,.12); color: var(--cyan); border: 1px solid rgba(0,229,168,.35); }
 .team-members { display: flex; flex-wrap: wrap; gap: .3rem; }
