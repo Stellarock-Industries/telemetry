@@ -108,10 +108,19 @@
     if (!ecgState.timer) ecgState.timer = requestAnimationFrame(stepEcg);
   }
 
-  function trigger(action) {
-    if (!action || busyAction || !window.sct || !window.sct.gameTrigger) return;
-    busyAction = true;
-    window.sct.gameTrigger(action, 0).catch(function () {}).finally(function () { busyAction = false; });
+  function trigger(action, btnEl) {
+    if (!action || !window.sct || !window.sct.gameTrigger) return;
+    if (btnEl) {
+      btnEl.classList.add('pressed');
+      setTimeout(function () { btnEl.classList.remove('pressed'); }, 150);
+    }
+    window.sct.gameTrigger(action, 0).catch(function () {});
+  }
+  function bindAction(btnEl, action) {
+    if (!action) return;
+    btnEl.classList.add('clickable');
+    btnEl.addEventListener('mousedown', function (e) { if (e.button === 0) trigger(action, btnEl); });
+    btnEl.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); trigger(action, btnEl); } });
   }
 
   function makeCard(title, id) {
@@ -335,11 +344,13 @@
       ['SYSTEM', sys, ''],
       ['PLANET / STAR', planet, ''],
       ['LOCATION', loc, ''],
-      ['ARMISTICE', arm, typeof pl.armistice === 'boolean' ? (pl.armistice ? 'ok' : 'bad') : ''],
+      ['ARMISTICE', arm, typeof pl.armistice === 'boolean' ? (pl.armistice ? 'ok' : 'orange') : ''],
     ].forEach(function (item) {
       var cell = el('div', 'cp-loc-cell');
       cell.appendChild(el('div', 'cp-stat-k', item[0]));
-      var v = el('div', 'cp-loc-val' + (item[2] === 'ok' ? ' ok' : item[2] === 'bad' ? ' bad' : ''), item[1]);
+      var v = el('div', 'cp-loc-val' + (item[2] === 'ok' ? ' ok' : item[2] === 'orange' ? ' orange' : ''));
+      if (item[2] === 'ok' || item[2] === 'orange') v.appendChild(el('span', 'cp-arm-dot ' + item[2]));
+      v.appendChild(document.createTextNode(item[1]));
       v.title = item[1];
       cell.appendChild(v);
       grid.appendChild(cell);
@@ -456,7 +467,7 @@
     ].forEach(function (m) {
       var b = el('button', 'cp-mini-pill' + (m[1] ? ' on' : ''), m[0]);
       b.type = 'button';
-      b.addEventListener('click', function () { trigger(m[2]); });
+      bindAction(b, m[2]);
       pills.appendChild(b);
     });
     scr.appendChild(pills);
@@ -543,7 +554,7 @@
       b.type = 'button';
       b.appendChild(el('span', 'cp-dot'));
       b.appendChild(el('span', '', it[0]));
-      b.addEventListener('click', function () { trigger(it[2]); });
+      bindAction(b, it[2]);
       ifcsGrid.appendChild(b);
     });
     ifcsCard.body.appendChild(ifcsGrid);
@@ -568,7 +579,7 @@
       b.type = 'button';
       b.appendChild(el('span', 'cp-dot'));
       b.appendChild(el('span', '', it[0]));
-      if (it[2]) b.addEventListener('click', function () { trigger(it[2]); });
+      if (it[2]) bindAction(b, it[2]);
       pGrid.appendChild(b);
     });
     pCard.body.appendChild(pGrid);
@@ -583,7 +594,7 @@
       b.type = 'button';
       b.appendChild(el('span', 'cp-dot'));
       b.appendChild(el('span', '', fc[0]));
-      b.addEventListener('click', function () { trigger(fc[1]); });
+      bindAction(b, fc[1]);
       fcRow.appendChild(b);
     });
     pCard.body.appendChild(fcRow);
@@ -820,22 +831,25 @@
     pdCard.body.appendChild(infoGrid);
     pdCard.body.appendChild(makeLocationBlock(pl));
 
-    var actList = (footActionsCache && footActionsCache.length)
-      ? footActionsCache.map(function (a) { var id = (a && (a.name || a.id || a)); return [(a && a.display_name) || prettyEnum(id), id]; })
-      : [['Flashlight', 'pl_flashlight'], ['Helmet', 'pl_helmet'], ['Mobiglas', 'mobiglas'], ['Holster', 'pl_holster']];
-    if (actList.length) {
-      pdCard.body.appendChild(el('div', 'cp-stat-k', 'ON-FOOT ACTIONS'));
-      var actGrid = el('div', 'cp-tgl-grid');
-      actList.slice(0, 6).forEach(function (a) {
-        var b = el('button', 'cp-tgl');
-        b.type = 'button';
-        b.appendChild(el('span', 'cp-dot'));
-        b.appendChild(el('span', '', a[0]));
-        b.addEventListener('click', function () { trigger(a[1]); });
-        actGrid.appendChild(b);
-      });
-      pdCard.body.appendChild(actGrid);
-    }
+    var actList = [
+      ['Mobiglas', 'mobiglas'],
+      ['Flashlight', 'toggle_flashlight'],
+      ['Helmet', 'toggleEquipHelmet'],
+      ['Starmap', 'v_starmap'],
+      ['Visor Wipe', 'visor_wipe'],
+      ['Inventory', 'pc_pit_inventory'],
+    ];
+    pdCard.body.appendChild(el('div', 'cp-stat-k', 'ON-FOOT ACTIONS'));
+    var actGrid = el('div', 'cp-tgl-grid');
+    actList.forEach(function (a) {
+      var b = el('button', 'cp-tgl lg');
+      b.type = 'button';
+      b.appendChild(el('span', 'cp-dot'));
+      b.appendChild(el('span', '', a[0]));
+      bindAction(b, a[1]);
+      actGrid.appendChild(b);
+    });
+    pdCard.body.appendChild(actGrid);
     grid.appendChild(pdCard.card);
 
     root.appendChild(grid);

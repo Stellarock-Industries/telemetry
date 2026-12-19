@@ -55,7 +55,12 @@
     { label: 'Shields Pwr', action: 'v_power_toggle_shields', tone: 'cyan', light: 'shields_on' },
     { label: 'Coupled', action: 'v_ifcs_vector_decoupling_toggle', tone: 'cyan', light: 'ifcs_coupled' },
     { label: 'Radar Ping', action: 'v_scanning_radar_ping', tone: 'cyan', light: '' },
-    { label: 'Flashlight', action: 'pl_flashlight', tone: 'amber', light: '' },
+    { label: 'Flashlight', action: 'toggle_flashlight', tone: 'amber', light: '' },
+    { label: 'Mobiglas', action: 'mobiglas', tone: 'cyan', light: '' },
+    { label: 'Helmet', action: 'toggleEquipHelmet', tone: 'cyan', light: '' },
+    { label: 'Starmap', action: 'v_starmap', tone: 'cyan', light: '' },
+    { label: 'Visor Wipe', action: 'visor_wipe', tone: 'amber', light: '' },
+    { label: 'Inventory', action: 'pc_pit_inventory', tone: 'amber', light: '' },
   ];
 
   var LIGHT_OPTIONS = [
@@ -109,10 +114,13 @@
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layout)); } catch {}
   }
 
-  function trigger(action) {
-    if (editMode || !action || busyTrigger || !window.sct || !window.sct.gameTrigger) return;
-    busyTrigger = true;
-    window.sct.gameTrigger(action, 0).catch(function () {}).finally(function () { busyTrigger = false; });
+  function trigger(action, btnEl) {
+    if (editMode || !action || !window.sct || !window.sct.gameTrigger) return;
+    if (btnEl) {
+      btnEl.classList.add('pressed');
+      setTimeout(function () { btnEl.classList.remove('pressed'); }, 150);
+    }
+    window.sct.gameTrigger(action, 0).catch(function () {});
   }
 
   function evalLight(lightKey, state, flight) {
@@ -317,7 +325,7 @@
     var bar = el('div', 'gg-toolbar');
     var left = el('div', 'row');
     left.appendChild(el('strong', 'gold', 'EDIT MODE'));
-    left.appendChild(el('span', 'muted small', 'Add widgets or custom GameGlass-style telemetry buttons, reorder, or resize.'));
+    left.appendChild(el('span', 'muted small', 'Drag ⋮⋮ to snap to panels (hold Alt for free move) · Drag ↘ to resize.'));
     var right = el('div', 'row');
     var addBtn = el('button', 'btn primary', '+ Add Action Button');
     addBtn.type = 'button';
@@ -481,7 +489,7 @@
         btns.appendChild(del);
         bar.appendChild(btns);
 
-        // Free-drag anywhere on canvas
+        // Free-drag anywhere on canvas (magnetic panel snap, hold Alt to free move)
         bar.addEventListener('mousedown', function (e) {
           if (e.button !== 0) return;
           e.preventDefault();
@@ -489,9 +497,53 @@
           wrap.classList.add('dragging');
           var startX = e.clientX, startY = e.clientY;
           var origX = item.x, origY = item.y;
+          var guideX = el('div', 'gg-guide-x'), guideY = el('div', 'gg-guide-y');
+          guideX.hidden = true; guideY.hidden = true;
+          canvas.appendChild(guideX); canvas.appendChild(guideY);
+
+          function snapToPanels(rawX, rawY) {
+            var bestX = snap(rawX), bestY = snap(rawY), gx = null, gy = null;
+            var distX = 12, distY = 12, GAP = 8;
+            for (var i = 0; i < layout.length; i++) {
+              if (i === idx) continue;
+              var o = layout[i];
+              var xCands = [
+                [o.x, o.x],
+                [o.x + o.w + GAP, o.x + o.w + GAP],
+                [o.x - GAP - item.w, o.x - GAP],
+                [o.x + o.w - item.w, o.x + o.w],
+              ];
+              for (var xi = 0; xi < xCands.length; xi++) {
+                var dx = Math.abs(rawX - xCands[xi][0]);
+                if (dx < distX) { distX = dx; bestX = xCands[xi][0]; gx = xCands[xi][1]; }
+              }
+              var yCands = [
+                [o.y, o.y],
+                [o.y + o.h + GAP, o.y + o.h + GAP],
+                [o.y - GAP - item.h, o.y - GAP],
+                [o.y + o.h - item.h, o.y + o.h],
+              ];
+              for (var yi = 0; yi < yCands.length; yi++) {
+                var dy = Math.abs(rawY - yCands[yi][0]);
+                if (dy < distY) { distY = dy; bestY = yCands[yi][0]; gy = yCands[yi][1]; }
+              }
+            }
+            return { x: Math.max(0, bestX), y: Math.max(0, bestY), gx: gx, gy: gy };
+          }
+
           function onMove(ev) {
-            item.x = Math.max(0, snap(origX + (ev.clientX - startX)));
-            item.y = Math.max(0, snap(origY + (ev.clientY - startY)));
+            var rawX = Math.max(0, origX + (ev.clientX - startX));
+            var rawY = Math.max(0, origY + (ev.clientY - startY));
+            if (ev.altKey) {
+              item.x = Math.round(rawX);
+              item.y = Math.round(rawY);
+              guideX.hidden = true; guideY.hidden = true;
+            } else {
+              var s = snapToPanels(rawX, rawY);
+              item.x = s.x; item.y = s.y;
+              if (s.gx !== null) { guideX.hidden = false; guideX.style.left = s.gx + 'px'; } else guideX.hidden = true;
+              if (s.gy !== null) { guideY.hidden = false; guideY.style.top = s.gy + 'px'; } else guideY.hidden = true;
+            }
             wrap.style.left = item.x + 'px';
             wrap.style.top = item.y + 'px';
             canvas.style.minHeight = Math.max(maxBottom, item.y + item.h + 40) + 'px';
@@ -499,6 +551,7 @@
           function onUp() {
             window.removeEventListener('mousemove', onMove);
             window.removeEventListener('mouseup', onUp);
+            guideX.remove(); guideY.remove();
             moving = false;
             wrap.classList.remove('dragging');
             saveLayout();
@@ -516,8 +569,7 @@
         btn.type = 'button';
         btn.appendChild(el('span', 'gg-action-led'));
         btn.appendChild(el('span', 'gg-action-lbl', item.label || 'Action'));
-        btn.appendChild(el('span', 'gg-action-sub', item.action || ''));
-        btn.addEventListener('click', function () { trigger(item.action); });
+        btn.addEventListener('mousedown', function (e) { if (e.button === 0) trigger(item.action, btn); });
         wrap.appendChild(btn);
       } else {
         var meta = WIDGET_CATALOG.find(function (w) { return w.id === item.widgetId; }) || { title: item.widgetId };
