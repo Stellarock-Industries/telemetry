@@ -680,7 +680,11 @@ async function loadTeams() {
   if (!hasOrgAccess || !window.sct.teamList) return renderTeams();
   const r = await window.sct.teamList();
   if (r && r.ok) {
-    if (Array.isArray(r.teams)) { tempTeams = r.teams; saveTempTeams(); }
+    if (Array.isArray(r.teams)) {
+      const localOnly = tempTeams.filter((t) => !t.remote);
+      tempTeams = r.teams.concat(localOnly);
+      saveTempTeams();
+    }
     if (Array.isArray(r.invites)) handleTeamInvites(r.invites);
     if (Array.isArray(r.requests)) handleTeamRequests(r.requests);
   }
@@ -887,10 +891,23 @@ if ($('team-create-form')) {
     let roomId = 0, teamId = 'local_' + Date.now(), remote = false;
     if (window.sct.teamCreate) {
       const tr = await window.sct.teamCreate(name, activity);
+      if (tr && !tr.ok && !tr.unsupported) {
+        msg.hidden = false; msg.textContent = tr.error || 'Could not create temp team.';
+        return;
+      }
       if (tr && tr.ok) {
         remote = true;
         teamId = tr.team_id || (tr.team && tr.team.id) || teamId;
         roomId = tr.room || (tr.team && tr.team.room_id) || 0;
+        if (Array.isArray(tr.teams)) {
+          const localOnly = tempTeams.filter((t) => !t.remote);
+          tempTeams = tr.teams.concat(localOnly);
+          saveTempTeams();
+          $('team-new-name').value = ''; $('team-new-act').value = '';
+          pushToast({ title: 'Temp Team Created', body: name + (roomId ? ' · Voice channel ready' : ''), timeoutMs: 4000 });
+          renderTeams();
+          return;
+        }
       }
     }
     if (!roomId && window.sct.voiceManage) {
