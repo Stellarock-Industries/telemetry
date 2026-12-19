@@ -683,6 +683,7 @@ body { background: #080b10; height: 100vh; overflow: hidden; }
 .gg-edit-overlay { cursor: grab; user-select: none; }
 .gg-edit-overlay:active { cursor: grabbing; }
 .gg-item > .cp-card, .gg-item > .gg-action-btn { flex: 1 1 auto; min-height: 0; border-radius: 7px; border: 1px solid var(--line); }
+.gg-item .cp-body { justify-content: flex-start; gap: .3rem; overflow-y: auto; }
 .gg-resize-handle {
   position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; cursor: nwse-resize; z-index: 4;
   border-right: 2px solid var(--amber); border-bottom: 2px solid var(--amber); border-radius: 0 0 4px 0;

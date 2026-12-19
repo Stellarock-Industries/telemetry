@@ -435,14 +435,25 @@ function medDraw(d) {
   });
   medFirst = false;
   $('med-medic').hidden = !medIsMedic; const list = $('med-list'); list.textContent = ''; $('med-empty').hidden = open.length > 0;
+  const myAlertId = d.mine ? d.mine.id : 0;
   open.forEach((a) => {
     const row = el('div', 'med-row'); row.appendChild(el('div', 'med-txt', medLine(a) + (a.note ? ': ' + a.note : '')));
     if (a.status === 'claimed') row.appendChild(el('span', 'tel-rank', (a.claimed_by || 'Someone') + ' responding'));
-    else { const b = el('button', 'btn primary', "I'm responding"); b.type = 'button'; b.addEventListener('click', () => medDo('claim', a.id)); row.appendChild(b); }
+    else if (a.id !== myAlertId) { const b = el('button', 'btn primary', "I'm responding"); b.type = 'button'; b.addEventListener('click', () => medDo('claim', a.id)); row.appendChild(b); }
     const r = el('button', 'btn', 'Resolved'); r.type = 'button'; r.addEventListener('click', () => medDo('resolve', a.id)); row.appendChild(r); list.appendChild(row);
   });
   if (d.mine !== undefined) {
+    if (window.DashUI && window.DashUI.setMedState) window.DashUI.setMedState(d.mine);
     const m = $('med-mine'); m.hidden = !d.mine; m.textContent = d.mine ? (d.mine.status === 'claimed' ? (d.mine.claimed_by || 'A medic') + ' is on the way. ' : 'Waiting for a medic. They have been notified. ') : '';
+    if (d.mine && d.mine.status === 'claimed') {
+      const ck = 'med_claimed_' + d.mine.id;
+      if (!medKnown.has(ck)) {
+        medKnown.add(ck);
+        const body = (d.mine.claimed_by || 'A medic') + ' is responding to your medical alert.';
+        try { new Notification('Medic Responding', { body }); } catch {}
+        pushToast({ key: ck, title: 'Medic Responding', body, timeoutMs: 12000 });
+      }
+    }
     if (d.mine) { const c = el('button', 'btn', "I'm OK. Cancel"); c.type = 'button'; c.addEventListener('click', () => medDo('resolve', d.mine.id)); m.appendChild(c); }
     $('med-req').disabled = !!d.mine || d.enabled === false;
     $('med-hint').textContent = d.threshold ? 'If you share your vitals, an alert is also sent automatically when your health falls to ' + d.threshold + '%.' : '';
@@ -459,7 +470,7 @@ $('med-req').addEventListener('click', async () => {
   if (!r.ok) { n.textContent = r.error; $('med-req').disabled = false; return; }
   $('med-note').value = ''; medDraw(r);
 });
-window.sct.onMed((m) => medDraw({ alerts: m.alerts }));            // arrives with the normal uploads while in game
+window.sct.onMed((m) => medDraw(m));            // arrives with the normal uploads while in game
 window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {});
 setInterval(() => { if (!document.hidden) window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {}); }, 15000);
 
@@ -576,6 +587,7 @@ function pushToast({ key, title, body, actions, timeoutMs }) {
   if (key) activeToasts.set(key, card);
   if (timeoutMs) setTimeout(() => { if (key) dismissToast(key); else card.remove(); }, timeoutMs);
 }
+window.Notify = { toast: pushToast, medDraw };
 
 // ---- Org Temporary Teams & Divisions ----
 let tempTeams = [], teamInvites = [], seenInviteIds = new Set();

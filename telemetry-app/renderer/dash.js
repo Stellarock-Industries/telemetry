@@ -398,15 +398,40 @@
         });
       }
     } else if (widgetId === 'med') {
-      var mBtn = el('button', 'btn danger', 'Request Medic');
+      var mine = args.medMine || null;
+      var mBtn = el('button', 'btn ' + (mine ? '' : 'danger'), mine ? 'Active Request Open' : 'Request Medic');
       mBtn.type = 'button';
-      mBtn.addEventListener('click', function () {
+      mBtn.addEventListener('click', async function () {
         if (editMode || !window.sct) return;
         mBtn.disabled = true;
-        var loc = pl.location ? pl.location + (pl.jurisdiction ? ' (' + pl.jurisdiction + ')' : '') : '';
-        window.sct.medRequest('Quick beacon from Dashboard', loc).finally(function () { mBtn.disabled = false; });
+        try {
+          var st = await window.sct.medStatus().catch(function () { return null; });
+          var curMine = (st && st.ok && st.mine) ? st.mine : lastRenderArgs.medMine;
+          if (curMine) {
+            lastRenderArgs.medMine = curMine;
+            var msg = curMine.status === 'claimed'
+              ? 'You already have an active medical request (' + (curMine.claimed_by || 'A medic') + ' is responding).'
+              : 'You already have an active medical request waiting for a medic.';
+            if (window.Notify && window.Notify.toast) window.Notify.toast({ title: 'Active Request Exists', body: msg, timeoutMs: 5000 });
+            draw();
+            return;
+          }
+          var loc = pl.location ? pl.location + (pl.jurisdiction ? ' (' + pl.jurisdiction + ')' : '') : '';
+          var r = await window.sct.medRequest('Quick beacon from Dashboard', loc);
+          if (r && r.ok) {
+            if (window.Notify && window.Notify.medDraw) window.Notify.medDraw(r);
+            if (window.Notify && window.Notify.toast) window.Notify.toast({ title: 'Medical Beacon Sent', body: loc ? 'Sent with location: ' + loc : 'Medics have been notified.', timeoutMs: 5000 });
+          } else if (r && r.error && window.Notify && window.Notify.toast) {
+            window.Notify.toast({ title: 'Medical Request', body: r.error, timeoutMs: 5000 });
+          }
+        } finally {
+          mBtn.disabled = false;
+        }
       });
-      box.appendChild(el('div', 'muted small', pl.location ? 'Location ready: ' + pl.location : 'Sends medical alert to org medics.'));
+      var hintTxt = mine
+        ? (mine.status === 'claimed' ? (mine.claimed_by || 'A medic') + ' is responding.' : 'Active request open · Waiting for a medic.')
+        : (pl.location ? 'Location ready: ' + pl.location : 'Sends medical alert to org medics.');
+      box.appendChild(el('div', 'muted small', hintTxt));
       box.appendChild(mBtn);
     } else if (widgetId === 'events') {
       var evs = args.events || [];
@@ -935,6 +960,10 @@
     setOrgRoster: function (r, hasAccess) {
       lastRenderArgs.orgRoster = r;
       lastRenderArgs.hasOrgAccess = hasAccess;
+      draw();
+    },
+    setMedState: function (mine) {
+      lastRenderArgs.medMine = mine || null;
       draw();
     },
   };
