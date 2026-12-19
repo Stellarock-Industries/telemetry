@@ -10,12 +10,13 @@ const schemaFetch = require('./src/schemaFetch');
 const gameEnv = require('./src/gameEnv');
 const { Updater } = require('./src/updater');
 const passphrase = require('./src/passphrase');
+const layouts = require('./src/layouts');
 const { livekitUrlOk, requestAllowed, validPttKey, Ptt } = require('./src/voice');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 app.enableSandbox();
 
-let win = null, settings, game, uploader, updater;
+let win = null, settings, game, uploader, updater, layoutStore;
 let voiceHost = '';                 // the LiveKit host the site handed us for the room we are in; the only server the UI may talk to
 const ptt = new Ptt();
 const status = { game: { game: 'waiting', text: 'Waiting for Star Citizen…' }, site: { ok: false, text: 'Not linked yet' }, prefs: null, user: '' };
@@ -130,6 +131,24 @@ function registerIpc() {
     const dir = settings.data.gameDir || gameCfg.detectGameDir(); if (!dir) return { ok: false, error: 'Choose your Star Citizen game folder (LIVE or PTU) in Setup first.' };
     try { return { ok: true, dir, status: gameCfg.setActionsEnabled(dir, !!enabled, settings.data.cfgVariant) }; } catch (e) { return { ok: false, error: e.message }; }
   });
+  // ---- custom panel layouts (saved per PC; every layout is validated on the way in and out) ----
+  ipcMain.handle('layout:load', () => { try { return { ok: true, layout: layoutStore.load() }; } catch (e) { return { ok: false, error: e.message }; } });
+  ipcMain.handle('layout:save', (_e, l) => { try { layoutStore.save(l); return { ok: true }; } catch (e) { return { ok: false, error: e.message }; } });
+  ipcMain.handle('layout:export', async (_e, l) => {
+    try {
+      const clean = layouts.sanitize(l); if (!clean) return { ok: false, error: 'Nothing to export.' };
+      const r = await dialog.showSaveDialog(win, { title: 'Export panel layout', defaultPath: 'stellarock-panels.json', filters: [{ name: 'Panel layout', extensions: ['json'] }] });
+      if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+      require('fs').writeFileSync(r.filePath, JSON.stringify(clean, null, 1)); return { ok: true, file: r.filePath };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
+  ipcMain.handle('layout:import', async () => {
+    try {
+      const r = await dialog.showOpenDialog(win, { title: 'Import panel layout', properties: ['openFile'], filters: [{ name: 'Panel layout', extensions: ['json'] }] });
+      if (r.canceled || !r.filePaths[0]) return { ok: false, canceled: true };
+      return { ok: true, layout: layouts.readImport(r.filePaths[0]) };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
   ipcMain.handle('site:test', async () => {
     try { uploader.clearFatal(); const r = await uploader.hello(); status.user = r.user; status.prefs = r.prefs; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status); return { ok: true, user: r.user, prefs: r.prefs }; }
     catch (e) { return { ok: false, error: e.message }; }
@@ -210,7 +229,7 @@ app.whenReady().then(() => {
   // The UI makes no network requests, except to the LiveKit server of the room you are in (enforced here, not just by the page's CSP).
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (d, cb) => cb({ cancel: d.webContentsId != null && !requestAllowed(d.url, voiceHost) }));     // only the page's own requests; the main process (updater, site calls) is not touched
   session.defaultSession.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': ["default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss: https:; media-src 'self' mediastream:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"] } }));
-  settings = new Settings(app.getPath('userData'), safeStorage);
+  settings = new Settings(app.getPath('userData'), safeStorage); layoutStore = new layouts.LayoutStore(app.getPath('userData'));
   registerIpc(); createWindow(); startServices(); startRemote();
   app.on('activate', () => { if (!win) createWindow(); });
 });

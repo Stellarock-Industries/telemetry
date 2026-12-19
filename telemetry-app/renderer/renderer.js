@@ -10,10 +10,10 @@ let prefs = null, lastGame = { game: 'waiting' };
 let orgTimer = null;
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
-  ['dash', 'raw', 'controls', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
+  ['dash', 'panels', 'raw', 'controls', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
   chatOpen = b.dataset.tab === 'chat'; if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
   if (b.dataset.tab === 'med') medLoad();
-  rawOpenTab(b.dataset.tab === 'raw'); if (b.dataset.tab === 'controls') ctlOpen();
+  rawOpenTab(b.dataset.tab === 'raw'); if (window.pnOpen) window.pnOpen(b.dataset.tab === 'panels'); if (b.dataset.tab === 'controls') ctlOpen();
   clearInterval(orgTimer); if (b.dataset.tab === 'org') { loadOrg(); orgTimer = setInterval(loadOrg, 5000); }   // only talk to the site while the tab is open
 }));
 

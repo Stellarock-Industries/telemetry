@@ -159,6 +159,50 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     assert.deepStrictEqual(seen.triggers.map((x) => [x.name, x.hold_ms]), [['v_deploy_landing_system', undefined], ['v_invoke_ping', 10000], ['nope_action', undefined]]);
     gc.stop(); server.forceShutdown();
   });
+
+  // ---- custom panels
+  await t('panels: layout validation drops junk, clamps numbers, rejects unsafe paths', () => {
+    const L = require('../src/layouts');
+    assert.strictEqual(L.sanitize(null), null); assert.strictEqual(L.sanitize({ pages: 'x' }), null);
+    const dirty = { pages: [{ id: 'a b<script>', name: '<img src=x onerror=1>'.repeat(5), accent: 'red', scale: 99, widgets: [
+      { id: 'w1', type: 'bar', x: 99, y: -5, w: 99, h: 0, title: 't'.repeat(100), src: 'actor.vitals.health', opts: { min: 'abc', max: 5, color: 'pink', mode: 'rm', action: 'a;b', unit: 'm'.repeat(50), evil: 1, asPct: true } },
+      { id: 'w1', type: 'iframe', x: 0, y: 0, w: 1, h: 1 }, { id: 'w3', type: 'text', x: 0, y: 0, w: 2, h: 1, src: '../../etc/passwd' }, null] }] };
+    const c = L.sanitize(dirty), p = c.pages[0];
+    assert.strictEqual(p.id, 'abscript'); assert.strictEqual(p.name.length, 30); assert.strictEqual(p.accent, '#d4a73a'); assert.strictEqual(p.scale, 1.6); assert.strictEqual(p.widgets.length, 2);
+    const w = p.widgets[0]; assert.ok(w.x + w.w <= 12 && w.w === 12 && w.x === 0); assert.strictEqual(w.y, 0); assert.strictEqual(w.h, 1); assert.strictEqual(w.title.length, 40);
+    assert.deepStrictEqual(w.opts, { max: 5, unit: 'mmmmmmmmmmmm', asPct: true }); assert.strictEqual(p.widgets[1].src, '');
+    assert.strictEqual(c.active, 'abscript');
+  });
+  await t('panels: layout store round-trips atomically and survives a corrupt file', () => {
+    const L = require('../src/layouts'), P = require('../renderer/panels-data.js'); const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sclay-')); const st = new L.LayoutStore(d);
+    assert.strictEqual(st.load(), null); const def = P.defaultLayout(); st.save(def); const back = st.load();
+    assert.deepStrictEqual(back.pages.map((x) => x.name), ['Flight', 'Combat', 'Survival']); assert.strictEqual(back.pages[0].widgets.length, def.pages[0].widgets.length);
+    assert.ok(!fs.existsSync(st.file + '.tmp')); fs.writeFileSync(st.file, '{not json'); assert.strictEqual(st.load(), null);
+    assert.throws(() => st.save({ pages: 3 }), /valid/); fs.rmSync(d, { recursive: true });
+  });
+  await t('panels: import only accepts a layout-shaped file', () => {
+    const L = require('../src/layouts'); const d = fs.mkdtempSync(path.join(os.tmpdir(), 'scimp-')); const f = path.join(d, 'x.json');
+    fs.writeFileSync(f, JSON.stringify({ hello: 1 })); assert.throws(() => L.readImport(f), /not a Stellarock/);
+    fs.writeFileSync(f, JSON.stringify({ pages: [{ name: 'Mine', widgets: [{ type: 'value', x: 0, y: 0, w: 3, h: 2, src: 'vehicle.state.name' }] }] })); assert.strictEqual(L.readImport(f).pages[0].name, 'Mine'); fs.rmSync(d, { recursive: true });
+  });
+  await t('panels: built-in pages are valid, never overlap, and only use catalog sources', () => {
+    const L = require('../src/layouts'), P = require('../renderer/panels-data.js');
+    for (const k of Object.keys(P.TEMPLATES)) {
+      const pg = P.TEMPLATES[k].build(), c = L.sanitize({ pages: [pg] }).pages[0]; assert.strictEqual(c.widgets.length, pg.widgets.length, k);
+      for (let a = 0; a < c.widgets.length; a++) { const A = c.widgets[a]; if (A.src && A.type !== 'button') assert.ok(P.BY_PATH[A.src], k + ': ' + A.src);
+        for (let b = a + 1; b < c.widgets.length; b++) { const B = c.widgets[b]; assert.ok(!(A.x < B.x + B.w && B.x < A.x + A.w && A.y < B.y + B.h && B.y < A.y + A.h), k + ' overlap ' + A.title + '/' + B.title); } }
+    }
+  });
+  await t('panels: reading values (selectors, gauges, Availability, FLT_MAX, prototype paths)', () => {
+    const P = require('../renderer/panels-data.js');
+    const f = { vehicle: { state: { flight: { instruments: { speed: 5, quantum_fuel: 3.4e38, g_meter: { current: 2, max: 9 } }, settings: { ifcs_esp: { enabled: true, active: false } } } } }, weapons: { countermeasures: [{ type: 'COUNTERMEASURE_TYPE_DECOY', amount: 7 }, { type: 'COUNTERMEASURE_TYPE_NOISE', amount: 2 }] },
+      actor: { vitals: { health: { current: 50, max: 100 } }, state: { location: { hierarchy: [{ display_name: 'Stanton' }, { display_name: 'Lorville' }] } } } };
+    assert.strictEqual(P.get(f, 'vehicle.state.flight.instruments.speed'), 5); assert.strictEqual(P.get(f, 'vehicle.state.flight.instruments.quantum_fuel'), null);
+    assert.strictEqual(P.get(f, 'weapons.countermeasures[type=NOISE].amount'), 2); assert.strictEqual(P.get(f, 'actor.state.location.hierarchy[last].display_name'), 'Lorville');
+    assert.strictEqual(P.get(f, 'vehicle.state.flight.settings.ifcs_esp'), 'ENABLED'); assert.strictEqual(P.get(f, 'x.__proto__.y'), undefined); assert.strictEqual(P.get(f, 'constructor.name'), undefined); assert.strictEqual(P.get(f, 'a b'), undefined);
+    assert.deepStrictEqual(P.number(f, { src: 'vehicle.state.flight.instruments.g_meter', opts: {} }), { n: 2, min: 0, max: 9 }); assert.strictEqual(P.number(f, { src: 'actor.vitals.health', opts: { asPct: true } }).n, 50);
+    assert.strictEqual(P.number(f, { src: 'nope', opts: {} }).n, null); assert.strictEqual(P.pretty('VEHICLE_COMPONENT_DEPLOYMENT_STATE_DEPLOYED'), 'Deployed'); assert.strictEqual(P.stateColor('ANNUNCIATOR_STATE_MAJOR_ON').color, 'red');
+  });
   await t('game client reports a missing schema instead of crashing', async () => {
     const d = fs.mkdtempSync(path.join(os.tmpdir(), 'scempty-')); const gc = new GameClient({ schemaDir: d });
     const st = new Promise((r) => gc.once('status', r)); assert.strictEqual(gc.start(), false); assert.strictEqual((await st).game, 'schema'); fs.rmSync(d, { recursive: true });

@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('sct', {
   updateGet: invoke('update:get'), updateCheck: invoke('update:check'), updateInstall: invoke('update:install'), updateDownload: invoke('update:download'),
   phoneGet: invoke('phone:get'), phoneConfigure: invoke('phone:configure'), phonePair: invoke('phone:pair'), phoneRevoke: invoke('phone:revoke'), onPhone: (cb) => ipcRenderer.on('phone', (_e, p) => cb(p)),
   setPassphrase: invoke('pass:set'), gameRaw: invoke('game:raw'), gameActions: invoke('game:actions'), gameTrigger: invoke('game:trigger'), cfgActions: invoke('cfg:actions'), cfgActionsSet: invoke('cfg:actions:set'),
+  layoutLoad: invoke('layout:load'), layoutSave: invoke('layout:save'), layoutExport: invoke('layout:export'), layoutImport: invoke('layout:import'),
   envStatus: invoke('env:status'), envSet: invoke('env:set'), envRemove: invoke('env:remove'),
   voiceRooms: invoke('voice:rooms'), voiceJoin: invoke('voice:join'), voiceLeave: invoke('voice:leave'), voiceMessages: invoke('voice:messages'), voiceSend: invoke('voice:send'), voiceManage: invoke('voice:manage'), voiceAuto: invoke('voice:auto'), pttSet: invoke('ptt:set'), onPtt: (cb) => ipcRenderer.on('ptt', (_e, p) => cb(p)),
   onSiteUrl: (cb) => ipcRenderer.on('site-url', (_e, p) => cb(p)),
