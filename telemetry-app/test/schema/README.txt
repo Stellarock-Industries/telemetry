@@ -1,5 +1,3 @@
-Put the game's telemetry .proto files here (keeping the folder layout), e.g.
-  schema/sc/game/telemetry/v1/api.proto
-  schema/sc/game/telemetry/v1/types.proto
-Or just click "Download schema" in the app's Setup tab, which saves them into the app's own schema folder.
-The app uses the folder in your user-data directory first (Setup -> "Open schema folder").
+Bundled game telemetry schema (sc.game.telemetry.v1), taken unmodified from the official Star Citizen SDK 5.0.4
+(starcitizen-sdk-sc-5.0.4 / crates/sc-telemetry-proto/proto). Your own copy in the app data folder takes priority
+if it is a 5.0.x schema.

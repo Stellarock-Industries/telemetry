@@ -9,6 +9,7 @@ const gameCfg = require('./src/gameCfg');
 const schemaFetch = require('./src/schemaFetch');
 const gameEnv = require('./src/gameEnv');
 const { Updater } = require('./src/updater');
+const passphrase = require('./src/passphrase');
 const { livekitUrlOk, requestAllowed, validPttKey, Ptt } = require('./src/voice');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
@@ -23,7 +24,9 @@ let lastState = {}, events = [];
 // Bundled schema (read-only) and the user's own schema folder (writable). The user's wins.
 const userSchemaDir = () => path.join(app.getPath('userData'), 'schema');
 // The user's own schema folder wins; otherwise use the .proto files bundled with the app.
-const schemaDir = () => (require('./src/gameClient').listProtos(userSchemaDir()).length ? userSchemaDir() : path.join(__dirname, 'schema'));
+// A copy saved by an older app version (before the header / game fields existed) would silently drop data, so it is ignored.
+const userSchemaCurrent = () => { try { return /GameFrame\s+game\s*=\s*9/.test(require('fs').readFileSync(path.join(userSchemaDir(), 'sc', 'game', 'telemetry', 'v1', 'api.proto'), 'utf8')); } catch { return false; } };
+const schemaDir = () => (require('./src/gameClient').listProtos(userSchemaDir()).length && userSchemaCurrent() ? userSchemaDir() : path.join(__dirname, 'schema'));
 const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); };
 
 function createWindow() {
@@ -65,7 +68,7 @@ function startRemote() {
   if (remote.cfg.enabled) remote.start().then(() => send('phone', remote.view())).catch(() => { remote.cfg.enabled = false; remote.save(); });
 }
 function startServices() {
-  game = new GameClient({ schemaDir: schemaDir() });
+  game = new GameClient({ schemaDir: schemaDir(), passphrase: settings.getPassphrase() });
   uploader = new Uploader({ getConfig: () => ({ siteUrl: settings.data.siteUrl, token: settings.getToken(), mode: settings.data.mode }), appVersion: app.getVersion() });
   game.on('status', (s) => { status.game = s; uploader.setGameUp(s.game === 'connected'); send('status', status); remote && remote.notify(); });
   game.on('state', (s) => { lastState = s; uploader.setState(s); remote && remote.notify(); });
@@ -110,6 +113,22 @@ function registerIpc() {
     if (token && !parseToken(token)) return { ok: false, error: 'That does not look like a device token (it starts with sctd1.).' };
     if (token && !settings.encryptionAvailable) return { ok: false, error: 'Secure storage is not available on this PC, so the token will not be saved to disk; it is kept in memory until you close the app.', kept: settings.setToken(token) };
     settings.setToken(token || ''); uploader.clearFatal(); uploader.prefs = null; setTimeout(linkNow, 200); return { ok: true, settings: settings.view() };
+  });
+  // ---- game telemetry passphrase (Options > Comms, FOIP, VR & Head Tracking). Stored encrypted; never sent to the page. ----
+  ipcMain.handle('pass:set', (_e, value) => {
+    const c = passphrase.check(value); if (!c.ok) return { ok: false, error: c.error };
+    const kept = settings.setPassphrase(c.value); game.setPassphrase(c.value);
+    if (c.value && !settings.encryptionAvailable) return { ok: true, warning: 'Secure storage is not available on this PC, so the passphrase is kept in memory until you close the app.', settings: settings.view() };
+    return { ok: true, kept, settings: settings.view() };
+  });
+  // ---- raw telemetry (every field of the newest frame) and game actions ----
+  ipcMain.handle('game:raw', () => game.snapshot());
+  ipcMain.handle('game:actions', () => game.listActions());
+  ipcMain.handle('game:trigger', (_e, name, holdMs) => game.triggerAction(String(name || '').slice(0, 100), Number(holdMs) || 0));
+  ipcMain.handle('cfg:actions', () => { const dir = settings.data.gameDir || gameCfg.detectGameDir(); return { dir: dir || '', status: dir ? gameCfg.actionsStatus(dir) : null }; });
+  ipcMain.handle('cfg:actions:set', (_e, enabled) => {
+    const dir = settings.data.gameDir || gameCfg.detectGameDir(); if (!dir) return { ok: false, error: 'Choose your Star Citizen game folder (LIVE or PTU) in Setup first.' };
+    try { return { ok: true, dir, status: gameCfg.setActionsEnabled(dir, !!enabled, settings.data.cfgVariant) }; } catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('site:test', async () => {
     try { uploader.clearFatal(); const r = await uploader.hello(); status.user = r.user; status.prefs = r.prefs; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status); return { ok: true, user: r.user, prefs: r.prefs }; }

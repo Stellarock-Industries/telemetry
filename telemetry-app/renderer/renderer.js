@@ -5,14 +5,15 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const num = (v, d = 1) => (typeof v === 'number' ? (Math.round(v * 10 ** d) / 10 ** d).toLocaleString() : String(v));
 const label = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance' };
-let prefs = null;
+let prefs = null, lastGame = { game: 'waiting' };
 
 let orgTimer = null;
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
-  ['dash', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
+  ['dash', 'raw', 'controls', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
   chatOpen = b.dataset.tab === 'chat'; if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
   if (b.dataset.tab === 'med') medLoad();
+  rawOpenTab(b.dataset.tab === 'raw'); if (b.dataset.tab === 'controls') ctlOpen();
   clearInterval(orgTimer); if (b.dataset.tab === 'org') { loadOrg(); orgTimer = setInterval(loadOrg, 5000); }   // only talk to the site while the tab is open
 }));
 
@@ -98,14 +99,15 @@ function renderStatus(s) {
   const label = inGame ? 'In-Game' : linked ? 'Online' : 'Offline';
   st.textContent = 'Status: ' + label; st.className = 'pill status-pill ' + (inGame ? 'ingame' : linked ? 'online' : '');
   st.title = inGame ? 'Star Citizen is running and telemetry is being shared.' : linked ? 'The app is open and linked to the website. Start Star Citizen to go In-Game.' : (s.site && s.site.text) || 'Not linked to the website. Check Setup.';
-  const g = $('pill-game'); g.textContent = 'Game: ' + (s.game.game === 'connected' ? 'connected' : s.game.game === 'schema' ? 'schema missing' : 'waiting'); g.className = 'pill ' + (s.game.game === 'connected' ? 'ok' : s.game.game === 'schema' ? 'bad' : '');
+  const g = $('pill-game'); g.textContent = 'Game: ' + (s.game.game === 'connected' ? 'connected' : s.game.game === 'schema' ? 'schema missing' : s.game.game === 'auth' ? 'passphrase needed' : 'waiting'); g.className = 'pill ' + (s.game.game === 'connected' ? 'ok' : s.game.game === 'schema' || s.game.game === 'auth' ? 'bad' : '');
   g.title = s.game.text || '';
   const w = $('pill-site'); w.textContent = 'Site: ' + (s.site.text || ''); w.className = 'pill ' + (s.site.ok ? 'ok' : s.site.fatal ? 'bad' : ''); w.title = s.site.text || '';
   if (s.prefs) { prefs = s.prefs; renderPrefs(); }
-  renderMe(s.me);
+  renderMe(s.me); lastGame = s.game;
   const n = $('dash-empty');
   if (s.game.game === 'schema') { n.hidden = false; n.textContent = 'The game schema files are missing. Open Setup → “Download schema” (or put api.proto and types.proto in the schema folder).'; }
-  else if (s.game.game !== 'connected') { n.hidden = false; n.textContent = 'Waiting for Star Citizen. Start the game with telemetry enabled (Setup → step 3), then log in to the Persistent Universe.'; }
+  else if (s.game.game === 'auth') { n.hidden = false; n.textContent = s.game.text || 'The game needs its telemetry passphrase. Enter it in Setup → step 2.'; }
+  else if (s.game.game !== 'connected') { n.hidden = false; n.textContent = 'Waiting for Star Citizen. Start the game with telemetry enabled (Setup → step 4), then log in to the Persistent Universe.'; }
   else n.hidden = true;
 }
 function renderPrefs() {
@@ -149,6 +151,7 @@ $('dirSel').addEventListener('change', async () => { await window.sct.useGameDir
 $('guideBtn').addEventListener('click', async () => { const r = await window.sct.openGuide(); if (!r.ok) { document.querySelector('[data-tab=setup]').click(); say('linkMsg', 'Enter your website address first, then the guide will open.', false); } });
 function applySettings(s) {
   $('siteUrl').value = s.siteUrl; document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === s.mode; });
+  $('passState').textContent = s.hasPassphrase ? 'A passphrase is saved on this PC.' : 'No passphrase saved yet. The game will not send telemetry without it.';
   $('tokenState').textContent = s.hasToken ? 'A token is saved on this PC.' : 'No token saved yet.'; if (!s.encryptionAvailable) $('tokenState').textContent += ' Secure storage is unavailable here, so the token is kept only in memory.';
 }
 $('saveLink').addEventListener('click', async () => {
@@ -190,7 +193,7 @@ $('envOn').addEventListener('click', async () => { const r = await window.sct.en
 $('envOff').addEventListener('click', async () => { const r = await window.sct.envRemove(); if (r.ok) refreshEnv(); else say('envState', r.error, false); });
 window.sct.onUpdate(renderUpdate); window.sct.updateGet().then(renderUpdate); refreshEnv();
 window.sct.onStatus(renderStatus); window.sct.onState(renderDash);
-window.sct.info().then((i) => { $('ver').textContent = 'v' + i.version + ' beta'; applySettings(i.settings); renderStatus(i.status); refreshCfg(); if (!i.settings.hasToken) document.querySelector('[data-tab=setup]').click(); });
+window.sct.info().then((i) => { $('ver').textContent = 'v' + i.version + ' beta'; applySettings(i.settings); renderStatus(i.status); refreshCfg(); if (!i.settings.hasToken || !i.settings.hasPassphrase) document.querySelector('[data-tab=setup]').click(); });
 
 
 // ---------- Chat (same channels and rules as the website) ----------
@@ -317,3 +320,106 @@ if (window.sct && window.sct.onSiteUrl) window.sct.onSiteUrl((u) => { const i = 
   window.sct.onPhone((p) => { draw(p); if (!p.pairing) $('phonePairBox').hidden = true; });
   window.sct.phoneGet().then((r) => { if (r.ok) draw(r.phone); });
 })();
+
+// ---- game passphrase ----
+$('passShow').addEventListener('click', () => { const i = $('passphrase'), show = i.type === 'password'; i.type = show ? 'text' : 'password'; $('passShow').textContent = show ? 'Hide' : 'Show'; $('passShow').setAttribute('aria-pressed', String(show)); });
+async function savePassphrase(value) {
+  const r = await window.sct.setPassphrase(value); if (!r.ok) return say('passMsg', r.error, false);
+  $('passphrase').value = ''; if (r.settings) applySettings(r.settings);
+  say('passMsg', value ? (r.warning || 'Saved. Connecting…') : 'Removed.', true);
+}
+$('savePass').addEventListener('click', () => { const v = $('passphrase').value; if (!v.trim()) return say('passMsg', 'Paste the passphrase from the game first.', false); savePassphrase(v); });
+$('clearPass').addEventListener('click', () => savePassphrase(''));
+$('passphrase').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('savePass').click(); });
+
+// ---- raw telemetry: every field of the newest frame ----
+let rawTimer = null, rawData = null, rawLast = { seq: -1, at: 0 };
+const rawOpenPaths = new Set(['frame.header', 'frame.game']);
+const RAW_ORDER = ['header', 'game', 'actor', 'vehicle', 'weapons', 'turret', 'events', 'force_feedback'];
+function rawOpenTab(open) { clearInterval(rawTimer); rawTimer = null; if (open) { rawPoll(); rawTimer = setInterval(rawPoll, 250); } }
+async function rawPoll() { if ($('raw-pause').checked) return; try { rawData = await window.sct.gameRaw(); } catch { return; } rawRender(); }
+const isO = (v) => v !== null && typeof v === 'object';
+function rawLeaf(k, v) {
+  const row = el('div', 'leaf'); row.appendChild(el('span', 'k', k));
+  let t, c = 'v';
+  if (v === null || v === undefined) { t = 'not set'; c += ' nul'; } else if (typeof v === 'boolean') { t = String(v); c += v ? ' t' : ' f'; }
+  else if (typeof v === 'number') t = Math.abs(v) >= 1e30 ? 'n/a' : Number.isInteger(v) ? String(v) : String(Math.round(v * 1e5) / 1e5);
+  else { t = String(v); if (/^[A-Z0-9_]+$/.test(t) && t.includes('_')) c += ' e'; }
+  row.appendChild(el('span', c, t)); return row;
+}
+/** Builds the tree. With a filter, only branches whose path contains it (or that have such a child) are kept, and they are opened. */
+function rawNode(k, v, path, f) {
+  const hit = f && (path.toLowerCase().includes(f));
+  if (!isO(v)) return !f || hit ? rawLeaf(k, v) : null;
+  const keys = Array.isArray(v) ? v.map((_, i) => String(i)) : Object.keys(v).filter((x) => !x.startsWith('_'));
+  const kids = []; for (const kk of keys) { const n = rawNode(kk, v[kk], path + '.' + kk, f); if (n) kids.push(n); }
+  if (f && !hit && !kids.length) return null;
+  const d = el('details'); d.dataset.path = path; d.open = !!f || rawOpenPaths.has(path);
+  const sm = el('summary', null, k); sm.appendChild(el('span', 'cnt', Array.isArray(v) ? '[' + keys.length + ']' : '{' + keys.length + '}')); d.appendChild(sm);
+  d.addEventListener('toggle', () => { if (f) return; if (d.open) rawOpenPaths.add(path); else rawOpenPaths.delete(path); });
+  kids.forEach((n) => d.appendChild(n)); return d;
+}
+function rawRender() {
+  const d = rawData, empty = $('raw-empty'), tree = $('raw-tree');
+  if (!d || !d.connected || !d.frame) {
+    empty.hidden = false; empty.textContent = lastGame.game === 'auth' ? (lastGame.text || 'Enter the game telemetry passphrase in Setup.') : 'No telemetry yet. Start Star Citizen with Game Telemetry turned on and the passphrase saved in Setup.';
+    tree.textContent = ''; $('raw-hz').textContent = '– Hz'; $('raw-hz').className = 'pill'; return;
+  }
+  empty.hidden = true; const fr = d.frame, h = fr.header || {};
+  const seq = Number(h.sequence) || 0; if (seq !== rawLast.seq) rawLast = { seq, at: Date.now() };
+  const stalled = Date.now() - rawLast.at > 1500;      // the game stalls the sequence number when the stream is frozen
+  $('raw-hz').textContent = d.hz + ' Hz'; $('raw-hz').className = 'pill ' + (stalled ? 'bad' : 'ok');
+  $('raw-seq').textContent = 'seq ' + seq; $('raw-time').textContent = h.game_time_unix_ms ? 'game time ' + new Date(Number(h.game_time_unix_ms)).toISOString().replace('T', ' ').slice(0, 19) + ' UTC' : 'game time –';
+  const gs = fr.game && fr.game.state ? String(fr.game.state).replace('GAME_STATE_', '') : ''; $('raw-state').textContent = stalled ? 'Stream frozen' : gs; $('raw-state').className = 'pill ' + (stalled ? 'warn' : '');
+  const f = $('raw-filter').value.trim().toLowerCase(); const keys = [...RAW_ORDER, ...Object.keys(fr).filter((k) => !RAW_ORDER.includes(k))];
+  const frag = document.createDocumentFragment();
+  for (const k of keys) {
+    const v = fr[k]; if (v === undefined) continue;
+    if (v === null) { if (!f) frag.appendChild(el('div', 'absent', k + ' — not present right now')); continue; }
+    const n = rawNode(k, v, 'frame.' + k, f); if (n) frag.appendChild(n);
+  }
+  tree.textContent = ''; tree.appendChild(frag);
+  const ev = $('raw-events'); ev.textContent = '';
+  if (!d.events.length) ev.appendChild(el('p', 'muted', 'No events yet. They appear when you spawn, respawn, get downed, die or sit down / stand up.'));
+  for (const e of d.events.slice(0, 50)) ev.appendChild(el('div', 'logrow', new Date(e.t).toLocaleTimeString() + '  ' + e.type + '  (frame ' + e.seq + ')'));
+}
+$('raw-filter').addEventListener('input', rawRender); $('raw-pause').addEventListener('change', () => { if (!$('raw-pause').checked) rawPoll(); });
+$('raw-expand').addEventListener('click', () => { document.querySelectorAll('#raw-tree details').forEach((x) => { x.open = true; if (x.dataset.path) rawOpenPaths.add(x.dataset.path); }); });
+$('raw-collapse').addEventListener('click', () => { rawOpenPaths.clear(); document.querySelectorAll('#raw-tree details').forEach((x) => { x.open = false; }); });
+
+// ---- controls: press game actions (one click = one action) ----
+let ctlActions = null;
+const CTL_STATUS = { ok: ['Sent', 'ok'], rate_limited: ['Too fast', 'warn'], map_inactive: ['Not available now', 'warn'], filtered: ['Blocked by game', 'warn'], unknown_action: ['Not allowed', 'bad'], hold_not_allowed: ['Cannot hold', 'bad'], failed: ['Failed', 'bad'], error: ['Error', 'bad'], unspecified: ['Unknown', 'bad'] };
+async function ctlCfgRefresh() {
+  const r = await window.sct.cfgActions();
+  $('ctl-cfg').textContent = !r.dir ? 'Game folder not found. Choose it in Setup first.' : r.dir + ': actions are ' + (r.status && r.status.enabled ? 'ENABLED in user.cfg' : 'not enabled in user.cfg') + '. You can also switch it on in the game: Options → Comms, FOIP, VR & Head Tracking → Game Telemetry Actions.';
+}
+async function ctlOpen() { ctlCfgRefresh(); if (!ctlActions) ctlLoad(); }
+async function ctlLoad() {
+  say('ctl-msg', 'Loading…', true); const r = await window.sct.gameActions();
+  if (!r.ok) { ctlActions = null; $('ctl-list').textContent = ''; return say('ctl-msg', r.error, false); }
+  ctlActions = r.actions; say('ctl-msg', r.actions.length + ' actions', true); ctlRender();
+}
+function ctlLog(text, cls) { const row = el('div', 'logrow ' + (cls || ''), ''); row.appendChild(el('span', 't', new Date().toLocaleTimeString())); row.appendChild(document.createTextNode(text)); const log = $('ctl-log'); log.insertBefore(row, log.firstChild); while (log.childNodes.length > 100) log.removeChild(log.lastChild); }
+function ctlRender() {
+  const box = $('ctl-list'), f = $('ctl-filter').value.trim().toLowerCase(); box.textContent = '';
+  if (!ctlActions) return; if (!ctlActions.length) { box.appendChild(el('p', 'muted', 'The game listed no actions. Turn on Game Telemetry Actions and restart the game.')); return; }
+  let cat = null;
+  for (const a of ctlActions) {
+    if (f && !(a.action_name + ' ' + a.category).toLowerCase().includes(f)) continue;
+    if (a.category !== cat) { cat = a.category; box.appendChild(el('div', 'act-group', cat || 'Other')); }
+    const row = el('div', 'act'), code = el('code', null, a.action_name); row.appendChild(code);
+    let hold = null; if (a.holdable) { hold = el('input'); hold.type = 'number'; hold.min = '0'; hold.max = '10000'; hold.step = '100'; hold.placeholder = 'hold ms'; hold.setAttribute('aria-label', 'Hold ' + a.action_name + ' for milliseconds'); row.appendChild(hold); }
+    const btn = el('button', 'btn', 'Trigger'); btn.type = 'button'; row.appendChild(btn);
+    btn.addEventListener('click', async () => {
+      btn.disabled = true; const h = hold && hold.value ? Number(hold.value) : 0;
+      const r = await window.sct.gameTrigger(a.action_name, h); const m = CTL_STATUS[r.status] || CTL_STATUS.error;
+      btn.textContent = m[0]; btn.className = 'btn ' + m[1]; ctlLog(a.action_name + (h ? ' (hold ' + h + ' ms)' : '') + ' → ' + m[0] + (r.message ? ': ' + r.message : ''), m[1]);
+      setTimeout(() => { btn.textContent = 'Trigger'; btn.className = 'btn'; btn.disabled = false; }, 900);
+    });
+    box.appendChild(row);
+  }
+}
+$('ctl-filter').addEventListener('input', ctlRender); $('ctl-refresh').addEventListener('click', ctlLoad);
+$('ctl-cfg-on').addEventListener('click', async () => { const r = await window.sct.cfgActionsSet(true); say('ctl-cfg-msg', r.ok ? 'Enabled. Restart Star Citizen for it to take effect.' : r.error, r.ok); ctlCfgRefresh(); });
+$('ctl-cfg-off').addEventListener('click', async () => { const r = await window.sct.cfgActionsSet(false); say('ctl-cfg-msg', r.ok ? 'Disabled.' : r.error, r.ok); ctlCfgRefresh(); });

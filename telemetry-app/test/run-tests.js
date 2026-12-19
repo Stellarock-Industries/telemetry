@@ -108,10 +108,55 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
   // ---- end to end: mock game -> GameClient -> Uploader -> (optional) real website
   await t('mock game stream is decoded by the real client', async () => {
     const { server, port } = await mock.start(0, 20);
-    const gc = new GameClient({ schemaDir: path.join(__dirname, 'schema'), address: '127.0.0.1:' + port });
+    const gc = new GameClient({ schemaDir: path.join(__dirname, 'schema'), address: '127.0.0.1:' + port, passphrase: mock.PASSPHRASE });
     const got = await new Promise((resolve, reject) => { const to = setTimeout(() => reject(new Error('no frames')), 6000); gc.once('state', (s) => { clearTimeout(to); resolve(s); }); gc.start(); });
     assert.strictEqual(got.ship.name, 'AEGS Gladius'); assert.strictEqual(got.actor.vitals.health, 91.5); assert.strictEqual(got.ship.flight.speed, 5); assert.strictEqual(got.ship.warnings.QDRV, 'MINOR_FLASHING'); assert.strictEqual(got.ship.flight.fuel_h2, 80);
     const evs = await new Promise((resolve) => gc.once('events', resolve)); assert.strictEqual(evs[0].kind, 'seat_enter');
+    gc.stop(); server.forceShutdown();
+  });
+
+  // ---- 5.0.4 official schema: passphrase, raw frame, commands
+  await t('passphrase rules (trim, printable ASCII, max 128)', () => {
+    const pp = require('../src/passphrase');
+    assert.deepStrictEqual(pp.check('  a b\n'), { ok: true, value: 'a b' }); assert.deepStrictEqual(pp.check('   '), { ok: true, value: '' });
+    assert.strictEqual(pp.check('pässword').ok, false); assert.strictEqual(pp.check('a'.repeat(129)).ok, false); assert.strictEqual(pp.check('a'.repeat(128)).ok, true);
+  });
+  const waitFor = (em, ev, ms = 6000) => new Promise((resolve, reject) => { const to = setTimeout(() => reject(new Error('timeout waiting for ' + ev)), ms); em.once(ev, (x) => { clearTimeout(to); resolve(x); }); });
+  await t('client sends "authorization: Bearer <passphrase>" and exposes every frame field', async () => {
+    const { server, port, seen } = await mock.start(0, 20);
+    const gc = new GameClient({ schemaDir: path.join(__dirname, 'schema'), address: '127.0.0.1:' + port, passphrase: '  ' + mock.PASSPHRASE + '\n' });
+    gc.start(); await waitFor(gc, 'frame'); await new Promise((r) => setTimeout(r, 150));
+    assert.ok(seen.auth.length && seen.auth.every((a) => a === 'Bearer ' + mock.PASSPHRASE));
+    const snap = gc.snapshot(); assert.ok(snap.hz > 10); assert.ok(snap.frame.header.sequence >= 1); assert.strictEqual(snap.frame.game.state, 'GAME_STATE_IN_GAME'); assert.strictEqual(snap.frame.game.game_mode, 'PU');
+    assert.strictEqual(snap.frame.actor.state.player_name, 'Tester');
+    // the contract details are only sent in the first frame; later frames get them filled in from the kept copy
+    assert.strictEqual(snap.frame.actor.state.tracked_contract.details.title, 'Cargo run'); assert.strictEqual(snap.frame.actor.state.tracked_contract.details_cached, true);
+    assert.ok(snap.events.some((e) => e.type === 'ACTOR_ENTER_SEAT'));
+    gc.stop(); server.forceShutdown();
+  });
+  await t('no passphrase -> no calls, status "auth"; wrong passphrase -> "auth" and no hammering; fixing it connects', async () => {
+    const { server, port, seen } = await mock.start(0, 20);
+    const gc = new GameClient({ schemaDir: path.join(__dirname, 'schema'), address: '127.0.0.1:' + port });
+    const st = []; gc.on('status', (s) => st.push(s.game));
+    gc.start(); await new Promise((r) => setTimeout(r, 300)); assert.ok(st.includes('auth')); assert.strictEqual(seen.auth.length, 0);
+    gc.setPassphrase('wrong'); await new Promise((r) => setTimeout(r, 600)); assert.strictEqual(st[st.length - 1], 'auth'); const n = seen.auth.length; assert.ok(n >= 1 && n <= 2, 'attempts: ' + n);
+    await new Promise((r) => setTimeout(r, 600)); assert.strictEqual(seen.auth.length, n);
+    gc.setPassphrase(mock.PASSPHRASE); await waitFor(gc, 'frame'); assert.strictEqual(gc.connected, true);
+    gc.stop(); server.forceShutdown();
+  });
+  await t('commands: list actions, trigger, hold rules, rate guard', async () => {
+    const { server, port, seen } = await mock.start(0, 20);
+    const gc = new GameClient({ schemaDir: path.join(__dirname, 'schema'), address: '127.0.0.1:' + port, passphrase: mock.PASSPHRASE });
+    assert.strictEqual((await gc.triggerAction('v_invoke_ping')).status, 'error');          // not connected yet: nothing is sent
+    gc.start(); await waitFor(gc, 'frame');
+    const l = await gc.listActions(); assert.strictEqual(l.ok, true); assert.deepStrictEqual(l.actions.map((a) => a.action_name), ['v_deploy_landing_system', 'v_invoke_ping']);
+    let r = await gc.triggerAction('v_deploy_landing_system'); assert.strictEqual(r.ok, true); assert.strictEqual(r.status, 'ok');
+    r = await gc.triggerAction('v_invoke_ping'); assert.strictEqual(r.status, 'rate_limited');         // client-side gap guard
+    await new Promise((x) => setTimeout(x, 300)); r = await gc.triggerAction('v_deploy_landing_system', 500); assert.strictEqual(r.status, 'hold_not_allowed');
+    await new Promise((x) => setTimeout(x, 300)); r = await gc.triggerAction('v_invoke_ping', 99999); assert.strictEqual(r.status, 'ok');
+    await new Promise((x) => setTimeout(x, 300)); r = await gc.triggerAction('nope_action'); assert.strictEqual(r.status, 'unknown_action');
+    await new Promise((x) => setTimeout(x, 300)); r = await gc.triggerAction('bad name; rm'); assert.strictEqual(r.ok, false);
+    assert.deepStrictEqual(seen.triggers.map((x) => [x.name, x.hold_ms]), [['v_deploy_landing_system', undefined], ['v_invoke_ping', 10000], ['nope_action', undefined]]);
     gc.stop(); server.forceShutdown();
   });
   await t('game client reports a missing schema instead of crashing', async () => {
@@ -121,7 +166,7 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
   if (process.env.TEL_SITE && process.env.TEL_TOKEN) {
     await t('end to end: mock game -> app -> website', async () => {
       const { server, port } = await mock.start(0, 20);
-      const gc = new GameClient({ schemaDir: path.join(__dirname, 'schema'), address: '127.0.0.1:' + port });
+      const gc = new GameClient({ schemaDir: path.join(__dirname, 'schema'), address: '127.0.0.1:' + port, passphrase: mock.PASSPHRASE });
       const up = new Uploader({ getConfig: () => ({ siteUrl: process.env.TEL_SITE, token: process.env.TEL_TOKEN, mode: 'full' }), minInterval: 200 });
       gc.on('state', (s) => { up.setGameUp(true); up.setState(s); }); gc.on('events', (e) => up.pushEvents(e));
       const ok = new Promise((resolve, reject) => { const to = setTimeout(() => reject(new Error('no upload: ' + JSON.stringify(up.lastStatus))), 9000); up.on('status', (s) => { up.lastStatus = s; if (s.ok && /last upload/.test(s.text)) { clearTimeout(to); resolve(); } }); });

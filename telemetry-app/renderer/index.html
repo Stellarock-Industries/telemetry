@@ -13,6 +13,8 @@
   <div class="brand"><img class="logo" src="logo.png" alt="" width="36" height="36"><div class="wm"><span class="wm-name">STELLAROCK <span class="beta-tag" title="This app is in beta: expect rough edges and frequent updates">BETA</span></span><span class="wm-sub">INDUSTRIES · TELEMETRY <small id="ver"></small></span></div></div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="dash" role="tab">Dashboard</button>
+    <button class="tab" data-tab="raw" role="tab">Telemetry</button>
+    <button class="tab" data-tab="controls" role="tab">Controls</button>
     <button class="tab" data-tab="org" role="tab">Org <span class="tab-count" id="orgCount" hidden></span></button>
     <button class="tab" data-tab="chat" role="tab">Chat <span class="tab-count" id="chatCount" hidden></span></button>
     <button class="tab" data-tab="voice" role="tab">Voice <span class="tab-count voice-count" id="voiceCount" hidden></span></button>
@@ -28,6 +30,28 @@
   <div id="dash-empty" class="notice" hidden></div>
   <div id="dash-strip"></div>
   <div id="dash-grid" class="grid"></div>
+</main>
+
+<main id="raw" class="view" hidden>
+  <div class="notice" id="raw-empty" hidden></div>
+  <div class="row raw-bar"><span class="pill" id="raw-hz">– Hz</span><span class="pill" id="raw-seq">seq –</span><span class="pill" id="raw-time">game time –</span><span class="pill" id="raw-state"></span>
+    <input id="raw-filter" type="search" placeholder="Filter fields…" aria-label="Filter fields" autocomplete="off" spellcheck="false"><label class="check small"><input type="checkbox" id="raw-pause"> Pause</label><button class="btn" id="raw-expand" type="button">Expand all</button><button class="btn" id="raw-collapse" type="button">Collapse all</button></div>
+  <div id="raw-tree" class="tree"></div>
+  <h2 class="sec">Game events (newest first)</h2>
+  <div id="raw-events" class="small"></div>
+</main>
+
+<main id="controls" class="view" hidden>
+  <div class="notice" id="ctl-note">Press game actions from here, for example landing gear or ping. The game limits how often actions can fire, so each click sends exactly one action. Nothing is sent automatically.</div>
+  <section class="panel">
+    <h2>Game Telemetry Actions</h2>
+    <p class="muted small" id="ctl-cfg">…</p>
+    <div class="row"><button class="btn" id="ctl-cfg-on" type="button">Enable actions in user.cfg</button><button class="btn" id="ctl-cfg-off" type="button">Disable</button><span class="msg" id="ctl-cfg-msg"></span></div>
+  </section>
+  <div class="row"><input id="ctl-filter" type="search" placeholder="Search actions…" aria-label="Search actions" autocomplete="off" spellcheck="false"><button class="btn" id="ctl-refresh" type="button">Refresh list</button><span class="msg" id="ctl-msg"></span></div>
+  <div id="ctl-list"></div>
+  <h2 class="sec">Results</h2>
+  <div id="ctl-log" class="small"></div>
 </main>
 
 <main id="chat" class="view" hidden>
@@ -132,8 +156,18 @@
     <p class="muted">The token never leaves this PC in the clear: every upload is signed with it, the site address must be HTTPS, and the token is stored encrypted with Windows.</p>
   </section>
 
+  <section class="panel" id="passPanel">
+    <h2><span class="eyebrow">02 / Game</span>Game telemetry passphrase</h2>
+    <p class="muted">Star Citizen 5.0 only talks to apps that send its passphrase. In the game open Options → Comms, FOIP, VR &amp; Head Tracking, turn Game Telemetry on, then copy the “Game Telemetry Passphrase” here. If you generate a new one in the game, paste it again.</p>
+    <label for="passphrase">Passphrase</label>
+    <div class="row nogap"><input id="passphrase" type="password" placeholder="passphrase" autocomplete="off" spellcheck="false" maxlength="200"><button class="btn" id="passShow" type="button" aria-pressed="false">Show</button></div>
+    <p class="muted" id="passState"></p>
+    <div class="row"><button id="savePass" class="btn primary" type="button">Save passphrase</button><button id="clearPass" class="btn" type="button">Remove</button><span id="passMsg" class="msg"></span></div>
+    <p class="muted">It is stored encrypted with Windows, only sent to the game on this PC (127.0.0.1:2942), and never shown again after saving.</p>
+  </section>
+
   <section class="panel">
-    <h2><span class="eyebrow">02 / Privacy</span>What gets shared</h2>
+    <h2><span class="eyebrow">03 / Privacy</span>What gets shared</h2>
     <label class="check"><input type="radio" name="mode" value="full"> Upload everything to my private page <span class="muted">(others only see what is ticked below)</span></label>
     <label class="check"><input type="radio" name="mode" value="shared"> Upload only what I share with the org <span class="muted">(vitals, wallet, flight data never leave this PC unless ticked)</span></label>
     <div id="prefs" class="prefs"></div>
@@ -141,7 +175,7 @@
   </section>
 
   <section class="panel">
-    <h2><span class="eyebrow">03 / Game</span>Game telemetry</h2>
+    <h2><span class="eyebrow">04 / Game</span>Game telemetry</h2>
     <p class="muted">Star Citizen 5.0 can run a telemetry server on this PC (127.0.0.1:2942). It is unofficial and may change between patches. The app needs the game’s <code>.proto</code> schema files to read it.</p>
     <div class="row"><button id="dlSchema" class="btn">Download schema</button><button id="openSchema" class="btn">Open schema folder</button><button id="reloadSchema" class="btn">Reload</button><span id="schemaMsg" class="msg"></span></div>
     <hr>
@@ -154,7 +188,7 @@
   </section>
 
   <section class="panel" id="phonePanel">
-    <h2><span class="eyebrow">04 / Phone</span>Phone link (Stellarock Panels)</h2>
+    <h2><span class="eyebrow">05 / Phone</span>Phone link (Stellarock Panels)</h2>
     <p class="muted">Lets the Android panels app on your home Wi-Fi read your live game data and press keys for you. Off by default. It only answers devices on your own network and each phone must be paired with a code.</p>
     <label class="check"><input type="checkbox" id="phoneOn"> Turn the phone link on</label>
     <label class="check"><input type="checkbox" id="phoneReq"> Only send keys while Star Citizen is connected</label>
@@ -166,7 +200,7 @@
   </section>
 
   <section class="panel">
-    <h2><span class="eyebrow">05 / Updates</span>App updates</h2>
+    <h2><span class="eyebrow">06 / Updates</span>App updates</h2>
     <p class="muted" id="updState">Checking…</p>
     <div class="row"><button id="updCheck" class="btn">Check for updates</button><span id="updMsg" class="msg"></span></div>
   </section>

@@ -7,7 +7,12 @@ The website has a full illustrated guide at `/guide/telemetry/` (the app's **Set
 
 1. Website: **My account → Game telemetry → Add a device**, copy the token (shown once).
 2. App → **Setup**: paste the site address (`https://…`) and the token, *Save & test connection*.
-3. App → Setup step 3: the game's `.proto` schema (from github.com/magmahindenburg/StarCitizenTelemetry, reconstructed from the 5.0 PTU client) is bundled in `schema/`. If a patch changes it, use *Download schema* or drop newer files in the schema folder (yours take priority). Then *Enable in user.cfg* (backup made) and restart the game.
+3. App → Setup step 2: copy the **Game Telemetry Passphrase** from the game (Options → Comms, FOIP, VR & Head Tracking) and save it. The app sends it as `authorization: Bearer <passphrase>` on every gRPC call (stream, action list, trigger). It is stored encrypted with the OS keystore. Without it the game answers `UNAUTHENTICATED`; if you generate a new one in the game, paste it again.
+4. App → Setup step 4: the official `sc.game.telemetry.v1` protos from the Star Citizen SDK 5.0.4 are bundled unmodified in `schema/`. If a patch changes them, drop newer files in the schema folder (yours take priority, but a copy from before the 5.0 `header`/`game` fields is ignored). Then *Enable in user.cfg* (backup made) and restart the game.
+
+**Telemetry tab** shows every field of the newest frame (header, game, actor, vehicle, weapons, turret, events, force feedback, plus `game.debug` when the game's debug option is on), with frame rate, sequence/stall detection, a field filter, pause and an event log. The tracked contract, which the game sends in full only once per revision, is kept and filled into later frames.
+
+**Controls tab** lists the game's triggerable actions (`ListTriggerableActions`) and presses one per click (`TriggerGameAction`, with `hold_ms` up to 10 000 for holdable actions). It needs *Game Telemetry Actions* (`server.game.telemetry.trigger.actions.enabled = 1`); the tab can write that line for you. Actions are rate limited by the game and only ever sent in response to a click: no loops, timers or phone-triggered presses.
    If the game doesn't open port 2942, change `cfgVariant` in settings.json to `hyphen` (writes `server-game-telemetry-enabled = 1`). Two different spellings are documented by the community; this is unverified.
 4. Start Star Citizen. The Dashboard fills in; the site's **Online now** and **My telemetry** pages follow.
 

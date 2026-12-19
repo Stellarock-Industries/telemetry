@@ -5,20 +5,37 @@ const path = require('path');
 const grpc = require('@grpc/grpc-js');
 const protoLoader = require('@grpc/proto-loader');
 
-function start(port = 2942, intervalMs = 50) {
+const PASSPHRASE = 'test-pass-phrase';
+/** opts: { passphrase } - like the real game, every call must send `authorization: Bearer <passphrase>`. */
+function start(port = 2942, intervalMs = 50, opts = {}) {
+  const pass = opts.passphrase === undefined ? PASSPHRASE : opts.passphrase;
+  const seen = { triggers: [], auth: [] };
+  const authed = (call) => { const v = call.metadata.get('authorization')[0]; seen.auth.push(v); return v === 'Bearer ' + pass; };
+  const actions = [{ action_name: 'v_deploy_landing_system', category: 'Vehicle', holdable: false }, { action_name: 'v_invoke_ping', category: 'Vehicle', holdable: true }];
   const dir = path.join(__dirname, 'schema');
   const def = protoLoader.loadSync(['sc/game/telemetry/v1/api.proto'], { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true, includeDirs: [dir] });
   const svc = grpc.loadPackageDefinition(def).sc.game.telemetry.v1.GameTelemetryService.service;
   const server = new grpc.Server(); let t = 0;
-  const nope = (c, cb) => cb({ code: grpc.status.UNIMPLEMENTED });
+  const denied = { code: grpc.status.UNAUTHENTICATED, details: 'bad passphrase' };
   server.addService(svc, {
-    TriggerGameAction: nope, ListTriggerableActions: nope,
+    ListTriggerableActions(call, cb) { if (!authed(call)) return cb(denied); cb(null, { actions }); },
+    TriggerGameAction(call, cb) {
+      if (!authed(call)) return cb(denied);
+      const r = call.request; seen.triggers.push({ name: r.action_name, hold_ms: r.hold_ms });
+      const a = actions.find((x) => x.action_name === r.action_name);
+      if (!a) return cb(null, { status: 'TRIGGER_GAME_ACTION_STATUS_UNKNOWN_ACTION', message: 'unknown' });
+      if (r.hold_ms && !a.holdable) return cb(null, { status: 'TRIGGER_GAME_ACTION_STATUS_HOLD_NOT_ALLOWED', message: '' });
+      cb(null, { status: 'TRIGGER_GAME_ACTION_STATUS_OK', message: '' });
+    },
     TelemetryStream(call) {
+      if (!authed(call)) return call.emit('error', denied);
       const timer = setInterval(() => {
         t++;
         const frame = {
+          header: { sequence: t, game_time_unix_ms: 1700000000000 + t * 50 }, game: { state: 'GAME_STATE_IN_GAME', menu_open: false, game_mode: 'PU' },
           actor: { vitals: { health: { current: 91.5, max: 100 }, oxygen: { current: 98, max: 100 }, hunger: { current: 42, max: 100 }, thirst: { current: 37, max: 100 }, body_temperature: { current: 36.8, max: 45 }, heart_rate: 70 + (t % 5), gravity: 9.8, pressure: 101.3, intoxication_level: 0 },
-            state: { locomotion: 'ACTOR_LOCOMOTION_STATE_SEATED', crew_role: 'ACTOR_CREW_ROLE_PILOT', seat_name: 'pilot_seat', uec_balance: 250000 + t },
+            state: { locomotion: 'ACTOR_LOCOMOTION_STATE_SEATED', crew_role: 'ACTOR_CREW_ROLE_PILOT', seat_name: 'pilot_seat', uec_balance: 250000 + t, player_name: 'Tester', crime_stat: 0,
+              tracked_contract: t === 1 ? { revision: 7, details: { contract_id: 'c1', title: 'Cargo run', giver_name: 'Eckhart', objectives_completed: 1, objectives_total: 3 } } : { revision: 7 } },
             environment: { external_temperature: 21, ambient_radiation_rate: 0.1, breathable_atmosphere: true } },
           vehicle: { state: { name: 'AEGS Gladius', class_name: 'AEGS_Gladius', manufacturer: 'Aegis Dynamics', type: 'VEHICLE_TYPE_SPACESHIP', lights_enabled: true, health: 1,
             doors: { open_state: 'DOOR_OPEN_STATE_CLOSED', lock_state: 'DOOR_LOCK_STATE_LOCKED' },
@@ -38,7 +55,7 @@ function start(port = 2942, intervalMs = 50) {
       call.on('cancelled', () => clearInterval(timer)); call.on('error', () => clearInterval(timer)); call.on('close', () => clearInterval(timer));
     },
   });
-  return new Promise((resolve, reject) => server.bindAsync('127.0.0.1:' + port, grpc.ServerCredentials.createInsecure(), (err, p) => err ? reject(err) : resolve({ server, port: p })));
+  return new Promise((resolve, reject) => server.bindAsync('127.0.0.1:' + port, grpc.ServerCredentials.createInsecure(), (err, p) => err ? reject(err) : resolve({ server, port: p, seen })));
 }
-module.exports = { start };
+module.exports = { start, PASSPHRASE };
 if (require.main === module) start().then(({ port }) => console.log('mock game telemetry on 127.0.0.1:' + port));
