@@ -7,16 +7,48 @@ const label = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpper
 const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance', share_location: 'Location (system, planet, station)' };
 let prefs = null, lastGame = { game: 'waiting' };
 
-let orgTimer = null, hasOrgAccess = true;
-document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
-  if ((b.dataset.tab === 'org' || b.dataset.tab === 'voice') && !hasOrgAccess) return;
-  document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
-  ['dash', 'flight', 'raw', 'controls', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
-  chatOpen = b.dataset.tab === 'chat'; if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
-  if (b.dataset.tab === 'med') medLoad();
-  rawOpenTab(b.dataset.tab === 'raw'); if (b.dataset.tab === 'controls') ctlOpen();
-  clearInterval(orgTimer); if (b.dataset.tab === 'org' && hasOrgAccess) { loadOrg(); orgTimer = setInterval(loadOrg, 5000); }   // only talk to the site while the tab is open
-}));
+let orgTimer = null, hasOrgAccess = true, activeMainTab = 'live', activeOrgSub = 'roster', lastPlayerObj = null;
+const VIEW_TITLES = { live: 'LIVE TELEMETRY', dash: 'DASHBOARD', org: 'ORG OPERATIONS', controls: 'CONTROLS', raw: 'RAW TELEMETRY', events: 'EVENTS', setup: 'SETUP' };
+
+function switchMainTab(tabId) {
+  activeMainTab = tabId;
+  document.querySelectorAll('.rail .tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === tabId));
+  ['live', 'dash', 'controls', 'org', 'raw', 'events', 'setup'].forEach((id) => { if ($(id)) $(id).hidden = tabId !== id; });
+  if ($('view-title')) $('view-title').textContent = VIEW_TITLES[tabId] || tabId.toUpperCase();
+  if ($('dash-custom')) $('dash-custom').hidden = tabId !== 'dash';
+  rawOpenTab(tabId === 'raw');
+  if (tabId === 'controls') ctlOpen();
+  if (tabId === 'org') {
+    activateOrgSub(activeOrgSub);
+  } else {
+    clearInterval(orgTimer); orgTimer = null;
+    chatOpen = false;
+    if (window.VoiceTab && window.VoiceTab.setOpen) window.VoiceTab.setOpen(false);
+  }
+}
+
+function activateOrgSub(subId) {
+  activeOrgSub = subId;
+  document.querySelectorAll('.org-subtabs .subtab').forEach((x) => x.classList.toggle('active', x.dataset.subtab === subId));
+  ['roster', 'teams', 'chat', 'voice', 'med'].forEach((id) => {
+    const sec = $('sub-' + id);
+    if (sec) sec.hidden = id !== subId;
+  });
+  clearInterval(orgTimer); orgTimer = null;
+  chatOpen = (activeMainTab === 'org' && subId === 'chat' && hasOrgAccess);
+  if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
+  if (activeMainTab === 'org' && subId === 'med') medLoad();
+  if (activeMainTab === 'org' && subId === 'roster' && hasOrgAccess) { loadOrg(); orgTimer = setInterval(loadOrg, 5000); }
+  if (activeMainTab === 'org' && subId === 'teams' && hasOrgAccess) { loadOrg().then(renderTeams); loadTeams(); }
+  if (window.VoiceTab && window.VoiceTab.setOpen) window.VoiceTab.setOpen(activeMainTab === 'org' && subId === 'voice' && hasOrgAccess);
+}
+
+document.querySelectorAll('.rail .tab').forEach((b) => b.addEventListener('click', () => switchMainTab(b.dataset.tab)));
+document.querySelectorAll('.org-subtabs .subtab').forEach((b) => b.addEventListener('click', () => activateOrgSub(b.dataset.subtab)));
+window.OrgNav = {
+  openVoice: () => { switchMainTab('org'); activateOrgSub('voice'); },
+  getRosterMembers: () => (orgLast && orgLast.members) || [],
+};
 
 // ---- Org tab: who is online, as each member allows (locked out without org.access) ----
 const T = window.TelUI;
@@ -32,7 +64,12 @@ function memberLocation(v) {
   const loc = (v && (v.location || (v.crew && v.crew.location))) || '';
   const jur = (v && (v.jurisdiction || (v.crew && v.crew.jurisdiction))) || '';
   const arm = v && typeof v.armistice === 'boolean' ? v.armistice : (v && v.crew && typeof v.crew.armistice === 'boolean' ? v.crew.armistice : null);
-  return { loc: typeof loc === 'string' ? loc.trim() : '', jur: typeof jur === 'string' ? jur.trim() : '', arm };
+  const raw = typeof loc === 'string' ? loc.trim() : '';
+  const parts = raw ? raw.split(/\s*[›>\/]\s*/).filter(Boolean) : [];
+  const system = (v && v.system) || parts[0] || '';
+  const planet = (v && v.planet) || parts[1] || '';
+  const sublocation = (v && v.sublocation) || (parts.length > 2 ? parts.slice(2).join(' › ') : (parts.length === 1 ? parts[0] : ''));
+  return { loc: raw, system, planet, sublocation, jur: typeof jur === 'string' ? jur.trim() : '', arm };
 }
 function memberCard(m, mine) {
   const v = m.view || {}, c = el('div', 'card member org-mcard' + (m.key && m.key === mine ? ' with-me' : ''));
@@ -49,17 +86,30 @@ function memberCard(m, mine) {
 
   const hp = v.vitals && T.hpBar(v.vitals.health); if (hp) c.appendChild(hp);
 
-  // Location block
+  // Location block (System / Star-Planet / Location)
   const li = memberLocation(v);
   const lbox = el('div', 'org-loc' + (li.loc ? '' : ' org-loc-empty'));
   const lrow = el('div', 'org-loc-row');
   lrow.appendChild(orgPinIcon());
-  const ltxt = el('span', 'org-loc-t', li.loc || 'Location not shared');
-  if (li.loc) ltxt.title = li.loc;
-  lrow.appendChild(ltxt);
+  lrow.appendChild(el('span', 'org-loc-t', li.loc ? (li.jur || 'Location') : 'Location not shared'));
   if (li.arm !== null) lrow.appendChild(el('span', 'org-arm ' + (li.arm ? 'ok' : 'bad'), li.arm ? 'Armistice' : 'Open'));
   lbox.appendChild(lrow);
-  if (li.jur) lbox.appendChild(el('div', 'org-loc-jur', li.jur));
+  if (li.loc) {
+    const flds = el('div', 'org-loc-fields');
+    [
+      ['System', li.system || '–'],
+      ['Star / Planet', li.planet || '–'],
+      ['Location', li.sublocation || '–'],
+    ].forEach(([k, val]) => {
+      const r = el('div', 'org-loc-line');
+      r.appendChild(el('span', 'org-loc-k', k));
+      const vEl = el('span', 'org-loc-v', val);
+      vEl.title = val;
+      r.appendChild(vEl);
+      flds.appendChild(r);
+    });
+    lbox.appendChild(flds);
+  }
   c.appendChild(lbox);
 
   // Pills (stance, role, ship, uec)
@@ -148,6 +198,7 @@ async function loadOrg() {
   const r = await window.sct.roster(), msg = $('org-msg');
   if (!r.ok) { msg.hidden = false; msg.textContent = 'Could not load the org list: ' + r.error + (/https|token/i.test(r.error) ? '. Check Setup.' : ''); return; }
   msg.hidden = true; orgLast = r;
+  if (window.DashUI && window.DashUI.setOrgRoster) window.DashUI.setOrgRoster(r, hasOrgAccess);
   fillSel($('orgDiv'), 'All divisions', r.divisions || []); fillSel($('orgTeam'), 'All teams', (r.teams || []).map((t) => t.name));
   $('org-filters').hidden = !(r.divisions || []).length && !(r.teams || []).length;
   renderOrg(r);
@@ -164,25 +215,22 @@ function renderMe(me) {
   c.hidden = false; c.appendChild(el('b', '', me.name)); if (me.rank) c.appendChild(T.rank(me.rank.name, me.rank.color));
   const extra = (me.divisions || [me.division]).concat(me.teams || []).filter(Boolean).join(' · '); if (extra) c.appendChild(el('span', '', extra));
   c.title = 'Rank, division and teams are set by the site, not by this app.' + (me.perms && me.perms.length ? ' Permissions: ' + me.perms.length : '');
-  // A Client-style rank (no org.access) keeps using the app, but has no site-side access to voice rooms or other members' stats -
-  // hide the tab so it isn't offered, rather than let every click end in a "cannot use voice rooms" error.
   const orgMember = !me.perms || me.perms.includes('org.access');
   hasOrgAccess = orgMember;
-  const orgTab = document.querySelector('.tab[data-tab=org]');
-  const voiceTab = document.querySelector('.tab[data-tab=voice]');
+  if (window.DashUI && window.DashUI.setOrgRoster) window.DashUI.setOrgRoster(orgLast, hasOrgAccess);
   if ($('org-locked')) $('org-locked').hidden = orgMember;
   if ($('org-body')) $('org-body').hidden = !orgMember;
-  if (orgTab) {
-    orgTab.hidden = !orgMember;
-    if (!orgMember) {
-      clearInterval(orgTimer); orgTimer = null; orgLast = null;
-      if ($('orgCount')) $('orgCount').hidden = true;
-      if (orgTab.classList.contains('active')) document.querySelector('.tab[data-tab=dash]').click();
-    }
-  }
-  if (voiceTab) {
-    voiceTab.hidden = !orgMember;
-    if (!orgMember && voiceTab.classList.contains('active')) document.querySelector('.tab[data-tab=dash]').click();
+  if ($('teams-locked')) $('teams-locked').hidden = orgMember;
+  if ($('teams-body')) $('teams-body').hidden = !orgMember;
+  if ($('chat-locked')) $('chat-locked').hidden = orgMember;
+  if ($('chat-body')) $('chat-body').hidden = !orgMember;
+  if ($('voice-locked')) $('voice-locked').hidden = orgMember;
+  if ($('voice-body')) $('voice-body').hidden = !orgMember;
+  if (!orgMember) {
+    clearInterval(orgTimer); orgTimer = null; orgLast = null;
+    if ($('orgCount')) $('orgCount').hidden = true;
+    chatOpen = false;
+    if (window.VoiceTab && window.VoiceTab.setOpen) window.VoiceTab.setOpen(false);
   }
 }
 function renderStatus(s) {
@@ -190,16 +238,22 @@ function renderStatus(s) {
   const label = inGame ? 'In-Game' : linked ? 'Online' : 'Offline';
   st.textContent = 'Status: ' + label; st.className = 'pill status-pill ' + (inGame ? 'ingame' : linked ? 'online' : '');
   st.title = inGame ? 'Star Citizen is running and telemetry is being shared.' : linked ? 'The app is open and linked to the website. Start Star Citizen to go In-Game.' : (s.site && s.site.text) || 'Not linked to the website. Check Setup.';
-  const g = $('pill-game'); g.textContent = 'Game: ' + (s.game.game === 'connected' ? 'connected' : s.game.game === 'schema' ? 'schema missing' : s.game.game === 'auth' ? 'passphrase needed' : 'waiting'); g.className = 'pill ' + (s.game.game === 'connected' ? 'ok' : s.game.game === 'schema' || s.game.game === 'auth' ? 'bad' : '');
+  const g = $('pill-game'); g.textContent = s.game.game === 'connected' ? '• 127.0.0.1:2942' : ('Game: ' + (s.game.game === 'schema' ? 'schema missing' : s.game.game === 'auth' ? 'passphrase needed' : 'waiting')); g.className = 'pill ' + (s.game.game === 'connected' ? 'ok' : s.game.game === 'schema' || s.game.game === 'auth' ? 'bad' : '');
   g.title = s.game.text || '';
   const w = $('pill-site'); w.textContent = 'Site: ' + (s.site.text || ''); w.className = 'pill ' + (s.site.ok ? 'ok' : s.site.fatal ? 'bad' : ''); w.title = s.site.text || '';
-  if (s.prefs) { prefs = s.prefs; renderPrefs(); }
+  if (s.prefs) { prefs = s.prefs; renderPrefs(); updateMedLocationHint(); }
   renderMe(s.me); lastGame = s.game;
-  const n = $('dash-empty');
-  if (s.game.game === 'schema') { n.hidden = false; n.textContent = 'The game schema files are missing. Open Setup → “Download schema” (or put api.proto and types.proto in the schema folder).'; }
-  else if (s.game.game === 'auth') { n.hidden = false; n.textContent = s.game.text || 'The game needs its telemetry passphrase. Enter it in Setup → step 2.'; }
-  else if (s.game.game !== 'connected') { n.hidden = false; n.textContent = 'Waiting for Star Citizen. Start the game with telemetry enabled (Setup → step 4), then log in to the Persistent Universe.'; }
-  else n.hidden = true;
+  const msg = s.game.game === 'schema'
+    ? 'The game schema files are missing. Open Setup → “Download schema” (or put api.proto and types.proto in the schema folder).'
+    : s.game.game === 'auth'
+      ? (s.game.text || 'The game needs its telemetry passphrase. Enter it in Setup → step 2.')
+      : s.game.game !== 'connected'
+        ? 'Waiting for Star Citizen. Start the game with telemetry enabled (Setup → step 4), then log in to the Persistent Universe.'
+        : '';
+  ['dash-empty', 'live-empty'].forEach((id) => {
+    const n = $(id);
+    if (n) { n.hidden = !msg; n.textContent = msg; }
+  });
 }
 function renderPrefs() {
   const box = $('prefs'); box.textContent = '';
@@ -208,22 +262,13 @@ function renderPrefs() {
   });
 }
 
-// ---- dashboard ----
-function card(title, icon) { const c = el('div', 'card'), h = el('h3'); if (icon) h.appendChild(T.ico(icon)); h.appendChild(document.createTextNode(title)); c.appendChild(h); return c; }
+// ---- dashboard & live telemetry ----
 function renderDash({ state, events, player, flight, connected }) {
-  const grid = $('dash-grid'); grid.textContent = '';
-  const s = (state && state.ship) || {}, f = s.flight || {};
-  const add = (c, body) => { if (!body) return; c.appendChild(body); grid.appendChild(c); return c; };
-  if (window.DashUI) window.DashUI.render($('dash-tg'), state, player);
-  if (window.FlightUI) window.FlightUI.render($('flight-root'), flight, connected);
-  if (state && state.ship) { const c = card('Ship', 'ship'); c.classList.add('ship-card'); add(c, T.shipPanel(s)); }
-  add(card('Flight', 'pilot'), T.flightPanel(f));
-  add(card('Power', 'bolt'), T.ledList(s.power));
-  add(card('Warnings', 'skull'), T.annunciators(s.warnings));
-  add(card('Flight assist', 'crew'), T.toggles(f.assist));
-  add(card('Weapons', 'gunner'), T.weaponPanel(state && state.weapons));
-  add(card('Doors', 'enter'), T.doors(s.doors));
-  add(card('Force feedback', 'refresh'), T.tags(state && state.ff));
+  lastPlayerObj = player || null;
+  updateMedLocationHint();
+  if ($('flightDot')) $('flightDot').hidden = !(flight && flight.isPilot);
+  if (window.FlightUI) window.FlightUI.render($('flight-root'), { state, events, player, flight, connected });
+  if (window.DashUI) window.DashUI.render({ state, events, player, flight, orgRoster: orgLast, hasOrgAccess });
   // events tab
   const list = (events || []).map((e) => ({ time: new Date(e.t).toLocaleTimeString(), kind: e.kind, detail: e.detail }));
   const box = $('events-list'); box.textContent = ''; if (list.length) box.appendChild(T.eventList(list)); $('events-empty').hidden = list.length > 0;
@@ -346,7 +391,15 @@ setInterval(() => { if (!chatOpen && document.getElementById('chat')) window.sct
 
 // ---------- Medical alerts ----------
 let medIsMedic = false, medKnown = new Set(), medFirst = true;
-const medLine = (a) => a.name + (a.health !== null && a.health !== undefined ? ' · ' + a.health + '% health' : '') + (a.kind === 'auto' ? ' (auto)' : '') + (a.ship ? ' · ' + a.ship : '');
+const medLine = (a) => a.name + (a.health !== null && a.health !== undefined ? ' · ' + a.health + '% health' : '') + (a.kind === 'auto' ? ' (auto)' : '') + (a.ship ? ' · ' + a.ship : '') + (a.location ? ' · 📍 ' + a.location : '');
+function updateMedLocationHint() {
+  const elLoc = $('med-loc-status'); if (!elLoc) return;
+  const shareLoc = !!(prefs && prefs.share_location);
+  const loc = lastPlayerObj && lastPlayerObj.location ? lastPlayerObj.location + (lastPlayerObj.jurisdiction ? ' (' + lastPlayerObj.jurisdiction + ')' : '') : '';
+  if (!shareLoc) elLoc.textContent = 'Location sharing is OFF (enable in Setup → Privacy to attach your exact location to medical beacons).';
+  else if (loc) elLoc.textContent = 'Location sharing is ON · Will attach: ' + loc;
+  else elLoc.textContent = 'Location sharing is ON · Waiting for in-game location.';
+}
 function medDraw(d) {
   if (!d) return;
   const open = (d.alerts || []);
@@ -369,12 +422,154 @@ function medDraw(d) {
     $('med-hint').textContent = d.threshold ? 'If you share your vitals, an alert is also sent automatically when your health falls to ' + d.threshold + '%.' : '';
   }
 }
-async function medLoad() { const r = await window.sct.medStatus(); const n = $('med-msg'); n.hidden = r.ok; if (!r.ok) { n.textContent = r.error; return; } medDraw(r); }
+async function medLoad() { updateMedLocationHint(); const r = await window.sct.medStatus(); const n = $('med-msg'); n.hidden = r.ok; if (!r.ok) { n.textContent = r.error; return; } medDraw(r); }
 async function medDo(action, id) { const r = await window.sct.medAct(action, id); if (!r.ok) { $('med-msg').hidden = false; $('med-msg').textContent = r.error; return; } $('med-msg').hidden = true; medDraw(r); }
-$('med-req').addEventListener('click', async () => { $('med-req').disabled = true; const r = await window.sct.medRequest($('med-note').value); const n = $('med-msg'); n.hidden = r.ok; if (!r.ok) { n.textContent = r.error; $('med-req').disabled = false; return; } $('med-note').value = ''; medDraw(r); });
+$('med-req').addEventListener('click', async () => {
+  $('med-req').disabled = true;
+  const shareLoc = !!(prefs && prefs.share_location);
+  const loc = shareLoc && lastPlayerObj && lastPlayerObj.location ? lastPlayerObj.location + (lastPlayerObj.jurisdiction ? ' (' + lastPlayerObj.jurisdiction + ')' : '') : '';
+  const r = await window.sct.medRequest($('med-note').value, loc);
+  const n = $('med-msg'); n.hidden = r.ok;
+  if (!r.ok) { n.textContent = r.error; $('med-req').disabled = false; return; }
+  $('med-note').value = ''; medDraw(r);
+});
 window.sct.onMed((m) => medDraw({ alerts: m.alerts }));            // arrives with the normal uploads while in game
 window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {});
 setInterval(() => { if (!document.hidden) window.sct.medStatus().then((r) => { if (r.ok) medDraw(r); }).catch(() => {}); }, 15000);
+
+// ---- Org Temporary Teams & Divisions ----
+let tempTeams = [];
+try { tempTeams = JSON.parse(localStorage.getItem('sct.tempTeams.v1') || '[]'); if (!Array.isArray(tempTeams)) tempTeams = []; } catch { tempTeams = []; }
+function saveTempTeams() { try { localStorage.setItem('sct.tempTeams.v1', JSON.stringify(tempTeams)); } catch {} }
+
+async function loadTeams() {
+  if (!hasOrgAccess || !window.sct.teamList) return renderTeams();
+  const r = await window.sct.teamList();
+  if (r && r.ok && Array.isArray(r.teams)) {
+    tempTeams = r.teams;
+    saveTempTeams();
+  }
+  renderTeams();
+}
+
+function renderTeams() {
+  const list = $('temp-teams-list'), divsList = $('org-divs-list');
+  if (!list || !divsList) return;
+  list.textContent = ''; divsList.textContent = '';
+  const rosterMembers = (orgLast && orgLast.members) || [];
+  const webMembers = (orgLast && orgLast.web) || [];
+  const allMembers = rosterMembers.concat(webMembers);
+
+  if (!tempTeams.length) {
+    list.appendChild(el('div', 'muted small', 'No temporary teams yet. Create one above to group up and open a temp voice channel.'));
+  } else {
+    tempTeams.forEach((t) => {
+      const card = el('div', 'team-card');
+      const head = el('div', 'team-card-head');
+      head.appendChild(el('strong', '', t.name));
+      if (t.activity) head.appendChild(el('span', 'team-tag', t.activity));
+      card.appendChild(head);
+      if (t.owner_name) card.appendChild(el('div', 'muted small', 'Leader: ' + t.owner_name));
+
+      const memWrap = el('div', 'team-members');
+      (t.members || []).forEach((m) => {
+        const chip = el('span', 'team-member-chip');
+        chip.appendChild(document.createTextNode(m.name || ('User ' + m.id)));
+        if (t.is_owner !== false) {
+          const kick = el('button', 'team-kick', '×'); kick.type = 'button'; kick.title = 'Remove from team';
+          kick.addEventListener('click', async () => {
+            if (window.sct.teamRemove && t.remote) await window.sct.teamRemove(t.id, m.id).catch(() => {});
+            t.members = (t.members || []).filter((x) => x.id !== m.id);
+            saveTempTeams(); renderTeams();
+          });
+          chip.appendChild(kick);
+        }
+        memWrap.appendChild(chip);
+      });
+      card.appendChild(memWrap);
+
+      const actRow = el('div', 'row');
+      if (t.is_owner !== false) {
+        const sel = el('select', 'btn');
+        sel.appendChild(new Option('Invite member…', ''));
+        allMembers.forEach((m) => {
+          if (!(t.members || []).some((x) => x.id === m.id)) sel.appendChild(new Option(m.name, String(m.id)));
+        });
+        const invBtn = el('button', 'btn small-btn', 'Invite'); invBtn.type = 'button';
+        invBtn.addEventListener('click', async () => {
+          if (!sel.value) return;
+          const uid = Number(sel.value), uname = sel.options[sel.selectedIndex].text;
+          if (window.sct.teamInvite && t.remote) await window.sct.teamInvite(t.id, uid).catch(() => {});
+          if (t.room_id && window.sct.voiceManage) await window.sct.voiceManage('invite', { room: t.room_id, user: uid }).catch(() => {});
+          t.members = t.members || [];
+          if (!t.members.some((x) => x.id === uid)) t.members.push({ id: uid, name: uname });
+          saveTempTeams(); renderTeams();
+        });
+        actRow.appendChild(sel); actRow.appendChild(invBtn);
+      }
+      if (t.room_id && window.VoiceTab) {
+        const vBtn = el('button', 'btn primary small-btn', 'Join Voice'); vBtn.type = 'button';
+        vBtn.addEventListener('click', () => window.VoiceTab.openRoom(t.room_id));
+        actRow.appendChild(vBtn);
+      }
+      const disBtn = el('button', 'btn danger small-btn', t.is_owner !== false ? 'Disband' : 'Leave'); disBtn.type = 'button';
+      disBtn.addEventListener('click', async () => {
+        if (window.sct.teamLeave && t.remote) await window.sct.teamLeave(t.id).catch(() => {});
+        if (t.room_id && t.is_owner !== false && window.sct.voiceManage) await window.sct.voiceManage('delete', { room: t.room_id }).catch(() => {});
+        tempTeams = tempTeams.filter((x) => x.id !== t.id);
+        saveTempTeams(); renderTeams();
+      });
+      actRow.appendChild(disBtn);
+      card.appendChild(actRow);
+      list.appendChild(card);
+    });
+  }
+
+  const divs = (orgLast && orgLast.divisions) || [];
+  const preTeams = (orgLast && orgLast.teams) || [];
+  if (!divs.length && !preTeams.length) {
+    divsList.appendChild(el('div', 'muted small', 'No pre-defined divisions or teams loaded from the site yet.'));
+  } else {
+    divs.forEach((d) => {
+      const card = el('div', 'team-card');
+      card.appendChild(el('strong', '', d));
+      card.appendChild(el('span', 'team-tag', 'Division'));
+      divsList.appendChild(card);
+    });
+    preTeams.forEach((pt) => {
+      const card = el('div', 'team-card');
+      card.appendChild(el('strong', '', pt.name || String(pt)));
+      card.appendChild(el('span', 'team-tag', 'Pre-defined Team'));
+      divsList.appendChild(card);
+    });
+  }
+}
+
+if ($('team-create-form')) {
+  $('team-create-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const name = $('team-new-name').value.trim(), activity = $('team-new-act').value.trim();
+    if (!name) return;
+    const msg = $('teams-msg'); msg.hidden = true;
+    let roomId = 0, teamId = 'local_' + Date.now(), remote = false;
+    if (window.sct.teamCreate) {
+      const tr = await window.sct.teamCreate(name, activity);
+      if (tr && tr.ok) {
+        remote = true;
+        teamId = tr.team_id || (tr.team && tr.team.id) || teamId;
+        roomId = tr.room || (tr.team && tr.team.room_id) || 0;
+      }
+    }
+    if (!roomId && window.sct.voiceManage) {
+      const vr = await window.sct.voiceManage('create', { name: name + (activity ? ' (' + activity + ')' : ''), kind: 'ship', max: 0 });
+      if (vr && vr.ok && vr.room) roomId = vr.room;
+    }
+    tempTeams.unshift({ id: teamId, name, activity, room_id: roomId, is_owner: true, remote, members: [] });
+    saveTempTeams();
+    $('team-new-name').value = ''; $('team-new-act').value = '';
+    renderTeams();
+  });
+}
 
 if (window.sct && window.sct.onSiteUrl) window.sct.onSiteUrl((u) => { const i = $('siteUrl'); if (i && document.activeElement !== i) i.value = u; });
 

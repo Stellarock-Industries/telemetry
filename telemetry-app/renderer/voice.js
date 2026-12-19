@@ -110,6 +110,9 @@
     $('voice-admin').hidden = !r.can_edit;
     $('voice-admin-title').textContent = r.can_manage ? 'Leader tools' : 'Your channel';
     $('voice-delete').hidden = r.kind === 'command';
+    if ($('voice-lock-btn')) { $('voice-lock-btn').hidden = r.kind === 'command'; $('voice-lock-btn').textContent = r.locked ? 'Unlock' : 'Lock'; }
+    if ($('voice-invite-only-btn')) { $('voice-invite-only-btn').hidden = r.kind === 'command'; $('voice-invite-only-btn').textContent = r.invite_only ? 'Set Public' : 'Set Invite-Only'; }
+    if ($('voice-invite-box')) $('voice-invite-box').hidden = r.kind === 'command';
     if (document.activeElement !== $('voice-rename')) $('voice-rename').value = r.name;
     if (document.activeElement !== $('voice-limit')) $('voice-limit').value = r.max;
     $('voice-delete').textContent = confirmDelete ? 'Click again to delete' : 'Delete channel';
@@ -308,9 +311,52 @@
   });
   $('voice-new').addEventListener('submit', async (e) => {
     e.preventDefault(); const name = $('voice-new-name').value.trim(); if (!name) return;
-    const r = await manage('create', { name, max: Number($('voice-new-max').value) || 0, kind: 'ship' });
-    if (r.ok) { $('voice-new-name').value = ''; $('voice-new-max').value = ''; await loadRooms(); selectRoom(r.room); }
+    const inviteOnly = $('voice-new-invite') ? $('voice-new-invite').checked : false;
+    const locked = $('voice-new-lock') ? $('voice-new-lock').checked : false;
+    const r = await manage('create', { name, max: Number($('voice-new-max').value) || 0, kind: 'ship', invite_only: inviteOnly, locked });
+    if (r.ok) { $('voice-new-name').value = ''; $('voice-new-max').value = ''; if ($('voice-new-invite')) $('voice-new-invite').checked = false; if ($('voice-new-lock')) $('voice-new-lock').checked = false; await loadRooms(); selectRoom(r.room); }
   });
+  if ($('voice-lock-btn')) {
+    $('voice-lock-btn').addEventListener('click', async () => {
+      const r = roomById(cur); if (!r) return;
+      const res = await manage('lock', { room: cur, locked: !r.locked });
+      if (res.ok) loadRooms();
+    });
+  }
+  if ($('voice-invite-only-btn')) {
+    $('voice-invite-only-btn').addEventListener('click', async () => {
+      const r = roomById(cur); if (!r) return;
+      const res = await manage('invite_only', { room: cur, invite_only: !r.invite_only });
+      if (res.ok) loadRooms();
+    });
+  }
+  if ($('voice-invite-go')) {
+    $('voice-invite-go').addEventListener('click', async () => {
+      const q = $('voice-invite-search').value.trim();
+      if (!q || !cur) return;
+      const members = (window.OrgNav && window.OrgNav.getRosterMembers()) || [];
+      const match = members.find((m) => String(m.name || '').toLowerCase() === q.toLowerCase()) || members.find((m) => String(m.name || '').toLowerCase().includes(q.toLowerCase()));
+      const res = await manage('invite', { room: cur, user: match ? match.id : 0, q });
+      if (res.ok) { $('voice-invite-search').value = ''; note('Invited ' + (match ? match.name : q) + '.'); loadRooms(); }
+    });
+  }
+  if ($('voice-invite-search')) {
+    $('voice-invite-search').addEventListener('input', () => {
+      const sug = $('voice-invite-suggestions'); if (!sug) return;
+      sug.textContent = '';
+      const q = $('voice-invite-search').value.trim().toLowerCase();
+      if (!q) return;
+      const members = (window.OrgNav && window.OrgNav.getRosterMembers()) || [];
+      members.filter((m) => String(m.name || '').toLowerCase().includes(q)).slice(0, 6).forEach((m) => {
+        const b = el('button', 'btn small-btn', '+ ' + m.name); b.type = 'button';
+        b.addEventListener('click', async () => {
+          const res = await manage('invite', { room: cur, user: m.id, q: m.name });
+          if (res.ok) { $('voice-invite-search').value = ''; sug.textContent = ''; note('Invited ' + m.name + '.'); loadRooms(); }
+        });
+        sug.appendChild(b);
+      });
+    });
+  }
 
   // ---------- only talk to the site while the tab is open ----------
   function poll() {
@@ -318,10 +364,10 @@
     if (!open) return;
     listTimer = setInterval(() => loadRooms().catch(() => {}), 6000); msgTimer = setInterval(() => loadMsgs(false).catch(() => {}), 3000);
   }
-  document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
-    open = b.dataset.tab === 'voice'; poll();
+  function setOpen(isOpen) {
+    open = !!isOpen; poll();
     if (open) { loadRooms().then(() => { if (!cur && rooms.length) selectRoom((rooms.find((r) => r.kind === 'ship') || rooms[0]).id); else if (cur) loadMsgs(false); }).catch(() => {}); }
-  }));
+  }
   window.addEventListener('beforeunload', () => { for (const slot of SLOTS) { try { if (conns[slot]) conns[slot].room.disconnect(); } catch { /* closing */ } } });
 
   // ---------- sound settings panel ----------
@@ -339,10 +385,10 @@
 
   // ---------- auto ship-grouping (triggered from the Org tab) ----------
   window.VoiceTab = {
+    setOpen,
     async openRoom(roomId) {
-      document.querySelectorAll('.tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'voice'));
-      ['dash', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = id !== 'voice'; });
-      open = true; poll();
+      if (window.OrgNav && window.OrgNav.openVoice) window.OrgNav.openVoice();
+      setOpen(true);
       await loadRooms();
       if (roomById(roomId)) selectRoom(roomId);
     },

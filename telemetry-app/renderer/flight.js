@@ -1,15 +1,22 @@
 'use strict';
 /**
- * Pilot Flight View (sc.game.telemetry.v1, Star Citizen 5.0.0).
- * Every toggle/action button calls window.sct.gameTrigger(actionName) ONCE per user click
- * (never automated), using the official action IDs from sc-field-catalog/fields.toml.
- * Pure DOM/SVG + CSSOM so it complies with the strict CSP (style-src 'self').
+ * Live Telemetry View (sc.game.telemetry.v1, Star Citizen 5.0.0).
+ * Auto-swaps between Flight (4-column cockpit HUD) and On-Foot (tactical bio/env HUD).
+ * Fits within the viewport without scrolling on desktop sizes.
+ * Pure DOM/SVG/Canvas + CSSOM (strict CSP compliant).
  */
 (function () {
+  var SVGNS = 'http://www.w3.org/2000/svg';
   var el = function (tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
     if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  };
+  var svg = function (tag, attrs, cls) {
+    var e = document.createElementNS(SVGNS, tag);
+    for (var k in attrs) e.setAttribute(k, attrs[k]);
+    if (cls) e.setAttribute('class', cls);
     return e;
   };
   var ok = function (v) { return typeof v === 'number' && isFinite(v); };
@@ -32,528 +39,868 @@
     return String(s).toLowerCase().replace(/_/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); });
   };
 
-  var AUTO_KEY = 'sc_flight_autoswitch';
-  var autoSwitch = false;
-  try { autoSwitch = localStorage.getItem(AUTO_KEY) === '1'; } catch { autoSwitch = false; }
+  var MODE_KEY = 'sct.live.mode';
+  var modePref = 'auto';
+  try {
+    var savedMode = localStorage.getItem(MODE_KEY);
+    if (savedMode === 'flight' || savedMode === 'foot' || savedMode === 'auto') modePref = savedMode;
+  } catch { /* ignore */ }
 
-  var ui = null;
-  var lastIsPilot = false;
-  var lastConnected = false;
+  var gHistory = [];
+  var MAX_GHIST = 48;
+  var lastPayload = null;
   var busyAction = false;
-  var feedbackTimer = null;
 
-  var SYSTEMS = [
-    { label: 'Landing gear', action: 'v_toggle_landing_system', read: function (s) { return stateFromDeploy(s.flight && s.flight.gear); } },
-    { label: 'VTOL', action: 'v_vtol_toggle', read: function (s) { return stateFromDeploy(s.flight && s.flight.vtol); } },
-    { label: 'Lights', action: 'v_lights', read: function (s) { return stateFromBool(s.lights, 'On', 'Off'); } },
-    { label: 'Night vision', action: 'v_light_amplification_toggle', read: function (s) { return stateFromBool(s.flight && s.flight.assist && s.flight.assist.flight_light_amplification, 'On', 'Off'); } },
-    { label: 'Doors', action: 'v_toggle_all_doors', read: function (s) {
-      var d = s.doorsOpen;
-      if (!d) return ['dim', '–'];
-      return d === 'OPENED' ? ['warn', 'Open'] : ['ok', 'Closed'];
-    } },
-    { label: 'Door locks', action: 'v_toggle_all_doorlocks', read: function (s) {
-      var d = s.doorsLock;
-      if (!d) return ['dim', '–'];
-      return d === 'LOCKED' ? ['ok', 'Locked'] : ['warn', 'Unlocked'];
-    } },
-    { label: 'All power', action: 'v_power_toggle', read: function (s) { return stateFromBool(s.power && s.power.powerplants, 'On', 'Off'); } },
-    { label: 'Engines', action: 'v_power_toggle_thrusters', read: function (s) { return stateFromBool(s.power && s.power.engines, 'On', 'Off'); } },
-    { label: 'Weapons pwr', action: 'v_power_toggle_weapons', read: function (s) { return stateFromBool(s.power && s.power.weapons, 'On', 'Off'); } },
-    { label: 'Shields pwr', action: 'v_power_toggle_shields', read: function (s) { return stateFromBool(s.power && s.power.shield_generators, 'On', 'Off'); } },
-  ];
+  // Persistent scrolling ECG state so the trace never resets on 250ms updates
+  var ecgCanvas = el('canvas', 'cp-ecg-canvas');
+  ecgCanvas.width = 260;
+  ecgCanvas.height = 40;
+  var ecgState = { bpm: 0, color: '#00e5a8', phase: 0, buf: new Array(130).fill(0), timer: null, lastTs: 0 };
 
-  var IFCS = [
-    { label: 'Coupled', key: 'ifcs_coupled', action: 'v_ifcs_vector_decoupling_toggle' },
-    { label: 'ESP', key: 'ifcs_esp', action: 'v_ifcs_toggle_esp' },
-    { label: 'Gravity comp', key: 'ifcs_gravity_compensation', action: 'v_ifcs_gravity_compensation_toggle' },
-    { label: 'G-Safe', key: 'ifcs_g_safe', action: 'v_ifcs_toggle_gforce_safety' },
-    { label: 'Cruise', key: 'ifcs_cruise_mode', action: 'v_ifcs_throttle_swap_mode' },
-    { label: 'Speed limit', key: 'ifcs_speed_limiter', action: 'v_ifcs_speed_limiter_toggle' },
-    { label: 'Prox assist', key: 'ifcs_proximity_assist', action: 'v_ifcs_proximity_assist_toggle' },
-    { label: 'Stability', key: 'ifcs_stability', action: 'v_ifcs_stability_toggle' },
-    { label: 'IFCS core', key: 'ifcs_core', action: 'v_ifcs_core_toggle' },
-    { label: 'Wind comp', key: 'ifcs_wind_compensation', action: 'v_ifcs_wind_compensation_toggle' },
-    { label: 'Command', key: 'ifcs_command_behaviour', action: 'v_ifcs_command_toggle' },
-  ];
-
-  var WPN_TOGGLES = [
-    { label: 'Gimbals locked', key: 'gimbals_locked', action: 'v_weapon_gimbals_state_toggle' },
-    { label: 'Staggered fire', key: 'staggered_fire', action: 'v_weapon_staggered_fire_toggle' },
-    { label: 'Lag pips', key: 'use_lag_pips', action: 'v_weapon_pip_toggle_lead_lag' },
-    { label: 'Single pip', key: 'use_single_pips', action: 'v_weapon_pip_combination_type_toggle' },
-    { label: 'Fading pips', key: 'use_fading_pips', action: 'v_weapon_pip_fade_toggle' },
-    { label: 'Prec. lines', key: 'precision_lines', action: 'v_weapon_pip_prec_line_toggle' },
-    { label: 'Mag UI', key: 'magnified_ui', action: 'v_weapon_ui_scale_toggle' },
-  ];
-
-  var ANN_KEYS = ['PWR', 'WPN', 'THR', 'SHLD', 'COOL', 'QDRV', 'RADR', 'PROX', 'HIT', 'MISL'];
-
-  function stateFromBool(v, onTxt, offTxt) {
-    if (typeof v !== 'boolean') return ['dim', '–'];
-    return v ? ['ok', onTxt || 'On'] : ['dim', offTxt || 'Off'];
-  }
-  function stateFromDeploy(v) {
-    if (!v) return ['dim', '–'];
-    if (v === 'DEPLOYED') return ['ok', 'Deployed'];
-    if (v === 'DEPLOYING' || v === 'RETRACTING') return ['warn', prettyEnum(v)];
-    if (v === 'RETRACTED') return ['dim', 'Retracted'];
-    return ['dim', prettyEnum(v)];
-  }
-  function stateFromAvail(v) {
-    if (v === 'ACTIVE') return ['ok', 'Active'];
-    if (v === 'ENABLED') return ['gold', 'Armed'];
-    if (v === 'OFF') return ['dim', 'Off'];
-    return ['dim', '–'];
+  function ecgSample(p) {
+    // Realistic P-QRS-T cardiac waveform over phase [0, 1)
+    if (p > 0.10 && p < 0.18) return 0.16 * Math.sin(((p - 0.10) / 0.08) * Math.PI);
+    if (p >= 0.22 && p < 0.24) return -0.18 * ((p - 0.22) / 0.02);
+    if (p >= 0.24 && p < 0.27) return -0.18 + 1.18 * ((p - 0.24) / 0.03);
+    if (p >= 0.27 && p < 0.30) return 1.0 - 1.30 * ((p - 0.27) / 0.03);
+    if (p >= 0.30 && p < 0.33) return -0.30 * (1 - (p - 0.30) / 0.03);
+    if (p >= 0.42 && p < 0.56) return 0.24 * Math.sin(((p - 0.42) / 0.14) * Math.PI);
+    return 0;
   }
 
-  function showFeedback(text, tone) {
-    if (!ui) return;
-    clearTimeout(feedbackTimer);
-    ui.feedback.textContent = text;
-    ui.feedback.className = 'fl-feedback tone-' + (tone || 'dim');
-    ui.feedback.hidden = !text;
-    if (text) {
-      feedbackTimer = setTimeout(function () { if (ui) ui.feedback.hidden = true; }, 3500);
+  function stepEcg(ts) {
+    if (!ecgState.lastTs) ecgState.lastTs = ts;
+    var dt = Math.min(0.1, (ts - ecgState.lastTs) / 1000);
+    ecgState.lastTs = ts;
+    var bpm = ecgState.bpm;
+    if (ok(bpm) && bpm > 0) {
+      ecgState.phase = (ecgState.phase + dt * (bpm / 60)) % 1;
+      ecgState.buf.push(ecgSample(ecgState.phase));
+    } else {
+      ecgState.buf.push(0);
     }
+    if (ecgState.buf.length > 130) ecgState.buf.shift();
+
+    var ctx = ecgCanvas.getContext('2d');
+    if (ctx) {
+      var w = ecgCanvas.width, h = ecgCanvas.height, mid = h * 0.58;
+      ctx.clearRect(0, 0, w, h);
+      // subtle medical grid
+      ctx.strokeStyle = 'rgba(28, 42, 58, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, mid); ctx.lineTo(w, mid);
+      ctx.stroke();
+
+      ctx.strokeStyle = ecgState.color;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (var i = 0; i < ecgState.buf.length; i++) {
+        var x = (i / (ecgState.buf.length - 1)) * w;
+        var y = mid - ecgState.buf[i] * (h * 0.42);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+    ecgState.timer = requestAnimationFrame(stepEcg);
+  }
+  function ensureEcgLoop() {
+    if (!ecgState.timer) ecgState.timer = requestAnimationFrame(stepEcg);
   }
 
-  async function fire(action, label, btn) {
-    if (!lastConnected) return showFeedback('Not connected to Star Citizen.', 'bad');
-    if (busyAction) return;
+  function trigger(action) {
+    if (!action || busyAction || !window.sct || !window.sct.gameTrigger) return;
     busyAction = true;
-    if (btn) btn.classList.add('fl-sending');
-    showFeedback('Sending ' + label + '…', 'dim');
-    try {
-      const r = await window.sct.gameTrigger(action, 0);
-      if (r && r.ok) showFeedback('✓ ' + label, 'ok');
-      else if (r && r.status === 'rate_limited') showFeedback('Wait a moment before pressing again.', 'warn');
-      else if (r && r.status === 'filtered') showFeedback(label + ' blocked by game (menu/cutscene).', 'warn');
-      else if (r && (r.code === 'PERMISSION_DENIED' || r.code === 'UNIMPLEMENTED')) showFeedback('Enable “Game Telemetry Actions” in Controls tab.', 'bad');
-      else showFeedback((r && (r.message || r.status)) || 'Action failed.', 'bad');
-    } catch {
-      showFeedback('Action failed.', 'bad');
-    } finally {
-      busyAction = false;
-      if (btn) btn.classList.remove('fl-sending');
+    window.sct.gameTrigger(action, 0).catch(function () {}).finally(function () { busyAction = false; });
+  }
+
+  function makeCard(title, id) {
+    var card = el('section', 'cp-card');
+    var head = el('div', 'cp-head');
+    head.appendChild(el('span', 'cp-title', title));
+    var caret = el('span', 'cp-caret', '▾');
+    head.appendChild(caret);
+    var body = el('div', 'cp-body');
+    var colKey = 'sct.cp.col.' + id;
+    try { if (localStorage.getItem(colKey) === '1') { card.classList.add('collapsed'); caret.textContent = '▸'; } } catch {}
+    head.addEventListener('click', function () {
+      var c = card.classList.toggle('collapsed');
+      caret.textContent = c ? '▸' : '▾';
+      try { localStorage.setItem(colKey, c ? '1' : '0'); } catch {}
+    });
+    card.appendChild(head);
+    card.appendChild(body);
+    return { card: card, body: body };
+  }
+
+  function makeSegBar(label, pctVal, tone, rightText) {
+    var row = el('div', 'cp-seg-row');
+    var top = el('div', 'cp-seg-top');
+    top.appendChild(el('span', 'cp-seg-lbl', label));
+    var val = el('span', 'cp-seg-val' + (tone === 'red' ? ' bad' : ''), rightText || (ok(pctVal) ? fmt(pctVal, 0) + '%' : '–'));
+    top.appendChild(val);
+    var segs = el('div', 'cp-segs');
+    var filled = ok(pctVal) ? Math.round(Math.max(0, Math.min(100, pctVal)) / 5) : 0;
+    for (var i = 0; i < 20; i++) {
+      var s = el('div', 'cp-seg' + (i < filled ? ' ' + (tone || 'on') : ''));
+      segs.appendChild(s);
+    }
+    row.appendChild(top);
+    row.appendChild(segs);
+    return row;
+  }
+
+  function polar(deg) { var r = deg * Math.PI / 180; return [50 + 34 * Math.cos(r), 50 + 34 * Math.sin(r)]; }
+  function arc(from, to) {
+    var a = polar(from), b = polar(to);
+    return 'M' + a[0].toFixed(2) + ' ' + a[1].toFixed(2) + ' A34 34 0 ' + (to - from > 180 ? 1 : 0) + ' 1 ' + b[0].toFixed(2) + ' ' + b[1].toFixed(2);
+  }
+  var ARC_LEN = 2 * Math.PI * 34 * (270 / 360);
+
+  function addDialIcon(s, iconType, color) {
+    if (iconType === 'health') {
+      s.appendChild(svg('path', { d: 'M46 39h8v7h7v8h-7v7h-8v-7h-7v-8h7z', fill: '#ffffff' }));
+    } else if (iconType === 'oxygen') {
+      var t = svg('text', { x: 47, y: 55, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': '18', 'font-weight': '700' });
+      t.textContent = 'O';
+      var t2 = svg('text', { x: 58, y: 60, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': '11', 'font-weight': '700' });
+      t2.textContent = '2';
+      s.appendChild(t); s.appendChild(t2);
+    } else if (iconType === 'thirst') {
+      s.appendChild(svg('path', { d: 'M50 35 C50 35 60 47 60 54 A10 10 0 0 1 40 54 C40 47 50 35 50 35 Z', fill: '#ffffff' }));
+    } else if (iconType === 'hunger') {
+      s.appendChild(svg('path', { d: 'M42 36v10c0 2.5 1.8 4 3.5 4v12h3V50c1.7 0 3.5-1.5 3.5-4V36h-2v8h-1.5v-8h-2v8H44v-8h-2zm14 0c-2 0-3.5 2-3.5 6v8h2.5v12h3V36h-2z', fill: '#ffffff' }));
+    } else if (iconType === 'intox') {
+      s.appendChild(svg('rect', { x: 41, y: 45, width: 18, height: 10, rx: 5, fill: '#ffffff', transform: 'rotate(-35 50 50)' }));
+    } else if (iconType === 'radiation') {
+      s.appendChild(svg('circle', { cx: 50, cy: 50, r: 3.5, fill: '#ffffff' }));
+      s.appendChild(svg('path', { d: 'M50 44 L43 35 A14 14 0 0 1 57 35 Z M44.5 52 L36 58 A14 14 0 0 1 40 45 Z M55.5 52 L60 45 A14 14 0 0 1 64 58 Z', fill: '#ffffff' }));
+    } else if (iconType === 'pressure') {
+      s.appendChild(svg('path', { d: 'M50 36v9m0 0l-3-3m3 3l3-3M50 64v-9m0 0l-3 3m3-3l3 3M36 50h9m0 0l-3-3m3 3l-3 3M64 50h-9m0 0l3-3m-3 3l3 3', stroke: '#ffffff', 'stroke-width': 2.2, 'stroke-linecap': 'round', fill: 'none' }));
+    } else if (iconType === 'thermo') {
+      s.appendChild(svg('rect', { x: 47, y: 36, width: 6, height: 19, rx: 3, fill: 'none', stroke: '#ffffff', 'stroke-width': 2 }));
+      s.appendChild(svg('circle', { cx: 50, cy: 58, r: 5, fill: '#ffffff' }));
+      s.appendChild(svg('rect', { x: 49, y: 45, width: 2, height: 11, fill: color || '#00e5a8' }));
     }
   }
 
-  function makeToggleBtn(def) {
-    var b = el('button', 'fl-tgl tone-dim');
-    b.type = 'button';
-    b.title = def.label + ' (' + def.action + ')';
-    var top = el('span', 'fl-tgl-top');
-    top.appendChild(el('span', 'fl-led'));
-    var st = el('span', 'fl-tgl-st', '–');
-    top.appendChild(st);
-    var nm = el('span', 'fl-tgl-nm', def.label);
-    b.appendChild(top); b.appendChild(nm);
-    b.addEventListener('click', function () { fire(def.action, def.label, b); });
-    return { btn: b, st: st, def: def };
+  function makeIconDialTile(label, val, maxVal, unit, iconType, color, toneClass) {
+    var tile = el('div', 'sc-tile ' + (toneClass || ''));
+    var head = el('div', 'sc-tile-head');
+    head.textContent = label;
+    tile.appendChild(head);
+
+    var s = svg('svg', { viewBox: '0 0 100 88', role: 'img', 'aria-label': label }, 'sc-dial-svg');
+    s.appendChild(svg('path', { d: arc(135, 405), fill: 'none', stroke: '#1e2938', 'stroke-width': 8, 'stroke-linecap': 'round' }));
+    var pctRatio = ok(val) ? Math.max(0, Math.min(1, val / (maxVal || 100))) : 0;
+    if (pctRatio > 0.005) {
+      s.appendChild(svg('path', {
+        d: arc(135, 405), fill: 'none', stroke: color || '#00e5a8', 'stroke-width': 8, 'stroke-linecap': 'round',
+        'stroke-dasharray': ARC_LEN.toFixed(2), 'stroke-dashoffset': (ARC_LEN * (1 - pctRatio)).toFixed(2),
+      }));
+    }
+    addDialIcon(s, iconType, color);
+    tile.appendChild(s);
+
+    var valRow = el('div', 'sc-dial-val');
+    valRow.appendChild(document.createTextNode(ok(val) ? fmt(val, iconType === 'radiation' ? 2 : 0) : '–'));
+    if (unit) valRow.appendChild(el('span', 'sc-dial-unit', unit));
+    tile.appendChild(valRow);
+    return tile;
   }
 
-  function makeActionBtn(label, action, extraCls) {
-    var b = el('button', 'btn fl-act ' + (extraCls || ''), label);
-    b.type = 'button';
-    b.title = action;
-    b.addEventListener('click', function () { fire(action, label, b); });
-    return b;
+  function makeGauge(label, val, unit, toneClass) {
+    var col = !ok(val) ? '#56657a' : val < 30 ? '#ff4d5e' : val < 55 ? '#e2a43b' : '#00e5a8';
+    var icon = /health/i.test(label) ? 'health' : /oxygen/i.test(label) ? 'oxygen' : /thirst|hydrat/i.test(label) ? 'thirst' : 'hunger';
+    if (icon === 'oxygen' && ok(val) && val >= 55) col = '#38bdf8';
+    if (icon === 'thirst' && ok(val) && val >= 55) col = '#e2a43b';
+    if (icon === 'health' && ok(val) && val >= 55) col = '#ff4d6d';
+    return makeIconDialTile(label, val, 100, unit || '%', icon, col, toneClass || (ok(val) ? (val < 30 ? 'tone-bad' : val < 55 ? 'tone-warn' : '') : ''));
   }
 
-  function makeBar(label, tone) {
-    var root = el('div', 'tg-bar tone-' + (tone || 'gold'));
-    var head = el('div', 'tg-bar-head');
-    head.appendChild(el('span', 'tg-bar-label', label));
-    var val = el('span', 'tg-bar-val', '–');
-    head.appendChild(val);
-    var track = el('div', 'tg-bar-track');
-    var fill = el('div', 'tg-bar-fill');
-    track.appendChild(fill);
-    root.appendChild(head); root.appendChild(track);
-    return {
-      root: root,
-      update: function (text, pct, nextTone) {
-        if (nextTone) root.className = 'tg-bar tone-' + nextTone;
-        val.textContent = text;
-        fill.style.width = Math.max(0, Math.min(100, pct || 0)).toFixed(1) + '%';
-      }
+  function makeGravityTile(grav) {
+    var tile = el('div', 'sc-tile tone-cool');
+    var head = el('div', 'sc-tile-head'); head.textContent = 'GRAVITY'; tile.appendChild(head);
+    var s = svg('svg', { viewBox: '0 0 64 56' }, 'sc-dial-svg');
+    s.appendChild(svg('path', { d: 'M32 10v24m0 0l-9-9m9 9l9-9M16 42h32', fill: 'none', stroke: '#4da6ff', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    tile.appendChild(s);
+    var valRow = el('div', 'sc-dial-val');
+    valRow.appendChild(document.createTextNode(ok(grav) ? fmt(grav, 2) : '–'));
+    valRow.appendChild(el('span', 'sc-dial-unit', 'G'));
+    tile.appendChild(valRow);
+    return tile;
+  }
+
+  function makeBodyTempTile(tempC) {
+    var col = !ok(tempC) ? '#4da6ff' : tempC > 38.5 ? '#ff4d5e' : tempC < 35 ? '#4da6ff' : '#38bdf8';
+    var tile = el('div', 'sc-tile tone-cool');
+    var head = el('div', 'sc-tile-head'); head.textContent = 'BODY TEMP'; tile.appendChild(head);
+    var wrap = el('div', 'sc-thermo-wrap');
+    var s = svg('svg', { viewBox: '0 0 56 64' }, 'sc-thermo-svg');
+    // Small person icon next to thermometer
+    s.appendChild(svg('circle', { cx: 14, cy: 26, r: 4, fill: '#94a3b8' }));
+    s.appendChild(svg('path', { d: 'M8 38c0-4 3-6 6-6s6 2 6 6v2H8v-2z', fill: '#94a3b8' }));
+    // Thermometer tube
+    s.appendChild(svg('rect', { x: 31, y: 6, width: 10, height: 42, rx: 5, fill: '#121a24', stroke: '#3b495e', 'stroke-width': 1.5 }));
+    s.appendChild(svg('circle', { cx: 36, cy: 51, r: 8, fill: col }));
+    var ratio = ok(tempC) ? Math.max(0.15, Math.min(1, (tempC - 32) / 10)) : 0.45;
+    var fillH = 34 * ratio;
+    s.appendChild(svg('rect', { x: 34, y: 46 - fillH, width: 4, height: fillH + 4, rx: 2, fill: col }));
+    wrap.appendChild(s);
+    tile.appendChild(wrap);
+    var valRow = el('div', 'sc-dial-val');
+    valRow.appendChild(document.createTextNode(ok(tempC) ? fmt(tempC, 1) : '–'));
+    valRow.appendChild(el('span', 'sc-dial-unit', '°C'));
+    tile.appendChild(valRow);
+    return tile;
+  }
+
+  function makeAtmoTile(breathable) {
+    var okAir = breathable === true;
+    var badAir = breathable === false;
+    var col = badAir ? '#ff4d5e' : okAir ? '#00e5a8' : '#56657a';
+    var tile = el('div', 'sc-tile ' + (badAir ? 'tone-bad' : ''));
+    var head = el('div', 'sc-tile-head'); head.textContent = 'ATMOSPHERE'; tile.appendChild(head);
+    var s = svg('svg', { viewBox: '0 0 64 52' }, 'sc-atmo-ico');
+    // Lungs icon
+    s.appendChild(svg('path', { d: 'M32 8v16M32 20l-6 5M32 20l6 5', stroke: col, 'stroke-width': 2.5, 'stroke-linecap': 'round' }));
+    s.appendChild(svg('path', { d: 'M27 20c-8 0-15 8-15 18 0 5 3 8 7 8 4 0 8-3 8-8V20z M37 20c8 0 15 8 15 18 0 5-3 8-7 8-4 0-8-3-8-8V20z', fill: col, 'fill-opacity': '0.85' }));
+    tile.appendChild(s);
+    var lbl = el('div', 'sc-dial-val', breathable === undefined ? 'Unknown' : (okAir ? 'Breathable' : 'Hazardous'));
+    lbl.style.color = col;
+    tile.appendChild(lbl);
+    return tile;
+  }
+
+  /** Advocacy CrimeStat shield badge matching Star Citizen's in-game HUD emblem. */
+  function makeCrimeStatBadge(csVal) {
+    var cs = ok(csVal) ? Math.max(0, Math.min(5, Math.round(csVal))) : null;
+    var cls = cs === null ? 'cs-0' : cs === 0 ? 'cs-0' : cs <= 2 ? 'cs-low' : 'cs-high';
+    var col = cs === null || cs === 0 ? '#00e5a8' : cs <= 2 ? '#e2a43b' : '#ff4d5e';
+    var box = el('div', 'cp-crimestat ' + cls);
+    var s = svg('svg', { viewBox: '0 0 64 64', role: 'img', 'aria-label': 'CrimeStat ' + (cs !== null ? cs : '0') });
+    // Shield outer crest
+    s.appendChild(svg('path', { d: 'M10 14 Q32 4 54 14 L50 38 Q32 58 32 58 Q32 58 14 38 Z', fill: 'none', stroke: col, 'stroke-width': 2.5 }));
+    // Advocacy arc text
+    var arcId = 'advArc';
+    var defs = svg('defs', {});
+    defs.appendChild(svg('path', { id: arcId, d: 'M13 18 Q32 8 51 18' }));
+    s.appendChild(defs);
+    var t = svg('text', { fill: col, 'font-size': '6.5', 'font-weight': '700', 'letter-spacing': '1.2' });
+    var tp = svg('textPath', { href: '#' + arcId, startOffset: '50%', 'text-anchor': 'middle' });
+    tp.textContent = 'ADVOCACY';
+    t.appendChild(tp);
+    s.appendChild(t);
+    // Inner circle & number
+    s.appendChild(svg('circle', { cx: 32, cy: 35, r: 14, fill: col, 'fill-opacity': '0.22', stroke: col, 'stroke-width': 2 }));
+    var num = svg('text', { x: 32, y: 41, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': '17', 'font-weight': '800', 'font-family': 'monospace' });
+    num.textContent = cs !== null ? String(cs) : '0';
+    s.appendChild(num);
+    box.appendChild(s);
+    box.appendChild(el('div', 'cp-crimestat-lbl', 'CRIMESTAT'));
+    return box;
+  }
+
+  /** Visual Seated / On-Foot / EVA locomotion indicator. */
+  function makeLocoDisplay(loco, crewRole, operatorMode) {
+    var k = String(loco || '').toUpperCase();
+    var isSeated = k === 'SEATED';
+    var card = el('div', 'cp-loco-card');
+    var ico = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, 'cp-loco-ico' + (isSeated ? '' : ' foot'));
+    if (isSeated) {
+      // Seated pilot silhouette in cockpit seat
+      ico.appendChild(svg('circle', { cx: 10, cy: 5.5, r: 2.3, fill: 'currentColor' }));
+      ico.appendChild(svg('path', { d: 'M7 9.5h5.5l2 4.5H18v2h-4.5l-1.5-3.2V17H7V9.5zm-2 2v7h8v2H3v-9h2z', fill: 'currentColor' }));
+    } else {
+      // Standing / on-foot silhouette
+      ico.appendChild(svg('circle', { cx: 12, cy: 4.5, r: 2.3, fill: 'currentColor' }));
+      ico.appendChild(svg('path', { d: 'M9 8.5h6l1.5 5-1.8.6-1-3.1V21h-2.1v-5h-1.2v5H8.3V11l-1 3.1-1.8-.6L9 8.5z', fill: 'currentColor' }));
+    }
+    card.appendChild(ico);
+    var meta = el('div', 'cp-loco-meta');
+    meta.appendChild(el('div', 'cp-loco-state', isSeated ? 'SEATED' : (k === 'EVA' ? 'EVA' : 'ON FOOT')));
+    meta.appendChild(el('div', 'cp-loco-sub', [crewRole, operatorMode ? prettyEnum(operatorMode) : ''].filter(Boolean).join(' · ') || (isSeated ? 'In Seat' : 'Infantry')));
+    card.appendChild(meta);
+    return card;
+  }
+
+  /** Structured Location Grid: System, Planet/Star, Location, Armistice. */
+  function makeLocationBlock(pl) {
+    var grid = el('div', 'cp-loc-grid');
+    var sys = pl.system || '–';
+    var planet = pl.planet || '–';
+    var loc = pl.sublocation || (!pl.system && pl.location ? pl.location : '–');
+    var arm = typeof pl.armistice === 'boolean' ? (pl.armistice ? 'Armistice' : 'Open / Hostile') : '–';
+    [
+      ['SYSTEM', sys, ''],
+      ['PLANET / STAR', planet, ''],
+      ['LOCATION', loc, ''],
+      ['ARMISTICE', arm, typeof pl.armistice === 'boolean' ? (pl.armistice ? 'ok' : 'bad') : ''],
+    ].forEach(function (item) {
+      var cell = el('div', 'cp-loc-cell');
+      cell.appendChild(el('div', 'cp-stat-k', item[0]));
+      var v = el('div', 'cp-loc-val' + (item[2] === 'ok' ? ' ok' : item[2] === 'bad' ? ' bad' : ''), item[1]);
+      v.title = item[1];
+      cell.appendChild(v);
+      grid.appendChild(cell);
+    });
+    return grid;
+  }
+
+  /** Medical Bio-Vitals card body with live ECG heart rate monitor & medical stats. */
+  function buildMedicalBody(body, vit) {
+    var vitGrid = el('div', 'tg-dials');
+    vitGrid.appendChild(makeGauge('HEALTH', vit.health, '%'));
+    vitGrid.appendChild(makeGauge('OXYGEN', vit.oxygen, '%'));
+    vitGrid.appendChild(makeGauge('HUNGER', vit.hunger, '%'));
+    vitGrid.appendChild(makeGauge('THIRST', vit.thirst, '%'));
+    body.appendChild(vitGrid);
+
+    var bpm = vit.heart_rate;
+    var hzLabel = !ok(bpm) ? 'NO SIGNAL' : bpm < 50 ? 'BRADY' : bpm <= 100 ? 'SINUS NORMAL' : bpm <= 140 ? 'TACHY' : 'CRITICAL';
+    var hzTone = !ok(bpm) ? '' : bpm <= 100 ? '' : bpm <= 140 ? 'warn' : 'bad';
+    ecgState.bpm = ok(bpm) && bpm > 0 ? bpm : 0;
+    ecgState.color = hzTone === 'bad' ? '#ff4d5e' : hzTone === 'warn' ? '#e2a43b' : '#00e5a8';
+    ensureEcgLoop();
+
+    var ecgBox = el('div', 'cp-ecg-box');
+    var eHead = el('div', 'cp-ecg-head');
+    eHead.appendChild(el('span', 'cp-stat-k', 'ECG · ' + hzLabel));
+    eHead.appendChild(el('span', 'cp-ecg-bpm ' + hzTone, ok(bpm) ? fmt(bpm, 0) + ' BPM' : '– BPM'));
+    ecgBox.appendChild(eHead);
+    ecgBox.appendChild(ecgCanvas);
+    body.appendChild(ecgBox);
+
+    var medRow = el('div', 'cp-med-grid');
+    [
+      ['BODY TEMP', ok(vit.body_temp) ? fmt(vit.body_temp, 1) + ' °C' : '–'],
+      ['INTOX', ok(vit.intox) ? (vit.intox <= 0 ? '0.0' : fmt(vit.intox, 1)) : '–'],
+      ['RADIATION', ok(vit.radiation) ? fmt(vit.radiation, 2) : '0.00'],
+    ].forEach(function (m) {
+      var p = el('div', 'cp-med-pill');
+      p.appendChild(el('div', 'cp-stat-k', m[0]));
+      p.appendChild(el('div', 'cp-stat-v', m[1]));
+      medRow.appendChild(p);
+    });
+    body.appendChild(medRow);
+  }
+
+  function makeGMeter(gCur, gMax) {
+    var box = el('div', 'cp-gmeter');
+    var s = svg('svg', { viewBox: '0 0 200 105' });
+    var top = svg('text', { x: 192, y: 12, 'text-anchor': 'end', fill: '#e2a43b', 'font-size': '10', 'font-family': 'monospace' });
+    top.textContent = 'PEAK ' + (ok(gMax) ? fmt(gMax, 1) : '–');
+    s.appendChild(top);
+    var lbl = svg('text', { x: 8, y: 12, fill: '#8696a8', 'font-size': '10', 'font-family': 'monospace' });
+    lbl.textContent = 'G-FORCE';
+    s.appendChild(lbl);
+
+    var r = 36, cx = 100, cy = 62;
+    var gArc = function (deg1, deg2) {
+      var a1 = deg1 * Math.PI / 180, a2 = deg2 * Math.PI / 180;
+      return 'M' + (cx + r * Math.cos(a1)).toFixed(1) + ' ' + (cy + r * Math.sin(a1)).toFixed(1) +
+        ' A' + r + ' ' + r + ' 0 ' + (deg2 - deg1 > 180 ? 1 : 0) + ' 1 ' +
+        (cx + r * Math.cos(a2)).toFixed(1) + ' ' + (cy + r * Math.sin(a2)).toFixed(1);
     };
+    s.appendChild(svg('path', { d: gArc(145, 395), fill: 'none', stroke: '#1d2838', 'stroke-width': 7, 'stroke-linecap': 'round' }));
+    var norm = ok(gCur) ? Math.max(0, Math.min(1, (gCur + 3) / 12)) : 0;
+    var endDeg = 145 + norm * 250;
+    if (norm > 0.01) {
+      var strokeCol = gCur > 7 ? '#ff4d5e' : gCur > 4.5 ? '#e2a43b' : '#00e5a8';
+      s.appendChild(svg('path', { d: gArc(145, endDeg), fill: 'none', stroke: strokeCol, 'stroke-width': 7, 'stroke-linecap': 'round' }));
+    }
+    var valT = svg('text', { x: 100, y: 65, 'text-anchor': 'middle', fill: '#e2a43b', 'font-size': '18', 'font-weight': '700', 'font-family': 'monospace' });
+    valT.textContent = ok(gCur) ? fmt(gCur, 1) : '0.0';
+    var gT = svg('text', { x: 100, y: 79, 'text-anchor': 'middle', fill: '#8696a8', 'font-size': '9', 'font-family': 'monospace' });
+    gT.textContent = 'G';
+    s.appendChild(valT); s.appendChild(gT);
+    box.appendChild(s);
+
+    if (gHistory.length > 1) {
+      var sp = svg('svg', { viewBox: '0 0 200 32' });
+      var pts = gHistory.map(function (v, idx) {
+        var x = (idx / (MAX_GHIST - 1)) * 200;
+        var y = 29 - Math.max(0, Math.min(1, (v + 2) / 12)) * 26;
+        return x.toFixed(1) + ',' + y.toFixed(1);
+      }).join(' ');
+      sp.appendChild(svg('polyline', { points: pts, fill: 'none', stroke: '#e2a43b', 'stroke-width': 1.5 }));
+      box.appendChild(sp);
+    }
+    return box;
   }
 
-  function makeInst(label, unit) {
-    var root = el('div', 'fl-inst');
-    root.appendChild(el('div', 'fl-inst-l', label));
-    var row = el('div', 'fl-inst-v');
-    var num = el('span', 'fl-inst-num', '–');
-    row.appendChild(num);
-    if (unit) row.appendChild(el('span', 'fl-inst-u', unit));
-    root.appendChild(row);
-    return { root: root, num: num };
-  }
+  function renderFlightLayout(root, payload) {
+    var fl = payload.flight || {}, st = payload.state || {}, pl = payload.player || {};
+    var ship = fl.ship || {}, f = ship.flight || {}, boost = f.boost || {}, q = ship.quantum || {};
+    var actor = st.actor || {}, vit = actor.vitals || {}, env = actor.env || {};
+    var wpn = st.weapons || {}, ff = st.ff || {};
 
-  function build(host) {
-    var wrap = el('div', 'fl-wrap');
+    var grid = el('div', 'cockpit-grid');
+    var c1 = el('div', 'cockpit-col'), c2 = el('div', 'cockpit-col'), c3 = el('div', 'cockpit-col'), c4 = el('div', 'cockpit-col');
+    grid.appendChild(c1); grid.appendChild(c2); grid.appendChild(c3); grid.appendChild(c4);
 
-    // Empty / non-pilot notice
-    var note = el('div', 'notice fl-note', '');
-    note.hidden = true;
-    wrap.appendChild(note);
-
-    // Header bar
-    var head = el('section', 'card fl-head');
-    var hLeft = el('div', 'fl-ship-id');
-    var maker = el('div', 'tg-eyebrow', 'Flight Deck');
-    var shipName = el('div', 'fl-ship-name', 'No vehicle controlled');
-    var shipMeta = el('div', 'fl-ship-meta');
-    var modeBadge = el('span', 'tg-badge tone-dim', 'Mode: –');
-    var seatBadge = el('span', 'tg-badge tone-dim', '');
-    seatBadge.hidden = true;
-    var landBadge = el('span', 'tg-badge tone-dim', '');
-    landBadge.hidden = true;
-    shipMeta.appendChild(modeBadge); shipMeta.appendChild(seatBadge); shipMeta.appendChild(landBadge);
-    hLeft.appendChild(maker); hLeft.appendChild(shipName); hLeft.appendChild(shipMeta);
-
-    var hRight = el('div', 'fl-head-actions');
-    var quick = el('div', 'fl-quick');
-    quick.appendChild(makeActionBtn('SCM', 'v_master_mode_set_scm'));
-    quick.appendChild(makeActionBtn('Stealth', 'v_master_mode_set_stealth'));
-    quick.appendChild(makeActionBtn('Ping', 'v_invoke_ping', 'fl-act-gold'));
-    quick.appendChild(makeActionBtn('Reset G-Max', 'v_ifcs_reset_gmeter_max'));
-    var autoLbl = el('label', 'check small fl-auto');
-    var autoChk = el('input');
-    autoChk.type = 'checkbox';
-    autoChk.checked = autoSwitch;
-    autoChk.addEventListener('change', function () {
-      autoSwitch = autoChk.checked;
-      try { localStorage.setItem(AUTO_KEY, autoSwitch ? '1' : '0'); } catch { /* ignore */ }
+    // ---- COL 1: VEHICLE INFO, THRUSTER BOOST, VEHICLE FUEL, FLIGHT INSTRUMENTS ----
+    var vCard = makeCard('VEHICLE INFO', 'vinfo');
+    var scr = el('div', 'cp-ship-screen');
+    scr.appendChild(el('div', 'cp-ship-title', ship.name || ship.class_name || 'NO VEHICLE'));
+    scr.appendChild(el('div', 'cp-ship-sub', [ship.manufacturer, ship.type, ok(ship.hull) ? 'HULL ' + fmt(ship.hull, 0) + '%' : '', ok(ship.shields) ? 'SHLD ' + fmt(ship.shields, 0) + '%' : ''].filter(Boolean).join(' · ') || 'Waiting for vehicle telemetry'));
+    var pills = el('div', 'cp-ship-pills');
+    [
+      ['GEAR', f.gear === 'DEPLOYED', 'v_toggle_landing_system'],
+      ['VTOL', f.vtol === 'DEPLOYED', 'v_vtol_toggle'],
+      ['XFRM', f.transformation === 'DEPLOYED', 'v_transform_toggle'],
+      ['DOOR', ship.doorsOpen === 'OPENED', 'v_toggle_all_doors'],
+      ['LOCK', ship.doorsLock === 'LOCKED', 'v_toggle_all_doorlocks'],
+      ['LAMP', f.assist && f.assist.flight_light_amplification, 'v_light_amplification_toggle'],
+      ['LGHT', ship.lights, 'v_lights'],
+    ].forEach(function (m) {
+      var b = el('button', 'cp-mini-pill' + (m[1] ? ' on' : ''), m[0]);
+      b.type = 'button';
+      b.addEventListener('click', function () { trigger(m[2]); });
+      pills.appendChild(b);
     });
-    autoLbl.appendChild(autoChk);
-    autoLbl.appendChild(document.createTextNode('Auto-open in pilot seat'));
-    var feedback = el('span', 'fl-feedback tone-dim');
-    feedback.hidden = true;
-    hRight.appendChild(quick); hRight.appendChild(autoLbl); hRight.appendChild(feedback);
-    head.appendChild(hLeft); head.appendChild(hRight);
-    wrap.appendChild(head);
+    scr.appendChild(pills);
+    vCard.body.appendChild(scr);
+    c1.appendChild(vCard.card);
 
-    // Annunciators strip
-    var annCard = el('div', 'fl-anns');
-    var anns = {};
-    ANN_KEYS.forEach(function (k) {
-      var a = el('div', 'fl-ann tone-dim');
-      a.appendChild(el('i', 'fl-ann-led'));
-      a.appendChild(el('b', '', k));
-      anns[k] = a;
-      annCard.appendChild(a);
+    var bCard = makeCard('THRUSTER BOOST', 'boost');
+    bCard.body.appendChild(makeSegBar('OUTPUT', boost.output, 'on', ok(boost.output) ? fmt(boost.output / 100, 2) : '0.00'));
+    bCard.body.appendChild(makeSegBar('RESERVES', boost.reserves, boost.reserves < 25 ? 'red' : 'on', ok(boost.reserves) ? fmt(boost.reserves / 100, 2) : '0.00'));
+    var bRow = el('div', 'cp-cm-grid');
+    var bEng = el('div', 'cp-stat-box'); bEng.appendChild(el('div', 'cp-stat-k', 'BOOST')); bEng.appendChild(el('div', 'cp-stat-v', boost.engaged ? 'ENGAGED' : 'OFF'));
+    var bCrit = el('div', 'cp-stat-box'); bCrit.appendChild(el('div', 'cp-stat-k', 'CRIT')); bCrit.appendChild(el('div', 'cp-stat-v', boost.critical ? 'YES' : 'NO'));
+    bRow.appendChild(bEng); bRow.appendChild(bCrit);
+    bCard.body.appendChild(bRow);
+    c1.appendChild(bCard.card);
+
+    var fCard = makeCard('VEHICLE FUEL', 'fuel');
+    fCard.body.appendChild(makeSegBar('H2 FUEL', f.fuelH2, 'on'));
+    fCard.body.appendChild(makeSegBar('Q FUEL', f.fuelQT, f.fuelQT < 15 ? 'red' : 'on'));
+    c1.appendChild(fCard.card);
+
+    var iCard = makeCard('FLIGHT INSTRUMENTS', 'inst');
+    var iGrid = el('div', 'cp-cm-grid');
+    [
+      ['HDG', ok(f.heading) ? fmt(f.heading, 1) + '°' : '–'],
+      ['SPEED', ok(f.speed) ? fmt(f.speed, 0) + ' m/s' : '–'],
+      ['ALT', ok(f.altitude) ? fmt(f.altitude, 0) + ' m' : '–'],
+      ['R-ALT', ok(f.radarAltitude) ? fmt(f.radarAltitude, 0) + ' m' : '–'],
+      ['VSI', ok(f.vspeed) ? fmt(f.vspeed, 1) + ' m/s' : '–'],
+      ['Q-DRIVE', q.state ? prettyEnum(q.state) : 'OFF'],
+    ].forEach(function (item) {
+      var box = el('div', 'cp-stat-box');
+      box.appendChild(el('div', 'cp-stat-k', item[0]));
+      box.appendChild(el('div', 'cp-stat-v', item[1]));
+      iGrid.appendChild(box);
     });
-    wrap.appendChild(annCard);
-
-    // Instruments + Quantum/Shields Row
-    var topGrid = el('div', 'fl-top-grid');
-
-    // Instruments Card
-    var instCard = el('section', 'card fl-card');
-    instCard.appendChild(el('h3', 'fl-sec', 'Flight instruments'));
-    var heroRow = el('div', 'fl-hero-row');
-    var spdBox = el('div', 'fl-hero');
-    spdBox.appendChild(el('div', 'fl-inst-l', 'Speed'));
-    var spdVal = el('div', 'fl-hero-v', '–');
-    spdVal.appendChild(el('small', '', 'm/s'));
-    var spdNum = spdVal.firstChild;
-    spdBox.appendChild(spdVal);
-
-    var hdgBox = el('div', 'fl-hero');
-    hdgBox.appendChild(el('div', 'fl-inst-l', 'Heading'));
-    var hdgNum = el('div', 'fl-hero-v', '–');
-    var compass = el('div', 'fl-compass');
-    var compassMarker = el('span', 'fl-compass-pin');
-    compass.appendChild(compassMarker);
-    hdgBox.appendChild(hdgNum); hdgBox.appendChild(compass);
-
-    var gBox = el('div', 'fl-hero');
-    gBox.appendChild(el('div', 'fl-inst-l', 'G-Force'));
-    var gNum = el('div', 'fl-hero-v', '–');
-    var gMaxEl = el('div', 'fl-sub-num', 'Peak: –');
-    gBox.appendChild(gNum); gBox.appendChild(gMaxEl);
-    heroRow.appendChild(spdBox); heroRow.appendChild(hdgBox); heroRow.appendChild(gBox);
-
-    var instRow = el('div', 'fl-inst-row');
-    var iAlt = makeInst('Altitude', '');
-    var iRAlt = makeInst('Radar alt', '');
-    var iVsi = makeInst('Vertical', 'm/s');
-    var iAir = makeInst('Air density', 'kg/m³');
-    instRow.appendChild(iAlt.root); instRow.appendChild(iRAlt.root); instRow.appendChild(iVsi.root); instRow.appendChild(iAir.root);
-
-    var fuelRow = el('div', 'fl-fuel-row');
-    var bH2 = makeBar('Hydrogen fuel', 'gold');
-    var bQT = makeBar('Quantum fuel', 'cool');
-    var bBoost = makeBar('Boost reserves', 'ok');
-    fuelRow.appendChild(bH2.root); fuelRow.appendChild(bQT.root); fuelRow.appendChild(bBoost.root);
-
-    instCard.appendChild(heroRow); instCard.appendChild(instRow); instCard.appendChild(fuelRow);
-
-    // Quantum & Shields Card
-    var qsCard = el('section', 'card fl-card');
-    qsCard.appendChild(el('h3', 'fl-sec', 'Quantum & shields'));
-    var qtBox = el('div', 'fl-qt');
-    var qtHead = el('div', 'fl-qt-head');
-    var qtState = el('span', 'tg-badge tone-dim', 'QT: –');
-    var qtDest = el('span', 'fl-qt-dest', 'No destination');
-    qtHead.appendChild(qtState); qtHead.appendChild(qtDest);
-    var qtMeta = el('div', 'fl-qt-meta');
-    var qtEta = el('span', '', 'ETA: –');
-    var qtDist = el('span', '', 'Dist: –');
-    qtMeta.appendChild(qtEta); qtMeta.appendChild(qtDist);
-    var qtBars = el('div', 'fl-qt-bars');
-    var bSpool = makeBar('Spool', 'gold');
-    var bCalib = makeBar('Calibration', 'cool');
-    qtBars.appendChild(bSpool.root); qtBars.appendChild(bCalib.root);
-    qtBox.appendChild(qtHead); qtBox.appendChild(qtMeta); qtBox.appendChild(qtBars);
-
-    var hullBar = makeBar('Hull integrity', 'ok');
-    var shldBar = makeBar('Shields overall', 'cool');
-    var facesWrap = el('div', 'fl-faces');
-    var faceNames = ['Front', 'Back', 'Left', 'Right'];
-    var faces = faceNames.map(function (nm) {
-      var d = el('div', 'fl-face tone-dim');
-      d.appendChild(el('span', 'fl-face-l', nm));
-      var v = el('span', 'fl-face-v', '–');
-      d.appendChild(v);
-      facesWrap.appendChild(d);
-      return { root: d, val: v };
-    });
-    qsCard.appendChild(qtBox); qsCard.appendChild(hullBar.root); qsCard.appendChild(shldBar.root); qsCard.appendChild(facesWrap);
-
-    topGrid.appendChild(instCard); topGrid.appendChild(qsCard);
-    wrap.appendChild(topGrid);
-
-    // Controls Grid: Systems & Power + IFCS
-    var ctrlGrid = el('div', 'fl-ctrl-grid');
-
-    var sysCard = el('section', 'card fl-card');
-    var sysHead = el('div', 'tg-head');
-    sysHead.appendChild(el('h3', 'fl-sec', 'Systems & power'));
-    var xformBtns = el('div', 'fl-xform');
-    xformBtns.appendChild(makeActionBtn('Deploy', 'v_transform_deploy', 'small-btn'));
-    xformBtns.appendChild(makeActionBtn('Retract', 'v_transform_retract', 'small-btn'));
-    sysHead.appendChild(xformBtns);
-    var sysGrid = el('div', 'fl-tgl-grid');
-    var sysToggles = SYSTEMS.map(function (d) { var t = makeToggleBtn(d); sysGrid.appendChild(t.btn); return t; });
-    sysCard.appendChild(sysHead); sysCard.appendChild(sysGrid);
-
-    var ifcsCard = el('section', 'card fl-card');
-    ifcsCard.appendChild(el('h3', 'fl-sec', 'IFCS flight assist'));
-    var ifcsGrid = el('div', 'fl-tgl-grid');
-    var ifcsToggles = IFCS.map(function (d) { var t = makeToggleBtn(d); ifcsGrid.appendChild(t.btn); return t; });
-    ifcsCard.appendChild(ifcsGrid);
-
-    ctrlGrid.appendChild(sysCard); ctrlGrid.appendChild(ifcsCard);
-    wrap.appendChild(ctrlGrid);
-
-    // Weapons Controls Card
-    var wpnCard = el('section', 'card fl-card');
-    var wpnHead = el('div', 'tg-head');
-    wpnHead.appendChild(el('h3', 'fl-sec', 'Weapons & countermeasures'));
-    var cmRow = el('div', 'fl-cm-row');
-    var presetChip = el('span', 'tg-chip', '');
-    presetChip.hidden = true;
-    var decoyChip = el('span', 'tg-badge tone-gold', 'Decoy: –');
-    var noiseChip = el('span', 'tg-badge tone-cool', 'Noise: –');
-    cmRow.appendChild(presetChip); cmRow.appendChild(decoyChip); cmRow.appendChild(noiseChip);
-    wpnHead.appendChild(cmRow);
-    var wpnGrid = el('div', 'fl-tgl-grid fl-tgl-wpn');
-    var wpnToggles = WPN_TOGGLES.map(function (d) { var t = makeToggleBtn(d); wpnGrid.appendChild(t.btn); return t; });
-    var wpnList = el('div', 'fl-wpn-list');
-    wpnCard.appendChild(wpnHead); wpnCard.appendChild(wpnGrid); wpnCard.appendChild(wpnList);
-    wrap.appendChild(wpnCard);
-
-    host.textContent = '';
-    host.appendChild(wrap);
-
-    return {
-      root: wrap, note: note, maker: maker, shipName: shipName,
-      modeBadge: modeBadge, seatBadge: seatBadge, landBadge: landBadge, feedback: feedback,
-      anns: anns, spdNum: spdNum, hdgNum: hdgNum, compassMarker: compassMarker, gNum: gNum, gMaxEl: gMaxEl,
-      iAlt: iAlt, iRAlt: iRAlt, iVsi: iVsi, iAir: iAir,
-      bH2: bH2, bQT: bQT, bBoost: bBoost,
-      qtState: qtState, qtDest: qtDest, qtEta: qtEta, qtDist: qtDist, bSpool: bSpool, bCalib: bCalib,
-      hullBar: hullBar, shldBar: shldBar, faces: faces,
-      sysToggles: sysToggles, ifcsToggles: ifcsToggles, wpnToggles: wpnToggles,
-      presetChip: presetChip, decoyChip: decoyChip, noiseChip: noiseChip, wpnList: wpnList
-    };
-  }
-
-  function render(host, flight, connected) {
-    lastConnected = !!connected;
-    if (!host) return;
-    if (!ui || ui.root.parentNode !== host) ui = build(host);
-
-    var tabDot = document.getElementById('flightDot');
-    var isPilot = !!(connected && flight && flight.isPilot);
-    if (tabDot) tabDot.hidden = !isPilot;
-
-    // Optional auto-switch ONLY on rising edge of entering a pilot seat
-    if (autoSwitch && isPilot && !lastIsPilot) {
-      var btn = document.querySelector('.tab[data-tab=flight]');
-      if (btn && !btn.classList.contains('active')) btn.click();
+    iCard.body.appendChild(iGrid);
+    if (q.destination || ok(q.etaSeconds)) {
+      var qInfo = el('div', 'cp-stat-box');
+      qInfo.appendChild(el('div', 'cp-stat-k', 'QUANTUM TARGET'));
+      qInfo.appendChild(el('div', 'cp-stat-v', (q.destination || 'Locked') + (ok(q.remainingDistanceM) ? ' · ' + fmtDist(q.remainingDistanceM) : '') + (ok(q.etaSeconds) ? ' · ' + fmtEta(q.etaSeconds) : '')));
+      iCard.body.appendChild(qInfo);
     }
-    lastIsPilot = isPilot;
+    c1.appendChild(iCard.card);
 
-    var s = flight && flight.ship;
-    if (!connected) {
-      ui.note.hidden = false;
-      ui.note.textContent = 'Waiting for Star Citizen. Connect to enable live flight instruments and cockpit toggle buttons (one click sends one action).';
-    } else if (!s) {
-      ui.note.hidden = false;
-      ui.note.textContent = 'You are not controlling a vehicle right now. Sit in a pilot seat to light up live instruments and controls.';
-    } else if (!isPilot) {
-      ui.note.hidden = false;
-      ui.note.textContent = 'You are seated as ' + prettyEnum(flight.crewRole || 'crew') + ' (not pilot). Some ship controls may be unavailable.';
-    } else {
-      ui.note.hidden = true;
-    }
-
-    // Header
-    ui.maker.textContent = (s && s.manufacturer) || 'Flight Deck';
-    ui.shipName.textContent = (s && s.name) || 'No vehicle controlled';
-    if (s && s.masterMode) {
-      var mmTone = s.masterMode === 'SCM' ? 'warn' : s.masterMode === 'STEALTH' ? 'cool' : 'ok';
-      ui.modeBadge.className = 'tg-badge tone-' + mmTone;
-      ui.modeBadge.textContent = s.masterMode + (s.masterSpooled === false ? ' · Spooling' : '');
-    } else {
-      ui.modeBadge.className = 'tg-badge tone-dim';
-      ui.modeBadge.textContent = 'Mode: –';
-    }
-    if (flight && flight.seatName) {
-      ui.seatBadge.hidden = false;
-      ui.seatBadge.className = 'tg-badge tone-' + (isPilot ? 'gold' : 'dim');
-      ui.seatBadge.textContent = prettyEnum(flight.seatName);
-    } else ui.seatBadge.hidden = true;
-
-    var fl = (s && s.flight) || {};
-    if (typeof fl.isLanded === 'boolean') {
-      ui.landBadge.hidden = false;
-      ui.landBadge.className = 'tg-badge tone-' + (fl.isLanded ? 'ok' : 'cool');
-      ui.landBadge.textContent = fl.isLanded ? 'Landed' : 'Airborne';
-    } else ui.landBadge.hidden = true;
-
-    // Annunciators
-    var warn = (s && s.warnings) || {};
-    ANN_KEYS.forEach(function (k) {
-      var st = warn[k], a = ui.anns[k];
-      var cls = 'fl-ann tone-dim';
-      if (st) {
-        if (/^MAJOR/.test(st)) cls = 'fl-ann tone-bad';
-        else if (/^MINOR/.test(st)) cls = 'fl-ann tone-warn';
-        else if (st === 'NOMINAL') cls = 'fl-ann tone-ok';
-        if (/FLASHING/.test(st)) cls += ' fl-blink';
-      }
-      a.className = cls;
-      a.title = k + ': ' + prettyEnum(st || 'UNSPECIFIED');
+    // ---- COL 2: ANNUNCIATORS, G-METER, IFCS TOGGLES ----
+    var aCard = makeCard('ANNUNCIATORS', 'ann');
+    var aGrid = el('div', 'cp-ann-grid');
+    var warnMap = ship.warnings || {};
+    ['PWR', 'WPN', 'THR', 'SHLD', 'COOL', 'QDRV', 'RADR', 'PROX', 'HIT', 'MISL'].forEach(function (k) {
+      var v = warnMap[k] || '';
+      var cls = 'cp-ann';
+      if (v === 'NOMINAL' || v === 'OK') cls += ' ok';
+      else if (v === 'MINOR_ON' || v === 'WARNING') cls += ' warn';
+      else if (v === 'MAJOR_ON' || v === 'CRITICAL') cls += ' bad';
+      aGrid.appendChild(el('div', cls, k));
     });
+    aCard.body.appendChild(aGrid);
+    c2.appendChild(aCard.card);
 
-    // Instruments
-    ui.spdNum.textContent = ok(fl.speed) ? fmt(fl.speed, 0) : '–';
-    if (ok(fl.heading)) {
-      var h = ((fl.heading % 360) + 360) % 360;
-      ui.hdgNum.textContent = fmt(h, 0) + '°';
-      ui.compassMarker.style.left = ((h / 360) * 100).toFixed(1) + '%';
-      ui.compassMarker.hidden = false;
-    } else {
-      ui.hdgNum.textContent = '–';
-      ui.compassMarker.hidden = true;
-    }
-    ui.gNum.textContent = ok(fl.gCurrent) ? fmt(fl.gCurrent, 1) + ' G' : '–';
-    ui.gMaxEl.textContent = 'Peak: ' + (ok(fl.gMax) ? fmt(fl.gMax, 1) + ' G' : '–');
+    var gCard = makeCard('G-METER', 'gmeter');
+    gCard.body.appendChild(makeGMeter(f.gCurrent, f.gMax));
+    c2.appendChild(gCard.card);
 
-    ui.iAlt.num.textContent = fmtDist(fl.altitude);
-    ui.iRAlt.num.textContent = fmtDist(fl.radarAltitude);
-    ui.iVsi.num.textContent = ok(fl.vspeed) ? (fl.vspeed > 0 ? '+' : '') + fmt(fl.vspeed, 1) : '–';
-    ui.iAir.num.textContent = ok(fl.airDensity) ? fmt(fl.airDensity, 2) : '–';
-
-    ui.bH2.update(ok(fl.fuelH2) ? fmt(fl.fuelH2, 0) + '%' : '–', fl.fuelH2 || 0, ok(fl.fuelH2) && fl.fuelH2 < 20 ? 'bad' : 'gold');
-    ui.bQT.update(ok(fl.fuelQT) ? fmt(fl.fuelQT, 0) + '%' : '–', fl.fuelQT || 0, ok(fl.fuelQT) && fl.fuelQT < 20 ? 'bad' : 'cool');
-    if (fl.boost) {
-      var bt = fl.boost.critical ? 'bad' : fl.boost.engaged ? 'warn' : 'ok';
-      var bTxt = (ok(fl.boost.reserves) ? fmt(fl.boost.reserves, 0) + '%' : '–') + (fl.boost.engaged ? ' · Active' : fl.boost.critical ? ' · Critical' : '');
-      ui.bBoost.update(bTxt, fl.boost.reserves || 0, bt);
-    } else ui.bBoost.update('–', 0, 'dim');
-
-    // Quantum & Shields
-    var qt = s && s.quantum;
-    if (qt) {
-      var qTone = qt.state === 'TRAVELING' ? 'ok' : qt.state === 'ALIGNING' ? 'warn' : qt.state === 'COOLDOWN' ? 'warn' : qt.state === 'IDLE' ? 'cool' : 'dim';
-      ui.qtState.className = 'tg-badge tone-' + qTone;
-      ui.qtState.textContent = 'QT: ' + prettyEnum(qt.state || 'OFF');
-      ui.qtDest.textContent = qt.destination || 'No destination';
-      ui.qtEta.textContent = 'ETA: ' + fmtEta(qt.etaSeconds);
-      ui.qtDist.textContent = 'Dist: ' + fmtDist(qt.remainingDistanceM);
-      ui.bSpool.update(ok(qt.spool) ? fmt(qt.spool, 0) + '%' : '–', qt.spool || 0, 'gold');
-      ui.bCalib.update(ok(qt.calibration) ? fmt(qt.calibration, 0) + '%' : '–', qt.calibration || 0, 'cool');
-    } else {
-      ui.qtState.className = 'tg-badge tone-dim'; ui.qtState.textContent = 'QT: –';
-      ui.qtDest.textContent = 'No quantum drive';
-      ui.qtEta.textContent = 'ETA: –'; ui.qtDist.textContent = 'Dist: –';
-      ui.bSpool.update('–', 0, 'dim'); ui.bCalib.update('–', 0, 'dim');
-    }
-
-    var hull = s && s.hull;
-    ui.hullBar.update(ok(hull) ? fmt(hull, 0) + '%' : '–', hull || 0, ok(hull) ? (hull < 30 ? 'bad' : hull < 60 ? 'warn' : 'ok') : 'dim');
-    var shld = s && s.shields;
-    ui.shldBar.update(ok(shld) ? fmt(shld, 0) + '%' : '–', shld || 0, ok(shld) ? (shld < 25 ? 'bad' : shld < 55 ? 'warn' : 'cool') : 'dim');
-
-    var sf = (s && s.shieldFaces) || [];
-    ui.faces.forEach(function (f, i) {
-      var val = sf[i];
-      if (!ok(val)) { f.root.className = 'fl-face tone-dim'; f.val.textContent = '–'; return; }
-      f.root.className = 'fl-face tone-' + (val < 25 ? 'bad' : val < 55 ? 'warn' : 'cool');
-      f.val.textContent = fmt(val, 0) + '%';
+    var ifcsCard = makeCard('IFCS TOGGLES', 'ifcs');
+    var ifcsGrid = el('div', 'cp-tgl-grid');
+    var assist = f.assist || {};
+    [
+      ['Coupled', 'ifcs_coupled', 'v_ifcs_vector_decoupling_toggle'],
+      ['ESP', 'ifcs_esp', 'v_ifcs_toggle_esp'],
+      ['Grav Comp', 'ifcs_gravity_compensation', 'v_ifcs_gravity_compensation_toggle'],
+      ['G-Safe', 'ifcs_g_safe', 'v_ifcs_toggle_gforce_safety'],
+      ['Cruise', 'ifcs_cruise_mode', 'v_ifcs_throttle_swap_mode'],
+      ['Speed Limit', 'ifcs_speed_limiter', 'v_ifcs_speed_limiter_toggle'],
+      ['Prox Assist', 'ifcs_proximity_assist', 'v_ifcs_proximity_assist_toggle'],
+      ['Stability', 'ifcs_stability', 'v_ifcs_stability_toggle'],
+      ['Core', 'ifcs_core', 'v_ifcs_core_toggle'],
+      ['Wind Comp', 'ifcs_wind_compensation', 'v_ifcs_wind_compensation_toggle'],
+      ['Cmd Behav', 'ifcs_command_behaviour', 'v_ifcs_command_toggle'],
+    ].forEach(function (it) {
+      var stVal = assist[it[1]];
+      var cls = 'cp-tgl' + (stVal === 'ACTIVE' ? ' on' : stVal === 'ENABLED' ? ' armed' : '');
+      var b = el('button', cls);
+      b.type = 'button';
+      b.appendChild(el('span', 'cp-dot'));
+      b.appendChild(el('span', '', it[0]));
+      b.addEventListener('click', function () { trigger(it[2]); });
+      ifcsGrid.appendChild(b);
     });
+    ifcsCard.body.appendChild(ifcsGrid);
+    c2.appendChild(ifcsCard.card);
 
-    // Systems toggles
-    ui.sysToggles.forEach(function (t) {
-      var r = s ? t.def.read(s) : ['dim', '–'];
-      t.btn.className = 'fl-tgl tone-' + r[0];
-      t.st.textContent = r[1];
-      t.btn.disabled = !connected;
+    // ---- COL 3: POWER, FORCE FEEDBACK, MEDICAL BIO-VITALS ----
+    var pCard = makeCard('POWER', 'power');
+    var pGrid = el('div', 'cp-tgl-grid');
+    var pwr = ship.power || {};
+    [
+      ['Powerplants', 'powerplants', 'v_power_toggle'],
+      ['Engines', 'engines', 'v_power_toggle_thrusters'],
+      ['Weapons', 'weapons', 'v_power_toggle_weapons'],
+      ['Coolers', 'coolers', 'v_power_toggle_coolers'],
+      ['Life Support', 'life_support', null],
+      ['Gravity Gen', 'gravity_generator', null],
+      ['Sensors', 'sensors', null],
+      ['Shield Gen', 'shield_generators', 'v_power_toggle_shields'],
+    ].forEach(function (it) {
+      var on = !!pwr[it[1]];
+      var b = el('button', 'cp-tgl' + (on ? ' on' : ''));
+      b.type = 'button';
+      b.appendChild(el('span', 'cp-dot'));
+      b.appendChild(el('span', '', it[0]));
+      if (it[2]) b.addEventListener('click', function () { trigger(it[2]); });
+      pGrid.appendChild(b);
     });
-
-    // IFCS toggles
-    var ast = (fl && fl.assist) || {};
-    ui.ifcsToggles.forEach(function (t) {
-      var r = s ? stateFromAvail(ast[t.def.key]) : ['dim', '–'];
-      t.btn.className = 'fl-tgl tone-' + r[0];
-      t.st.textContent = r[1];
-      t.btn.disabled = !connected;
+    pCard.body.appendChild(pGrid);
+    var fcRow = el('div', 'cp-tgl-grid');
+    [
+      ['All Power', 'v_power_toggle', !!pwr.powerplants],
+      ['Flight Ready', 'v_flightready', !!(pwr.powerplants && pwr.engines)],
+      ['Quantum', 'v_quantum_toggle', q.state && q.state !== 'OFF'],
+      ['Radar Ping', 'v_scanning_radar_ping', false],
+    ].forEach(function (fc) {
+      var b = el('button', 'cp-tgl' + (fc[2] ? ' on' : ''));
+      b.type = 'button';
+      b.appendChild(el('span', 'cp-dot'));
+      b.appendChild(el('span', '', fc[0]));
+      b.addEventListener('click', function () { trigger(fc[1]); });
+      fcRow.appendChild(b);
     });
+    pCard.body.appendChild(fcRow);
+    c3.appendChild(pCard.card);
 
-    // Weapons
-    var wp = flight && flight.weapons;
-    var wset = (wp && wp.settings) || {};
-    ui.wpnToggles.forEach(function (t) {
-      var r = wp ? stateFromBool(wset[t.def.key], 'On', 'Off') : ['dim', '–'];
-      t.btn.className = 'fl-tgl tone-' + r[0];
-      t.st.textContent = r[1];
-      t.btn.disabled = !connected;
+    var ffCard = makeCard('FORCE FEEDBACK', 'ff');
+    [
+      ['Pitch Resist', ff.ang_x_res],
+      ['Pitch Damp', ff.ang_x_damp],
+      ['Roll Resist', ff.ang_y_res],
+      ['Roll Damp', ff.ang_y_damp],
+      ['Yaw Resist', ff.ang_z_res],
+      ['Yaw Damp', ff.ang_z_damp],
+      ['Lat. Resist', ff.lin_x_res],
+      ['Long. Resist', ff.lin_y_res],
+      ['Vert. Resist', ff.lin_z_res],
+      ['Gunfire', ff.gunfire],
+      ['Stick Shaker', ff.stick_shaker],
+    ].forEach(function (row) {
+      var r = el('div', 'cp-ff-row');
+      r.appendChild(el('span', 'muted', row[0]));
+      var tr = el('div', 'cp-ff-track'), fl2 = el('div', 'cp-ff-fill');
+      var v = ok(row[1]) ? Math.max(0, Math.min(1, row[1])) : 0;
+      fl2.style.width = (v * 100).toFixed(0) + '%';
+      tr.appendChild(fl2);
+      r.appendChild(tr);
+      r.appendChild(el('span', 'cp-ff-num', ok(row[1]) ? fmt(row[1], 2) : '0.00'));
+      ffCard.body.appendChild(r);
     });
-    if (wp && wp.presetName) {
-      ui.presetChip.hidden = false;
-      ui.presetChip.textContent = 'Preset: ' + wp.presetName;
-    } else ui.presetChip.hidden = true;
-    var cm = (wp && wp.countermeasures) || {};
-    ui.decoyChip.textContent = 'Decoy: ' + (ok(cm.decoy) ? fmt(cm.decoy, 0) : '–');
-    ui.noiseChip.textContent = 'Noise: ' + (ok(cm.noise) ? fmt(cm.noise, 0) : '–');
+    c3.appendChild(ffCard.card);
 
-    ui.wpnList.textContent = '';
-    if (wp && wp.items && wp.items.length) {
-      wp.items.forEach(function (it) {
-        var tone = it.ready ? 'ok' : it.powered ? 'gold' : 'dim';
-        var chip = el('span', 'tg-badge tone-' + tone);
-        chip.textContent = (window.TelUI && window.TelUI.weaponName ? window.TelUI.weaponName(it.name) : it.name) + ' · ' + (it.ready ? 'Ready' : it.powered ? 'Pwr' : 'Off');
-        ui.wpnList.appendChild(chip);
+    var vitCard = makeCard('MEDICAL VITALS', 'vit');
+    buildMedicalBody(vitCard.body, vit);
+    c3.appendChild(vitCard.card);
+
+    // ---- COL 4: ACTOR STATUS & LOCATION, ENVIRONMENT, WEAPONS ----
+    var asCard = makeCard('ACTOR & LOCATION', 'astat');
+    var topActor = el('div', 'cp-actor-top');
+    topActor.appendChild(makeLocoDisplay(actor.loco, fl.crewRole || actor.seat_role, fl.operatorMode));
+    topActor.appendChild(makeCrimeStatBadge(pl.crime_stat));
+    asCard.body.appendChild(topActor);
+    asCard.body.appendChild(makeLocationBlock(pl));
+    var uecBox = el('div', 'cp-stat-box');
+    uecBox.appendChild(el('div', 'cp-stat-k', 'UEC BALANCE'));
+    uecBox.appendChild(el('div', 'cp-stat-v', ok(actor.uec) ? fmt(actor.uec, 0) + ' aUEC' : '–'));
+    asCard.body.appendChild(uecBox);
+    c4.appendChild(asCard.card);
+
+    var eCard = makeCard('ENVIRONMENT', 'env');
+    var eGrid = el('div', 'cp-loc-grid');
+    [
+      ['GRAVITY', ok(env.gravity) ? fmt(env.gravity, 2) + ' G' : '–'],
+      ['PRESSURE', ok(env.pressure) ? fmt(env.pressure * 1013.25, 0) + ' hPa' : '–'],
+      ['EXT. TEMP', ok(env.outside_temp) ? fmt(env.outside_temp, 1) + ' °C' : '–'],
+      ['JURISDICTION', pl.jurisdiction || '–'],
+    ].forEach(function (item) {
+      var cell = el('div', 'cp-loc-cell');
+      cell.appendChild(el('div', 'cp-stat-k', item[0]));
+      cell.appendChild(el('div', 'cp-loc-val', item[1]));
+      eGrid.appendChild(cell);
+    });
+    eCard.body.appendChild(eGrid);
+    var atmoOk = env.breathable === true;
+    eCard.body.appendChild(el('div', 'cp-atmo-pill' + (env.breathable === false ? ' bad' : ''), env.breathable === undefined ? 'ATMO: UNKNOWN' : (atmoOk ? 'ATMO: BREATHABLE' : 'ATMO: HAZARDOUS')));
+    c4.appendChild(eCard.card);
+
+    var wCard = makeCard('WEAPONS', 'wpn');
+    wCard.body.appendChild(el('div', 'cp-stat-k', 'PRESET ' + (wpn.preset !== undefined ? wpn.preset : '0')));
+    var wItems = wpn.items || [];
+    if (wItems.length) {
+      wItems.slice(0, 4).forEach(function (w) {
+        var r = el('div', 'cp-wpn-row');
+        r.appendChild(el('span', 'cp-wpn-name', w.name || 'Weapon'));
+        var leds = el('div', 'cp-wpn-leds');
+        leds.appendChild(el('span', 'cp-sq' + (w.powered ? ' on' : '')));
+        leds.appendChild(el('span', 'cp-sq' + (w.ready ? ' warn' : '')));
+        leds.appendChild(el('span', 'cp-sq on'));
+        r.appendChild(leds);
+        wCard.body.appendChild(r);
       });
+    } else {
+      wCard.body.appendChild(el('div', 'muted small', 'No active weapons'));
     }
+    var cmGrid = el('div', 'cp-cm-grid');
+    var cm = ship.countermeasures || {};
+    var dBox = el('div', 'cp-cm-box'); dBox.appendChild(el('div', 'cp-stat-k', 'DECOY')); dBox.appendChild(el('div', 'cp-cm-val', ok(cm.decoys) ? fmt(cm.decoys, 0) : '–'));
+    var nBox = el('div', 'cp-cm-box'); nBox.appendChild(el('div', 'cp-stat-k', 'NOISE')); nBox.appendChild(el('div', 'cp-cm-val', ok(cm.noise) ? fmt(cm.noise, 0) : '–'));
+    cmGrid.appendChild(dBox); cmGrid.appendChild(nBox);
+    wCard.body.appendChild(cmGrid);
+    c4.appendChild(wCard.card);
+
+    root.appendChild(grid);
   }
 
-  window.FlightUI = { render: render };
+  var footActionsCache = null;
+  function refreshFootActions() {
+    if (footActionsCache !== null || !window.sct || !window.sct.gameActions) return;
+    footActionsCache = [];
+    window.sct.gameActions().then(function (r) {
+      if (r && r.ok && Array.isArray(r.actions)) {
+        footActionsCache = r.actions.filter(function (a) {
+          var n = String((a && (a.name || a.id || a)) || '').toLowerCase();
+          return /^(pl_|fps_|mobiglas|emote_|eva_|prone|crouch|sprint|flashlight|helmet|holster)/.test(n);
+        }).slice(0, 8);
+      }
+    }).catch(function () {});
+  }
+
+  function formatGameTime(ms) {
+    if (!ok(ms) || ms <= 0) return '–';
+    try {
+      var d = new Date(ms);
+      return d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
+    } catch { return '–'; }
+  }
+
+  function renderFootLayout(root, payload) {
+    var st = payload.state || {}, pl = payload.player || {}, fl = payload.flight || {};
+    var actor = st.actor || {}, vit = actor.vitals || {}, env = actor.env || {};
+    var srv = pl.server || {}, ct = pl.contract || null;
+    if (payload.connected) refreshFootActions();
+
+    var grid = el('div', 'foot-grid');
+
+    // 1. VITALS (Health, Oxygen, Hunger, Thirst, Intoxication, Radiation, Body Temp Thermometer, Heart rate ECG monitor)
+    var vitCard = makeCard('VITALS', 'biovit');
+    var vitGrid = el('div', 'sc-vit-grid');
+    vitGrid.appendChild(makeGauge('HEALTH', vit.health, '%'));
+    vitGrid.appendChild(makeGauge('OXYGEN', vit.oxygen, '%'));
+    vitGrid.appendChild(makeGauge('THIRST', vit.thirst, '%'));
+    vitGrid.appendChild(makeGauge('HUNGER', vit.hunger, '%'));
+    var intoxPct = ok(vit.intox) ? Math.min(100, (vit.intox / 3) * 100) : 0;
+    vitGrid.appendChild(makeIconDialTile('INTOXICATION', ok(vit.intox) ? intoxPct : undefined, 100, '%', 'intox', intoxPct > 50 ? '#ff4d5e' : '#e2a43b', intoxPct > 50 ? 'tone-bad' : 'tone-warn'));
+    var radVal = ok(vit.radiation) ? vit.radiation : 0;
+    vitGrid.appendChild(makeIconDialTile('RADIATION', ok(vit.radiation) ? radVal : undefined, 1.5, 'R/s', 'radiation', radVal > 0.5 ? '#ff4d5e' : '#e2a43b', radVal > 0.5 ? 'tone-bad' : 'tone-warn'));
+    vitCard.body.appendChild(vitGrid);
+
+    var vitBot = el('div', 'sc-env-grid');
+    vitBot.appendChild(makeBodyTempTile(vit.body_temp));
+
+    var bpm = vit.heart_rate;
+    var hzLabel = !ok(bpm) ? 'NO SIGNAL' : bpm < 50 ? 'BRADY' : bpm <= 100 ? 'SINUS NORMAL' : bpm <= 140 ? 'TACHY' : 'CRITICAL';
+    var hzTone = !ok(bpm) ? '' : bpm <= 100 ? '' : bpm <= 140 ? 'warn' : 'bad';
+    ecgState.bpm = ok(bpm) && bpm > 0 ? bpm : 0;
+    ecgState.color = hzTone === 'bad' ? '#ff4d5e' : hzTone === 'warn' ? '#e2a43b' : '#00e5a8';
+    ensureEcgLoop();
+    var ecgTile = el('div', 'sc-tile ' + (hzTone === 'bad' ? 'tone-bad' : hzTone === 'warn' ? 'tone-warn' : ''));
+    var eHead = el('div', 'sc-tile-head'); eHead.textContent = 'HEART RATE · ' + hzLabel; ecgTile.appendChild(eHead);
+    ecgTile.appendChild(ecgCanvas);
+    var bpmRow = el('div', 'sc-dial-val');
+    bpmRow.appendChild(document.createTextNode(ok(bpm) ? fmt(bpm, 0) : '–'));
+    bpmRow.appendChild(el('span', 'sc-dial-unit', 'bpm'));
+    ecgTile.appendChild(bpmRow);
+    vitBot.appendChild(ecgTile);
+    vitCard.body.appendChild(vitBot);
+    grid.appendChild(vitCard.card);
+
+    // 2. MIDDLE COLUMN: ENVIRONMENT (Gravity, Pressure, Outside Temp, Breathable Air) + SERVER & CONTRACT
+    var midCol = el('div', 'foot-col');
+
+    var envCard = makeCard('ENVIRONMENT', 'locenv');
+    var envGrid = el('div', 'sc-env-grid');
+    envGrid.appendChild(makeGravityTile(env.gravity));
+    envGrid.appendChild(makeAtmoTile(env.breathable));
+    var pressHpa = ok(env.pressure) ? env.pressure * 1013.25 : undefined;
+    envGrid.appendChild(makeIconDialTile('PRESSURE', pressHpa, 2000, 'hPa', 'pressure', '#e2a43b', 'tone-warn'));
+    var extT = ok(env.outside_temp) ? env.outside_temp : undefined;
+    var extNorm = ok(extT) ? Math.max(5, Math.min(100, ((extT + 100) / 200) * 100)) : undefined;
+    var extCol = !ok(extT) ? '#56657a' : extT > 50 ? '#ff4d5e' : extT < 0 ? '#4da6ff' : '#e2a43b';
+    var extTile = makeIconDialTile('OUTSIDE TEMP', extNorm, 100, '', 'thermo', extCol, extT > 50 ? 'tone-bad' : extT < 0 ? 'tone-cool' : 'tone-warn');
+    // Show actual °C value on the Outside Temp tile
+    extTile.lastChild.textContent = '';
+    extTile.lastChild.appendChild(document.createTextNode(ok(extT) ? fmt(extT, 1) : '–'));
+    extTile.lastChild.appendChild(el('span', 'sc-dial-unit', '°C'));
+    envGrid.appendChild(extTile);
+    envCard.body.appendChild(envGrid);
+    midCol.appendChild(envCard.card);
+
+    var srvCard = makeCard('SERVER & CONTRACT', 'srvcon');
+    var srvGrid = el('div', 'cp-loc-grid');
+    [
+      ['SERVER FPS', ok(srv.fps) ? fmt(srv.fps, 1) + ' FPS' : '–'],
+      ['SHARD ID', srv.shard_name || srv.shard_id || '–'],
+    ].forEach(function (item) {
+      var cell = el('div', 'cp-loc-cell');
+      cell.appendChild(el('div', 'cp-stat-k', item[0]));
+      var v = el('div', 'cp-loc-val', item[1]);
+      v.title = item[1];
+      cell.appendChild(v);
+      srvGrid.appendChild(cell);
+    });
+    srvCard.body.appendChild(srvGrid);
+    var gtBox = el('div', 'cp-stat-box');
+    gtBox.appendChild(el('div', 'cp-stat-k', 'CURRENT GAME TIME'));
+    gtBox.appendChild(el('div', 'cp-stat-v', formatGameTime(srv.game_time_ms)));
+    srvCard.body.appendChild(gtBox);
+
+    var ctBox = el('div', 'cp-contract-box');
+    ctBox.appendChild(el('div', 'cp-stat-k', 'CURRENT TRACKED CONTRACT'));
+    if (ct) {
+      ctBox.appendChild(el('div', 'cp-contract-title', ct.title));
+      var pctDone = ct.total > 0 ? (ct.completed / ct.total) * 100 : 0;
+      ctBox.appendChild(makeSegBar('OBJECTIVES', pctDone, 'on', ct.completed + ' / ' + ct.total));
+      if (ct.objective) ctBox.appendChild(el('div', 'cp-contract-obj', ct.objective));
+    } else {
+      ctBox.appendChild(el('div', 'muted small', 'No active tracked contract.'));
+    }
+    srvCard.body.appendChild(ctBox);
+    midCol.appendChild(srvCard.card);
+
+    grid.appendChild(midCol);
+
+    // 3. PLAYER DATA (Name, aUEC, Crime Stat, Current Stance, Current System, Current Planet/Star, Current Location, Armistice Status, Jurisdiction, On-foot actions)
+    var pdCard = makeCard('PLAYER DATA', 'opstat');
+    var topActor = el('div', 'cp-actor-top');
+    topActor.appendChild(makeLocoDisplay(actor.loco || 'ON_FOOT', fl.crewRole || actor.seat_role, fl.operatorMode));
+    topActor.appendChild(makeCrimeStatBadge(pl.crime_stat));
+    pdCard.body.appendChild(topActor);
+
+    var infoGrid = el('div', 'cp-loc-grid');
+    [
+      ['NAME', pl.player_name || 'Unknown'],
+      ['aUEC', ok(actor.uec) ? fmt(actor.uec, 0) + ' aUEC' : '–'],
+      ['CURRENT STANCE', actor.loco ? prettyEnum(actor.loco) : 'On Foot'],
+      ['JURISDICTION', pl.jurisdiction || '–'],
+    ].forEach(function (item) {
+      var cell = el('div', 'cp-loc-cell');
+      cell.appendChild(el('div', 'cp-stat-k', item[0]));
+      var v = el('div', 'cp-loc-val', item[1]);
+      v.title = item[1];
+      cell.appendChild(v);
+      infoGrid.appendChild(cell);
+    });
+    pdCard.body.appendChild(infoGrid);
+    pdCard.body.appendChild(makeLocationBlock(pl));
+
+    var actList = (footActionsCache && footActionsCache.length)
+      ? footActionsCache.map(function (a) { var id = (a && (a.name || a.id || a)); return [(a && a.display_name) || prettyEnum(id), id]; })
+      : [['Flashlight', 'pl_flashlight'], ['Helmet', 'pl_helmet'], ['Mobiglas', 'mobiglas'], ['Holster', 'pl_holster']];
+    if (actList.length) {
+      pdCard.body.appendChild(el('div', 'cp-stat-k', 'ON-FOOT ACTIONS'));
+      var actGrid = el('div', 'cp-tgl-grid');
+      actList.slice(0, 6).forEach(function (a) {
+        var b = el('button', 'cp-tgl');
+        b.type = 'button';
+        b.appendChild(el('span', 'cp-dot'));
+        b.appendChild(el('span', '', a[0]));
+        b.addEventListener('click', function () { trigger(a[1]); });
+        actGrid.appendChild(b);
+      });
+      pdCard.body.appendChild(actGrid);
+    }
+    grid.appendChild(pdCard.card);
+
+    root.appendChild(grid);
+  }
+
+  function resolveMode(payload) {
+    if (modePref === 'flight' || modePref === 'foot') return modePref;
+    var fl = payload && payload.flight;
+    var st = payload && payload.state;
+    var hasShip = !!(fl && fl.ship);
+    var loco = st && st.actor && st.actor.loco ? String(st.actor.loco).toUpperCase() : '';
+    if (hasShip || loco === 'SEATED') return 'flight';
+    return 'foot';
+  }
+
+  function updateModeBar(actualMode, payload) {
+    var badge = document.getElementById('live-mode-badge');
+    var sub = document.getElementById('live-sub');
+    if (badge) {
+      badge.textContent = (modePref === 'auto' ? 'AUTO · ' : 'MANUAL · ') + (actualMode === 'flight' ? 'FLIGHT' : 'ON FOOT');
+      badge.className = 'live-mode-badge' + (actualMode === 'foot' ? ' foot' : '');
+    }
+    if (sub) {
+      if (!payload || !payload.connected) {
+        sub.textContent = 'Waiting for Star Citizen telemetry (127.0.0.1:2942)…';
+      } else if (actualMode === 'flight' && payload.flight && payload.flight.ship) {
+        sub.textContent = payload.flight.ship.name + ' · ' + (payload.flight.crewRole || 'CREW');
+      } else {
+        sub.textContent = ((payload.player && payload.player.player_name) || 'Operator') + ' · ' + ((payload.player && payload.player.location) || 'Persistent Universe');
+      }
+    }
+    document.querySelectorAll('.seg-btn[data-live-mode]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.liveMode === modePref);
+    });
+  }
+
+  function render(root, payload) {
+    if (!root) return;
+    lastPayload = payload || {};
+    var f = lastPayload.flight && lastPayload.flight.ship && lastPayload.flight.ship.flight;
+    if (f && ok(f.gCurrent)) {
+      gHistory.push(f.gCurrent);
+      if (gHistory.length > MAX_GHIST) gHistory.shift();
+    }
+    var actualMode = resolveMode(lastPayload);
+    updateModeBar(actualMode, lastPayload);
+    root.textContent = '';
+    if (actualMode === 'flight') renderFlightLayout(root, lastPayload);
+    else renderFootLayout(root, lastPayload);
+  }
+
+  document.querySelectorAll('.seg-btn[data-live-mode]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      modePref = b.dataset.liveMode || 'auto';
+      try { localStorage.setItem(MODE_KEY, modePref); } catch {}
+      if (lastPayload) render(document.getElementById('flight-root'), lastPayload);
+    });
+  });
+
+  window.FlightUI = {
+    render: function (root, flightOrPayload, connected) {
+      var payload = flightOrPayload && flightOrPayload.state !== undefined
+        ? flightOrPayload
+        : { flight: flightOrPayload, connected: connected };
+      render(root, payload);
+    },
+  };
 })();

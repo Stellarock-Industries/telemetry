@@ -33,7 +33,7 @@ const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.s
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 1100, height: 760, minWidth: 420, minHeight: 360, backgroundColor: '#0a1017', title: 'Stellarock Telemetry (Beta)', icon: path.join(__dirname, 'build', 'icon.png'), autoHideMenuBar: true,
+    width: 1280, height: 820, minWidth: 640, minHeight: 480, backgroundColor: '#0a0d12', title: 'Stellarock Telemetry (Beta)', icon: path.join(__dirname, 'build', 'icon.png'), autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
@@ -92,6 +92,20 @@ function startServices() {
   updater.on('change', (s) => send('update', s)); updater.init();
   const housekeeping = () => { updater.check(); if (!status.site.ok || !status.site.fatal) linkNow(); };   // hello also tells us the newest version
   setTimeout(housekeeping, 8000); setInterval(housekeeping, 60 * 60 * 1000);   // GitHub is checked every hour
+  // Auto-refresh rank/permissions/teams from the site every 45s so rank changes apply immediately without restart.
+  setInterval(() => {
+    if (status.site.ok && !status.site.fatal && settings.data.siteUrl && settings.getToken()) {
+      uploader.hello().then((r) => {
+        if (r && r.me && r.me.name) {
+          const prev = JSON.stringify(status.me || null);
+          const next = JSON.stringify(r.me);
+          status.me = r.me; status.user = r.me.name;
+          if (r.prefs) status.prefs = r.prefs;
+          if (prev !== next) send('status', status);
+        }
+      }).catch(() => {});
+    }
+  }, 45000);
   // Link automatically on every launch: the saved token is read from secure storage and tested against the site, no re-saving needed.
   linkNow(); uploader.start(); game.start();
   setInterval(() => send('state', { state: lastState, events, player: extractPlayerInfo(game && game.raw), flight: extractFlightInfo(game && game.raw), connected: status.game.game === 'connected' }), 250);   // UI refresh rate, independent of the 50 ms stream
@@ -147,7 +161,12 @@ function registerIpc() {
   ipcMain.handle('voice:send', voiceCall((r, body) => uploader.voiceSend(Number(r) | 0, String(body || '').slice(0, 500))));
   ipcMain.handle('voice:manage', voiceCall((action, params) => {
     const p = params && typeof params === 'object' ? params : {};
-    return uploader.voiceManage(String(action || '').slice(0, 20), { room: Number(p.room) | 0, user: Number(p.user) | 0, users: Array.isArray(p.users) ? p.users.slice(0, 50).map((x) => Number(x) | 0) : [], name: String(p.name || '').slice(0, 40), max: Number(p.max) | 0, q: String(p.q || '').slice(0, 40) });
+    const out = { room: Number(p.room) | 0, user: Number(p.user) | 0, users: Array.isArray(p.users) ? p.users.slice(0, 50).map((x) => Number(x) | 0) : [], name: String(p.name || '').slice(0, 40), max: Number(p.max) | 0, q: String(p.q || '').slice(0, 40) };
+    if (p.kind !== undefined) out.kind = String(p.kind).slice(0, 20);
+    if (p.locked !== undefined) out.locked = !!p.locked;
+    if (p.invite_only !== undefined) out.invite_only = !!p.invite_only;
+    if (p.team_id !== undefined) out.team_id = String(p.team_id).slice(0, 64);
+    return uploader.voiceManage(String(action || '').slice(0, 20), out);
   }));
   ipcMain.handle('voice:auto', voiceCall((key, name) => uploader.voiceAuto(String(key || '').slice(0, 120), String(name || '').slice(0, 40))));
   ipcMain.handle('voice:join', voiceCall(async (room) => {
@@ -170,8 +189,23 @@ function registerIpc() {
     return { ok: true, global: started, why: started ? '' : (ptt.error || 'unknown') };   // false: only works while this window is focused
   });
   ipcMain.handle('med:status', chatCall(() => uploader.medStatus()));
-  ipcMain.handle('med:request', chatCall((note) => uploader.medRequest(String(note || '').slice(0, 200))));
+  ipcMain.handle('med:request', chatCall((note, location) => uploader.medRequest(String(note || '').slice(0, 200), location ? String(location).slice(0, 200) : '')));
   ipcMain.handle('med:act', chatCall((action, id) => uploader.medAct(action === 'claim' ? 'claim' : 'resolve', Number(id) | 0)));
+  const teamCall = (fn) => async (_e, ...a) => { try { return Object.assign({ ok: true }, await fn(...a)); } catch (e) { return { ok: false, unsupported: /unknown type/i.test(e.message), error: /unknown type/i.test(e.message) ? 'Your website does not support temporary teams yet.' : e.message }; } };
+  ipcMain.handle('team:list', teamCall(() => uploader.teamList()));
+  ipcMain.handle('team:create', teamCall((name, activity) => uploader.teamCreate(String(name || '').slice(0, 40), String(activity || '').slice(0, 40))));
+  ipcMain.handle('team:invite', teamCall((teamId, userId) => uploader.teamInvite(String(teamId || '').slice(0, 64), Number(userId) | 0)));
+  ipcMain.handle('team:remove', teamCall((teamId, userId) => uploader.teamRemove(String(teamId || '').slice(0, 64), Number(userId) | 0)));
+  ipcMain.handle('team:leave', teamCall((teamId) => uploader.teamLeave(String(teamId || '').slice(0, 64))));
+  ipcMain.handle('me:refresh', async () => {
+    try {
+      const r = await uploader.hello();
+      if (r && r.me && r.me.name) { status.me = r.me; status.user = r.me.name; }
+      if (r && r.prefs) status.prefs = r.prefs;
+      send('status', status);
+      return { ok: true, me: status.me || null, prefs: status.prefs || null };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
   ipcMain.handle('roster:get', async () => { try { const r = await uploader.roster(); return { ok: true, members: r.members || [], ships: r.ships || [], myKey: r.my_key || null, web: r.web || [], divisions: r.divisions || [], teams: r.teams || [] }; } catch (e) { return { ok: false, error: /unknown type/i.test(e.message) ? 'Your website is running an older version that cannot list online members yet. Ask a leader to update the site (src/telemetry.php and public/api/telemetry/index.php).' : e.message }; } });
   const phoneCall = (fn) => async (_e, ...a) => { try { return Object.assign({ ok: true }, await fn(...a)); } catch (e) { return { ok: false, error: e.message }; } };
   ipcMain.handle('phone:get', phoneCall(() => ({ phone: remote.view() })));

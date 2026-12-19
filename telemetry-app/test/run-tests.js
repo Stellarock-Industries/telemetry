@@ -294,7 +294,10 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     assert.strictEqual(extractPlayerInfo({ actor: { state: {} } }), null);
     assert.deepStrictEqual(extractPlayerInfo({
       actor: { state: { player_name: ' Cmdr_Vex ', crime_stat: 3, location: { hierarchy: [{ display_name: 'Stanton' }, { id: 'orison' }], jurisdiction: { display_name: 'Crusader' }, armistice_zone: false } } }
-    }), { player_name: 'Cmdr_Vex', crime_stat: 3, location: 'Stanton › orison', jurisdiction: 'Crusader', armistice: false });
+    }), { player_name: 'Cmdr_Vex', crime_stat: 3, location: 'Stanton › orison', system: 'Stanton', planet: 'orison', jurisdiction: 'Crusader', armistice: false });
+    assert.strictEqual(extractPlayerInfo({
+      actor: { state: { location: { hierarchy: [{ display_name: 'Stanton' }, { display_name: 'Hurston' }, { display_name: 'Lorville' }] } } }
+    }).sublocation, 'Lorville');
   });
   await t('flight view: extractFlightInfo reads pilot state, quantum, shields, boost, IFCS, weapons', () => {
     const { extractFlightInfo } = require('../src/flightInfo');

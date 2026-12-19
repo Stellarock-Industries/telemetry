@@ -1,583 +1,598 @@
 'use strict';
 /**
- * Tactical Grid Dashboard (Option A).
- * Pure DOM/SVG/Canvas (createElement + textContent + CSSOM) so game data is never parsed as HTML
- * and everything stays compliant with the strict CSP (style-src 'self').
- * Keeps the ECG canvas mounted across 250 ms state updates so the waveform scrolls smoothly.
+ * GameGlass-style Customizable Dashboard.
+ * Users can add/remove/reorder/resize telemetry widgets, org members widget, medical widget,
+ * and custom telemetry action buttons with live indicator lights.
+ * Pure DOM + CSSOM (no inline styles/scripts, strict CSP compliant).
  */
 (function () {
-  var SVGNS = 'http://www.w3.org/2000/svg';
   var el = function (tag, cls, text) {
     var e = document.createElement(tag);
     if (cls) e.className = cls;
     if (text !== undefined && text !== null) e.textContent = text;
     return e;
   };
-  var svg = function (tag, attrs, cls) {
-    var e = document.createElementNS(SVGNS, tag);
-    for (var k in attrs) e.setAttribute(k, attrs[k]);
-    if (cls) e.setAttribute('class', cls);
-    return e;
-  };
   var ok = function (v) { return typeof v === 'number' && isFinite(v); };
   var fmt = function (v, d) {
     return ok(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }) : '–';
   };
-  var initials = function (n) {
-    var s = String(n || '').replace(/[_-]+/g, ' ').trim();
-    if (!s) return '?';
-    var parts = s.split(/\s+/);
-    return (parts.length > 1 ? parts[0][0] + parts[1][0] : s.slice(0, 2)).toUpperCase();
+
+  var STORAGE_KEY = 'sct.customDash.v2';
+  var editMode = false;
+  var showAddBtnModal = false;
+  var cachedActions = [];
+  var lastRenderArgs = { state: null, player: null, flight: null, events: [], orgRoster: null, hasOrgAccess: true };
+  var busyTrigger = false;
+
+  var WIDGET_CATALOG = [
+    { id: 'player', title: 'Player & Location', defaultSpan: 1 },
+    { id: 'vitals', title: 'Actor Vitals', defaultSpan: 1 },
+    { id: 'env', title: 'Environment', defaultSpan: 1 },
+    { id: 'vehicle', title: 'Vehicle Info', defaultSpan: 1 },
+    { id: 'boost', title: 'Thruster Boost', defaultSpan: 1 },
+    { id: 'fuel', title: 'Vehicle Fuel', defaultSpan: 1 },
+    { id: 'instruments', title: 'Flight Instruments', defaultSpan: 1 },
+    { id: 'annunciators', title: 'Annunciators', defaultSpan: 1 },
+    { id: 'ifcs', title: 'IFCS Toggles', defaultSpan: 2 },
+    { id: 'power', title: 'Power Subsystems', defaultSpan: 1 },
+    { id: 'force_feedback', title: 'Force Feedback', defaultSpan: 1 },
+    { id: 'weapons', title: 'Weapons & Countermeasures', defaultSpan: 1 },
+    { id: 'server', title: 'Server & Contract', defaultSpan: 1 },
+    { id: 'org', title: 'Org Members (Live)', defaultSpan: 2 },
+    { id: 'med', title: 'Medical Beacon', defaultSpan: 1 },
+    { id: 'events', title: 'Recent Events', defaultSpan: 1 },
+  ];
+
+  var ACTION_PRESETS = [
+    { label: 'Landing Gear', action: 'v_toggle_landing_system', tone: 'cyan', light: 'gear_deployed' },
+    { label: 'VTOL', action: 'v_vtol_toggle', tone: 'cyan', light: 'vtol_deployed' },
+    { label: 'Ship Lights', action: 'v_lights', tone: 'amber', light: 'lights_on' },
+    { label: 'All Doors', action: 'v_toggle_all_doors', tone: 'amber', light: 'doors_open' },
+    { label: 'Door Locks', action: 'v_toggle_all_doorlocks', tone: 'cyan', light: 'doors_locked' },
+    { label: 'All Power', action: 'v_power_toggle', tone: 'cyan', light: 'power_on' },
+    { label: 'Engines', action: 'v_power_toggle_thrusters', tone: 'cyan', light: 'engines_on' },
+    { label: 'Weapons Pwr', action: 'v_power_toggle_weapons', tone: 'red', light: 'weapons_on' },
+    { label: 'Shields Pwr', action: 'v_power_toggle_shields', tone: 'cyan', light: 'shields_on' },
+    { label: 'Coupled', action: 'v_ifcs_vector_decoupling_toggle', tone: 'cyan', light: 'ifcs_coupled' },
+    { label: 'Radar Ping', action: 'v_scanning_radar_ping', tone: 'cyan', light: '' },
+    { label: 'Flashlight', action: 'pl_flashlight', tone: 'amber', light: '' },
+  ];
+
+  var LIGHT_OPTIONS = [
+    ['', 'No indicator light'],
+    ['gear_deployed', 'Landing gear deployed'],
+    ['vtol_deployed', 'VTOL deployed'],
+    ['lights_on', 'Ship lights on'],
+    ['doors_open', 'Doors open'],
+    ['doors_locked', 'Doors locked'],
+    ['power_on', 'Powerplants on'],
+    ['engines_on', 'Engines on'],
+    ['weapons_on', 'Weapons powered'],
+    ['shields_on', 'Shields powered'],
+    ['ifcs_coupled', 'IFCS Coupled active'],
+  ];
+
+  function defaultLayout() {
+    return [
+      { uid: 'w1', kind: 'widget', widgetId: 'player', x: 8, y: 8, w: 280, h: 250 },
+      { uid: 'w2', kind: 'widget', widgetId: 'vitals', x: 296, y: 8, w: 280, h: 250 },
+      { uid: 'w3', kind: 'widget', widgetId: 'vehicle', x: 584, y: 8, w: 280, h: 250 },
+      { uid: 'w4', kind: 'widget', widgetId: 'env', x: 872, y: 8, w: 280, h: 250 },
+      { uid: 'b1', kind: 'button', label: 'Landing Gear', action: 'v_toggle_landing_system', tone: 'cyan', light: 'gear_deployed', x: 8, y: 266, w: 280, h: 100 },
+      { uid: 'b2', kind: 'button', label: 'VTOL', action: 'v_vtol_toggle', tone: 'cyan', light: 'vtol_deployed', x: 296, y: 266, w: 280, h: 100 },
+      { uid: 'b3', kind: 'button', label: 'All Doors', action: 'v_toggle_all_doors', tone: 'amber', light: 'doors_open', x: 584, y: 266, w: 280, h: 100 },
+      { uid: 'b4', kind: 'button', label: 'Ship Lights', action: 'v_lights', tone: 'amber', light: 'lights_on', x: 872, y: 266, w: 280, h: 100 },
+      { uid: 'w5', kind: 'widget', widgetId: 'org', x: 8, y: 374, w: 568, h: 240 },
+      { uid: 'w6', kind: 'widget', widgetId: 'med', x: 584, y: 374, w: 280, h: 240 },
+      { uid: 'w7', kind: 'widget', widgetId: 'events', x: 872, y: 374, w: 280, h: 240 },
+    ];
+  }
+
+  function normalizeItem(it, idx) {
+    if (typeof it.x !== 'number') it.x = 8 + (idx % 4) * 288;
+    if (typeof it.y !== 'number') it.y = 8 + Math.floor(idx / 4) * 230;
+    if (typeof it.w !== 'number') it.w = (it.span || 1) * 280;
+    if (typeof it.h !== 'number') it.h = it.customH || (it.kind === 'button' ? 100 : 220);
+    return it;
+  }
+
+  function loadLayout() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+      if (Array.isArray(raw) && raw.length) return raw.map(normalizeItem);
+    } catch {}
+    return defaultLayout();
+  }
+
+  var layout = loadLayout();
+  function saveLayout() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layout)); } catch {}
+  }
+
+  function trigger(action) {
+    if (editMode || !action || busyTrigger || !window.sct || !window.sct.gameTrigger) return;
+    busyTrigger = true;
+    window.sct.gameTrigger(action, 0).catch(function () {}).finally(function () { busyTrigger = false; });
+  }
+
+  function evalLight(lightKey, state, flight) {
+    if (!lightKey) return false;
+    var sh = (flight && flight.ship) || {};
+    var f = sh.flight || {};
+    var pwr = sh.power || {};
+    var assist = f.assist || {};
+    if (lightKey === 'gear_deployed') return f.gear === 'DEPLOYED';
+    if (lightKey === 'vtol_deployed') return f.vtol === 'DEPLOYED';
+    if (lightKey === 'lights_on') return sh.lights === true;
+    if (lightKey === 'doors_open') return sh.doorsOpen === 'OPENED';
+    if (lightKey === 'doors_locked') return sh.doorsLock === 'LOCKED';
+    if (lightKey === 'power_on') return !!pwr.powerplants;
+    if (lightKey === 'engines_on') return !!pwr.engines;
+    if (lightKey === 'weapons_on') return !!pwr.weapons;
+    if (lightKey === 'shields_on') return !!pwr.shield_generators;
+    if (lightKey === 'ifcs_coupled') return assist.ifcs_coupled === 'ACTIVE';
+    return false;
+  }
+
+  function renderWidgetBody(widgetId, args) {
+    var st = args.state || {}, pl = args.player || {}, fl = args.flight || {};
+    var actor = st.actor || {}, vit = actor.vitals || {}, env = actor.env || {};
+    var sh = fl.ship || {}, f = sh.flight || {};
+    var box = el('div', 'cp-body');
+
+    if (widgetId === 'player') {
+      var rows = [
+        ['PLAYER', pl.player_name || 'Unknown'],
+        ['LOCOMOTION', actor.loco || '–'],
+        ['SYSTEM', pl.system || '–'],
+        ['PLANET / STAR', pl.planet || '–'],
+        ['LOCATION', pl.sublocation || pl.location || '–'],
+        ['ARMISTICE', typeof pl.armistice === 'boolean' ? (pl.armistice ? 'Armistice' : 'Open / Hostile') : '–'],
+        ['CRIMESTAT', ok(pl.crime_stat) ? String(pl.crime_stat) : '0'],
+        ['UEC', ok(actor.uec) ? fmt(actor.uec, 0) + ' aUEC' : '–'],
+      ];
+      rows.forEach(function (r) {
+        var row = el('div', 'cp-wpn-row');
+        row.appendChild(el('span', 'cp-env-k', r[0]));
+        row.appendChild(el('span', 'cp-wpn-name', r[1]));
+        box.appendChild(row);
+      });
+    } else if (widgetId === 'vitals') {
+      [
+        ['HEALTH', vit.health, '%'],
+        ['OXYGEN', vit.oxygen, '%'],
+        ['HUNGER', vit.hunger, '%'],
+        ['THIRST', vit.thirst, '%'],
+        ['HEART RATE', vit.heart_rate, ' BPM'],
+        ['BODY TEMP', vit.body_temp, ' °C'],
+      ].forEach(function (r) {
+        var row = el('div', 'cp-wpn-row');
+        row.appendChild(el('span', 'cp-env-k', r[0]));
+        row.appendChild(el('span', 'cp-seg-val', ok(r[1]) ? fmt(r[1], r[0] === 'BODY TEMP' ? 1 : 0) + r[2] : '–'));
+        box.appendChild(row);
+      });
+    } else if (widgetId === 'env') {
+      [
+        ['GRAVITY', ok(env.gravity) ? fmt(env.gravity, 2) + ' G' : '–'],
+        ['PRESSURE', ok(env.pressure) ? fmt(env.pressure * 1013.25, 0) + ' hPa' : '–'],
+        ['EXT. TEMP', ok(env.outside_temp) ? fmt(env.outside_temp, 1) + ' °C' : '–'],
+        ['RADIATION', ok(vit.radiation) ? fmt(vit.radiation, 2) : '0.00'],
+      ].forEach(function (r) {
+        var row = el('div', 'cp-wpn-row');
+        row.appendChild(el('span', 'cp-env-k', r[0]));
+        row.appendChild(el('span', 'cp-wpn-name', r[1]));
+        box.appendChild(row);
+      });
+      box.appendChild(el('div', 'cp-atmo-pill' + (env.breathable === false ? ' bad' : ''), env.breathable === undefined ? 'ATMO: UNKNOWN' : (env.breathable ? 'ATMO: BREATHABLE' : 'ATMO: HAZARDOUS')));
+    } else if (widgetId === 'vehicle') {
+      var scr = el('div', 'cp-ship-screen');
+      scr.appendChild(el('div', 'cp-ship-title', sh.name || sh.class_name || 'NO VEHICLE'));
+      scr.appendChild(el('div', 'cp-ship-sub', [ok(sh.hull) ? 'HULL ' + fmt(sh.hull, 0) + '%' : '', ok(sh.shields) ? 'SHLD ' + fmt(sh.shields, 0) + '%' : ''].filter(Boolean).join(' · ') || 'On foot / no ship'));
+      box.appendChild(scr);
+      [
+        ['SPEED', ok(f.speed) ? fmt(f.speed, 0) + ' m/s' : '–'],
+        ['H2 FUEL', ok(f.fuelH2) ? fmt(f.fuelH2, 0) + '%' : '–'],
+        ['Q FUEL', ok(f.fuelQT) ? fmt(f.fuelQT, 0) + '%' : '–'],
+      ].forEach(function (r) {
+        var row = el('div', 'cp-wpn-row');
+        row.appendChild(el('span', 'cp-env-k', r[0]));
+        row.appendChild(el('span', 'cp-seg-val', r[1]));
+        box.appendChild(row);
+      });
+    } else if (widgetId === 'annunciators') {
+      var aGrid = el('div', 'cp-ann-grid');
+      var wm = sh.warnings || {};
+      ['PWR', 'WPN', 'THR', 'SHLD', 'COOL', 'QDRV', 'RADR', 'PROX', 'HIT', 'MISL'].forEach(function (k) {
+        var v = wm[k] || '';
+        var cls = 'cp-ann' + (v === 'NOMINAL' || v === 'OK' ? ' ok' : v === 'MINOR_ON' || v === 'WARNING' ? ' warn' : v === 'MAJOR_ON' || v === 'CRITICAL' ? ' bad' : '');
+        aGrid.appendChild(el('div', cls, k));
+      });
+      box.appendChild(aGrid);
+    } else if (widgetId === 'ifcs') {
+      var assist = f.assist || {};
+      var iGrid = el('div', 'cp-tgl-grid');
+      [
+        ['Coupled', 'ifcs_coupled', 'v_ifcs_vector_decoupling_toggle'],
+        ['ESP', 'ifcs_esp', 'v_ifcs_toggle_esp'],
+        ['G-Safe', 'ifcs_g_safe', 'v_ifcs_toggle_gforce_safety'],
+        ['Cruise', 'ifcs_cruise_mode', 'v_ifcs_throttle_swap_mode'],
+        ['Speed Limit', 'ifcs_speed_limiter', 'v_ifcs_speed_limiter_toggle'],
+        ['Stability', 'ifcs_stability', 'v_ifcs_stability_toggle'],
+      ].forEach(function (it) {
+        var stVal = assist[it[1]];
+        var b = el('button', 'cp-tgl' + (stVal === 'ACTIVE' ? ' on' : stVal === 'ENABLED' ? ' armed' : ''));
+        b.type = 'button';
+        b.appendChild(el('span', 'cp-dot'));
+        b.appendChild(el('span', '', it[0]));
+        b.addEventListener('click', function () { trigger(it[2]); });
+        iGrid.appendChild(b);
+      });
+      box.appendChild(iGrid);
+    } else if (widgetId === 'power') {
+      var pwr = sh.power || {};
+      var pGrid = el('div', 'cp-tgl-grid');
+      [
+        ['Powerplants', 'powerplants', 'v_power_toggle'],
+        ['Engines', 'engines', 'v_power_toggle_thrusters'],
+        ['Weapons', 'weapons', 'v_power_toggle_weapons'],
+        ['Shields', 'shield_generators', 'v_power_toggle_shields'],
+      ].forEach(function (it) {
+        var b = el('button', 'cp-tgl' + (pwr[it[1]] ? ' on' : ''));
+        b.type = 'button';
+        b.appendChild(el('span', 'cp-dot'));
+        b.appendChild(el('span', '', it[0]));
+        b.addEventListener('click', function () { trigger(it[2]); });
+        pGrid.appendChild(b);
+      });
+      box.appendChild(pGrid);
+    } else if (widgetId === 'org') {
+      if (!args.hasOrgAccess) {
+        box.appendChild(el('div', 'muted small', 'Requires org.access permission.'));
+      } else if (!args.orgRoster || !args.orgRoster.members || !args.orgRoster.members.length) {
+        box.appendChild(el('div', 'muted small', 'No active org members in-game right now.'));
+      } else {
+        args.orgRoster.members.slice(0, 6).forEach(function (m) {
+          var v = m.view || {};
+          var row = el('div', 'cp-wpn-row');
+          var shipTxt = v.ship && (v.ship.name || v.ship.class) ? ' · ' + (v.ship.name || v.ship.class) : '';
+          row.appendChild(el('span', 'cp-wpn-name', m.name + shipTxt));
+          var hp = v.vitals && ok(v.vitals.health) ? fmt(v.vitals.health, 0) + '%' : 'Online';
+          row.appendChild(el('span', 'cp-seg-val', hp));
+          box.appendChild(row);
+        });
+      }
+    } else if (widgetId === 'med') {
+      var mBtn = el('button', 'btn danger', 'Request Medic');
+      mBtn.type = 'button';
+      mBtn.addEventListener('click', function () {
+        if (editMode || !window.sct) return;
+        mBtn.disabled = true;
+        var loc = pl.location ? pl.location + (pl.jurisdiction ? ' (' + pl.jurisdiction + ')' : '') : '';
+        window.sct.medRequest('Quick beacon from Dashboard', loc).finally(function () { mBtn.disabled = false; });
+      });
+      box.appendChild(el('div', 'muted small', pl.location ? 'Location ready: ' + pl.location : 'Sends medical alert to org medics.'));
+      box.appendChild(mBtn);
+    } else if (widgetId === 'events') {
+      var evs = args.events || [];
+      if (!evs.length) box.appendChild(el('div', 'muted small', 'No recent events.'));
+      else evs.slice(0, 5).forEach(function (ev) {
+        var row = el('div', 'cp-wpn-row');
+        row.appendChild(el('span', 'cp-wpn-name', String(ev.kind || 'event').toUpperCase() + (ev.detail ? ': ' + ev.detail : '')));
+        row.appendChild(el('span', 'muted small', ev.t ? new Date(ev.t).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''));
+        box.appendChild(row);
+      });
+    } else if (widgetId === 'boost') {
+      var b = f.boost || {};
+      [['OUTPUT', ok(b.output) ? fmt(b.output, 0) + '%' : '–'], ['RESERVES', ok(b.reserves) ? fmt(b.reserves, 0) + '%' : '–'], ['ENGAGED', b.engaged ? 'YES' : 'NO'], ['CRITICAL', b.critical ? 'YES' : 'NO']].forEach(function (r) {
+        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
+      });
+    } else if (widgetId === 'fuel') {
+      [['H2 FUEL', ok(f.fuelH2) ? fmt(f.fuelH2, 0) + '%' : '–'], ['QUANTUM FUEL', ok(f.fuelQT) ? fmt(f.fuelQT, 0) + '%' : '–']].forEach(function (r) {
+        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
+      });
+    } else if (widgetId === 'instruments') {
+      [['HDG', ok(f.heading) ? fmt(f.heading, 1) + '°' : '–'], ['SPEED', ok(f.speed) ? fmt(f.speed, 0) + ' m/s' : '–'], ['ALT', ok(f.altitude) ? fmt(f.altitude, 0) + ' m' : '–'], ['R-ALT', ok(f.radarAltitude) ? fmt(f.radarAltitude, 0) + ' m' : '–'], ['VSI', ok(f.vspeed) ? fmt(f.vspeed, 1) + ' m/s' : '–'], ['G-FORCE', ok(f.gCurrent) ? fmt(f.gCurrent, 1) + ' G' : '–']].forEach(function (r) {
+        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
+      });
+    } else if (widgetId === 'force_feedback') {
+      var ff = st.ff || {};
+      [['Pitch Res', ff.ang_x_res], ['Roll Res', ff.ang_y_res], ['Yaw Res', ff.ang_z_res], ['Gunfire', ff.gunfire], ['Stick Shaker', ff.stick_shaker]].forEach(function (r) {
+        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', ok(r[1]) ? fmt(r[1], 2) : '0.00')); box.appendChild(row);
+      });
+    } else if (widgetId === 'weapons') {
+      var wpn = st.weapons || {}, cm = sh.countermeasures || {};
+      [['PRESET', wpn.preset !== undefined ? String(wpn.preset) : '0'], ['DECOY', ok(cm.decoys) ? fmt(cm.decoys, 0) : '–'], ['NOISE', ok(cm.noise) ? fmt(cm.noise, 0) : '–']].forEach(function (r) {
+        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
+      });
+    } else if (widgetId === 'server') {
+      var srv = pl.server || {}, ct = pl.contract || null;
+      [['SERVER FPS', ok(srv.fps) ? fmt(srv.fps, 1) + ' FPS' : '–'], ['SHARD', srv.shard_name || srv.shard_id || '–'], ['CONTRACT', ct ? ct.title + ' (' + ct.completed + '/' + ct.total + ')' : 'None']].forEach(function (r) {
+        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-wpn-name', r[1])); box.appendChild(row);
+      });
+    }
+    return box;
+  }
+
+  function buildEditToolbar(root) {
+    var bar = el('div', 'gg-toolbar');
+    var left = el('div', 'row');
+    left.appendChild(el('strong', 'gold', 'EDIT MODE'));
+    left.appendChild(el('span', 'muted small', 'Add widgets or custom GameGlass-style telemetry buttons, reorder, or resize.'));
+    var right = el('div', 'row');
+    var addBtn = el('button', 'btn primary', '+ Add Action Button');
+    addBtn.type = 'button';
+    addBtn.addEventListener('click', function () {
+      showAddBtnModal = !showAddBtnModal;
+      if (showAddBtnModal && window.sct && window.sct.gameActions && !cachedActions.length) {
+        window.sct.gameActions().then(function (r) {
+          if (r && r.ok && Array.isArray(r.actions)) { cachedActions = r.actions; draw(true); }
+        }).catch(function () {});
+      }
+      draw(true);
+    });
+    var resetBtn = el('button', 'btn', 'Reset Default');
+    resetBtn.type = 'button';
+    resetBtn.addEventListener('click', function () {
+      layout = defaultLayout();
+      saveLayout();
+      draw(true);
+    });
+    var doneBtn = el('button', 'btn', 'Done Editing');
+    doneBtn.type = 'button';
+    doneBtn.addEventListener('click', function () { toggleEdit(false); });
+    right.appendChild(addBtn); right.appendChild(resetBtn); right.appendChild(doneBtn);
+    bar.appendChild(left); bar.appendChild(right);
+    root.appendChild(bar);
+
+    // Widget Adder Catalog
+    var catWrap = el('div', 'gg-modal');
+    catWrap.appendChild(el('div', 'cp-title', 'Add Widget from Telemetry App'));
+    var cat = el('div', 'gg-catalog');
+    WIDGET_CATALOG.forEach(function (w) {
+      var b = el('button', 'btn small-btn', '+ ' + w.title);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        var maxY = layout.reduce(function (m, it) { return Math.max(m, (it.y || 0) + (it.h || 200)); }, 0);
+        layout.push({ uid: 'w_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6), kind: 'widget', widgetId: w.id, x: 8, y: maxY + 12, w: (w.defaultSpan || 1) * 280, h: 220 });
+        saveLayout();
+        draw(false);
+      });
+      cat.appendChild(b);
+    });
+    catWrap.appendChild(cat);
+    root.appendChild(catWrap);
+
+    if (showAddBtnModal) {
+      var mod = el('form', 'gg-modal');
+      mod.appendChild(el('div', 'cp-title', 'Create Custom Telemetry Button'));
+      var row1 = el('div', 'row');
+      var presetSel = el('select', 'btn');
+      presetSel.appendChild(new Option('Quick preset (optional)…', ''));
+      ACTION_PRESETS.forEach(function (p, i) { presetSel.appendChild(new Option(p.label + ' (' + p.action + ')', String(i))); });
+      var gameActSel = el('select', 'btn');
+      gameActSel.appendChild(new Option(cachedActions.length ? 'All game actions (' + cachedActions.length + ')…' : 'All game actions (connect game to load)…', ''));
+      cachedActions.forEach(function (a) {
+        var id = typeof a === 'string' ? a : (a.name || a.id || '');
+        var lbl = (a && a.display_name) || id;
+        if (id) gameActSel.appendChild(new Option(lbl + ' [' + id + ']', id));
+      });
+      var lblInp = el('input'); lblInp.type = 'text'; lblInp.placeholder = 'Button Label (e.g. Landing Gear)'; lblInp.required = true; lblInp.maxLength = 30;
+      var actInp = el('input'); actInp.type = 'text'; actInp.placeholder = 'Game Action ID (e.g. v_toggle_landing_system)'; actInp.required = true; actInp.maxLength = 80;
+      row1.appendChild(presetSel); row1.appendChild(gameActSel); row1.appendChild(lblInp); row1.appendChild(actInp);
+
+      gameActSel.addEventListener('change', function () {
+        if (!gameActSel.value) return;
+        actInp.value = gameActSel.value;
+        if (!lblInp.value.trim()) lblInp.value = gameActSel.options[gameActSel.selectedIndex].text.replace(/\s*\[.*\]$/, '').slice(0, 28);
+      });
+
+      var row2 = el('div', 'row');
+      var toneSel = el('select', 'btn');
+      [['cyan', 'Cyan'], ['amber', 'Amber'], ['red', 'Red']].forEach(function (t) { toneSel.appendChild(new Option('Color: ' + t[1], t[0])); });
+      var lightSel = el('select', 'btn');
+      LIGHT_OPTIONS.forEach(function (l) { lightSel.appendChild(new Option('Light: ' + l[1], l[0])); });
+      var spanSel = el('select', 'btn');
+      spanSel.appendChild(new Option('Size: 1x', '1'));
+      spanSel.appendChild(new Option('Size: 2x', '2'));
+      var subBtn = el('button', 'btn primary', 'Add Button'); subBtn.type = 'submit';
+      var cancelBtn = el('button', 'btn', 'Cancel'); cancelBtn.type = 'button';
+      cancelBtn.addEventListener('click', function () { showAddBtnModal = false; draw(true); });
+      row2.appendChild(toneSel); row2.appendChild(lightSel); row2.appendChild(spanSel); row2.appendChild(subBtn); row2.appendChild(cancelBtn);
+
+      presetSel.addEventListener('change', function () {
+        if (presetSel.value === '') return;
+        var p = ACTION_PRESETS[Number(presetSel.value)];
+        if (!p) return;
+        lblInp.value = p.label; actInp.value = p.action; toneSel.value = p.tone; lightSel.value = p.light || '';
+      });
+
+      mod.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!lblInp.value.trim() || !actInp.value.trim()) return;
+        var maxY = layout.reduce(function (m, it) { return Math.max(m, (it.y || 0) + (it.h || 200)); }, 0);
+        layout.push({
+          uid: 'b_' + Date.now(),
+          kind: 'button',
+          label: lblInp.value.trim(),
+          action: actInp.value.trim(),
+          tone: toneSel.value || 'cyan',
+          light: lightSel.value || '',
+          x: 8,
+          y: maxY + 12,
+          w: (Number(spanSel.value) || 1) * 260,
+          h: 100,
+        });
+        showAddBtnModal = false;
+        saveLayout();
+        draw(true);
+      });
+      mod.appendChild(row1); mod.appendChild(row2);
+      root.appendChild(mod);
+    }
+  }
+
+  var moving = false;
+  var resizing = false;
+  var editHost = null, gridHost = null;
+
+  function ensureHosts(root) {
+    if (!editHost || editHost.parentNode !== root) {
+      root.textContent = '';
+      editHost = el('div', 'gg-edit-host');
+      gridHost = el('div', 'gg-grid-host');
+      root.appendChild(editHost);
+      root.appendChild(gridHost);
+    }
+  }
+
+  function snap(v) { return Math.round(v / 8) * 8; }
+
+  function draw(rebuildToolbar) {
+    var root = document.getElementById('dash-root');
+    if (!root) return;
+    ensureHosts(root);
+
+    if (rebuildToolbar) {
+      editHost.textContent = '';
+      if (editMode) buildEditToolbar(editHost);
+    }
+
+    if (moving || resizing) return;
+    gridHost.textContent = '';
+
+    var canvas = el('div', 'gg-canvas' + (editMode ? ' editing' : ''));
+    var maxBottom = 700;
+    layout.forEach(function (item, idx) {
+      normalizeItem(item, idx);
+      maxBottom = Math.max(maxBottom, item.y + item.h + 40);
+      var wrap = el('div', 'gg-item');
+      wrap.style.left = item.x + 'px';
+      wrap.style.top = item.y + 'px';
+      wrap.style.width = item.w + 'px';
+      wrap.style.height = item.h + 'px';
+
+      if (editMode) {
+        var bar = el('div', 'gg-edit-overlay');
+        bar.appendChild(el('span', 'muted', '⋮⋮ ' + (item.kind === 'button' ? 'BUTTON' : 'WIDGET') + ' (' + item.w + '×' + item.h + ')'));
+        var btns = el('div', 'gg-edit-btns');
+        var del = el('button', 'gg-mini-btn danger', '✕'); del.type = 'button';
+        del.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+        del.addEventListener('click', function () { layout.splice(idx, 1); saveLayout(); draw(false); });
+        btns.appendChild(del);
+        bar.appendChild(btns);
+
+        // Free-drag anywhere on canvas
+        bar.addEventListener('mousedown', function (e) {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          moving = true;
+          wrap.classList.add('dragging');
+          var startX = e.clientX, startY = e.clientY;
+          var origX = item.x, origY = item.y;
+          function onMove(ev) {
+            item.x = Math.max(0, snap(origX + (ev.clientX - startX)));
+            item.y = Math.max(0, snap(origY + (ev.clientY - startY)));
+            wrap.style.left = item.x + 'px';
+            wrap.style.top = item.y + 'px';
+            canvas.style.minHeight = Math.max(maxBottom, item.y + item.h + 40) + 'px';
+          }
+          function onUp() {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+            moving = false;
+            wrap.classList.remove('dragging');
+            saveLayout();
+            draw(false);
+          }
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        });
+        wrap.appendChild(bar);
+      }
+
+      if (item.kind === 'button') {
+        var lit = evalLight(item.light, lastRenderArgs.state, lastRenderArgs.flight);
+        var btn = el('button', 'gg-action-btn tone-' + (item.tone || 'cyan') + (lit ? ' lit' : ''));
+        btn.type = 'button';
+        btn.appendChild(el('span', 'gg-action-led'));
+        btn.appendChild(el('span', 'gg-action-lbl', item.label || 'Action'));
+        btn.appendChild(el('span', 'gg-action-sub', item.action || ''));
+        btn.addEventListener('click', function () { trigger(item.action); });
+        wrap.appendChild(btn);
+      } else {
+        var meta = WIDGET_CATALOG.find(function (w) { return w.id === item.widgetId; }) || { title: item.widgetId };
+        var card = el('section', 'cp-card');
+        var head = el('div', 'cp-head');
+        head.appendChild(el('span', 'cp-title', meta.title));
+        card.appendChild(head);
+        card.appendChild(renderWidgetBody(item.widgetId, lastRenderArgs));
+        wrap.appendChild(card);
+      }
+
+      if (editMode) {
+        var rHandle = el('div', 'gg-resize-handle');
+        rHandle.title = 'Drag to freely resize width & height';
+        rHandle.addEventListener('mousedown', function (e) {
+          e.preventDefault();
+          e.stopPropagation();
+          resizing = true;
+          var startX = e.clientX, startY = e.clientY;
+          var startW = item.w, startH = item.h;
+          function onMove(ev) {
+            item.w = Math.max(110, snap(startW + (ev.clientX - startX)));
+            item.h = Math.max(76, snap(startH + (ev.clientY - startY)));
+            wrap.style.width = item.w + 'px';
+            wrap.style.height = item.h + 'px';
+            canvas.style.minHeight = Math.max(maxBottom, item.y + item.h + 40) + 'px';
+          }
+          function onUp() {
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+            resizing = false;
+            saveLayout();
+            draw(false);
+          }
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        });
+        wrap.appendChild(rHandle);
+      }
+      canvas.appendChild(wrap);
+    });
+    canvas.style.minHeight = maxBottom + 'px';
+    gridHost.appendChild(canvas);
+  }
+
+  function toggleEdit(force) {
+    editMode = typeof force === 'boolean' ? force : !editMode;
+    var btn = document.getElementById('dash-custom');
+    if (btn) {
+      btn.classList.toggle('active', editMode);
+      btn.setAttribute('aria-expanded', String(editMode));
+      btn.textContent = editMode ? 'DONE' : 'EDIT';
+    }
+    draw(true);
+  }
+
+  var editBtn = document.getElementById('dash-custom');
+  if (editBtn) editBtn.addEventListener('click', function () { toggleEdit(); });
+
+  window.DashUI = {
+    render: function (args) {
+      if (args) {
+        if (args.state !== undefined) lastRenderArgs.state = args.state;
+        if (args.player !== undefined) lastRenderArgs.player = args.player;
+        if (args.flight !== undefined) lastRenderArgs.flight = args.flight;
+        if (args.events !== undefined) lastRenderArgs.events = args.events;
+        if (args.orgRoster !== undefined) lastRenderArgs.orgRoster = args.orgRoster;
+        if (args.hasOrgAccess !== undefined) lastRenderArgs.hasOrgAccess = args.hasOrgAccess;
+      }
+      draw();
+    },
+    setOrgRoster: function (r, hasAccess) {
+      lastRenderArgs.orgRoster = r;
+      lastRenderArgs.hasOrgAccess = hasAccess;
+      draw();
+    },
   };
-  var tidy = function (s) {
-    return String(s || '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim()
-      .replace(/\b\w/g, function (c) { return c.toUpperCase(); });
-  };
-  var locoLabel = function (l) {
-    var k = String(l || '').toUpperCase();
-    if (k === 'ON_FOOT') return 'On foot';
-    if (k === 'SEATED') return 'Seated';
-    if (k === 'EVA') return 'EVA';
-    return l ? tidy(l.toLowerCase()) : '';
-  };
-
-  /* ------------------------------------------------------------------ tones & zones */
-  function vitalTone(pct) { return pct < 30 ? 'bad' : pct < 55 ? 'warn' : 'ok'; }
-  function heartZone(bpm) {
-    if (!ok(bpm)) return ['dim', 'No signal'];
-    if (bpm < 50) return ['cool', 'Low'];
-    if (bpm <= 100) return ['ok', 'Normal'];
-    if (bpm <= 140) return ['warn', 'Elevated'];
-    return ['bad', 'Critical'];
-  }
-  function bodyTempZone(t) {
-    if (!ok(t)) return ['dim', ''];
-    if (t < 33) return ['cool', 'Hypothermic'];
-    if (t < 35.5) return ['cool', 'Chilly'];
-    if (t <= 37.5) return ['ok', 'Normal'];
-    if (t <= 39) return ['warn', 'Fever'];
-    return ['bad', 'Dangerous'];
-  }
-  function intoxZone(lv) {
-    if (!ok(lv)) return ['dim', '–'];
-    if (lv <= 0) return ['ok', 'Sober'];
-    if (lv <= 1) return ['warn', 'Mild'];
-    if (lv <= 2) return ['warn', 'Intoxicated'];
-    return ['bad', 'Overdosed'];
-  }
-  function radZone(r) {
-    if (!ok(r)) return ['dim', ''];
-    if (r <= 0.05) return ['ok', 'Clear'];
-    if (r < 0.5) return ['warn', 'Trace'];
-    if (r < 1.0) return ['warn', 'Elevated'];
-    return ['bad', 'Dangerous'];
-  }
-  function extTempZone(t) {
-    if (!ok(t)) return ['dim', ''];
-    if (t <= -20) return ['cool', 'Freezing'];
-    if (t < 5) return ['cool', 'Cold'];
-    if (t <= 35) return ['ok', 'Comfortable'];
-    if (t <= 60) return ['warn', 'Hot'];
-    return ['bad', 'Scorching'];
-  }
-  function gravZone(g) {
-    if (!ok(g)) return ['dim', ''];
-    if (g < 0.1) return ['cool', 'Zero-G'];
-    if (g < 0.7) return ['gold', 'Low G'];
-    if (g <= 1.3) return ['ok', 'Standard'];
-    return ['warn', 'High G'];
-  }
-  function pressZone(p) {
-    if (!ok(p)) return ['dim', ''];
-    if (p < 0.1) return ['bad', 'Vacuum'];
-    if (p < 0.6) return ['warn', 'Thin'];
-    if (p <= 1.4) return ['ok', 'Normal'];
-    return ['warn', 'High'];
-  }
-
-  /* ------------------------------------------------------------------ arc dial */
-  function polar(deg) { var r = deg * Math.PI / 180; return [50 + 38 * Math.cos(r), 50 + 38 * Math.sin(r)]; }
-  function arc(from, to) {
-    var a = polar(from), b = polar(to);
-    return 'M' + a[0].toFixed(2) + ' ' + a[1].toFixed(2) + ' A38 38 0 ' + (to - from > 180 ? 1 : 0) + ' 1 ' + b[0].toFixed(2) + ' ' + b[1].toFixed(2);
-  }
-  var ARC_LEN = 2 * Math.PI * 38 * (270 / 360);
-
-  function createDial(label) {
-    var wrap = el('div', 'tg-dial tone-dim');
-    var s = svg('svg', { viewBox: '0 0 100 86', role: 'img', 'aria-label': label }, 'tg-dial-svg');
-    s.appendChild(svg('path', { d: arc(135, 405), fill: 'none', 'stroke-width': 8, 'stroke-linecap': 'round' }, 'tg-dial-track'));
-    var fill = svg('path', { d: arc(135, 405), fill: 'none', 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-dasharray': ARC_LEN.toFixed(2), 'stroke-dashoffset': ARC_LEN.toFixed(2) }, 'tg-dial-fill');
-    var numT = svg('text', { x: 50, y: 50, 'text-anchor': 'middle' }, 'tg-dial-num');
-    numT.textContent = '–';
-    var unitT = svg('text', { x: 50, y: 65, 'text-anchor': 'middle' }, 'tg-dial-unit');
-    unitT.textContent = '%';
-    s.appendChild(fill); s.appendChild(numT); s.appendChild(unitT);
-    wrap.appendChild(s);
-    wrap.appendChild(el('div', 'tg-dial-label', label));
-    return {
-      root: wrap,
-      update: function (val) {
-        if (!ok(val)) {
-          wrap.className = 'tg-dial tone-dim';
-          numT.textContent = '–';
-          fill.setAttribute('stroke-dashoffset', ARC_LEN.toFixed(2));
-          s.setAttribute('aria-label', label + ': unavailable');
-          return;
-        }
-        var p = Math.max(0, Math.min(100, val));
-        var tone = vitalTone(p);
-        wrap.className = 'tg-dial tone-' + tone;
-        numT.textContent = String(Math.round(p));
-        fill.setAttribute('stroke-dashoffset', (ARC_LEN * (1 - p / 100)).toFixed(2));
-        s.setAttribute('aria-label', label + ' ' + Math.round(p) + '%');
-      }
-    };
-  }
-
-  /* ------------------------------------------------------------------ meter bar */
-  function createBar(label) {
-    var root = el('div', 'tg-bar tone-dim');
-    var head = el('div', 'tg-bar-head');
-    head.appendChild(el('span', 'tg-bar-label', label));
-    var val = el('span', 'tg-bar-val', '–');
-    head.appendChild(val);
-    var track = el('div', 'tg-bar-track');
-    var fill = el('div', 'tg-bar-fill');
-    track.appendChild(fill);
-    root.appendChild(head); root.appendChild(track);
-    return {
-      root: root,
-      update: function (text, pct, tone) {
-        root.className = 'tg-bar tone-' + (tone || 'dim');
-        val.textContent = text;
-        fill.style.width = Math.max(0, Math.min(100, pct || 0)).toFixed(1) + '%';
-      }
-    };
-  }
-
-  function createIntoxBar() {
-    var root = el('div', 'tg-bar tone-dim');
-    var head = el('div', 'tg-bar-head');
-    head.appendChild(el('span', 'tg-bar-label', 'Intoxication'));
-    var val = el('span', 'tg-bar-val', '–');
-    head.appendChild(val);
-    var segsWrap = el('div', 'tg-segs');
-    var segs = [0, 1, 2].map(function () { var d = el('span', 'tg-seg'); segsWrap.appendChild(d); return d; });
-    root.appendChild(head); root.appendChild(segsWrap);
-    return {
-      root: root,
-      update: function (lv) {
-        var z = intoxZone(lv);
-        root.className = 'tg-bar tone-' + z[0];
-        val.textContent = ok(lv) ? Math.max(0, Math.round(lv)) + '/3 · ' + z[1] : '–';
-        for (var i = 0; i < 3; i++) {
-          var on = ok(lv) && lv > i;
-          segs[i].className = 'tg-seg' + (on ? (i === 2 ? ' on-bad' : ' on-warn') : '');
-        }
-      }
-    };
-  }
-
-  /* ------------------------------------------------------------------ env tile */
-  function createEnvTile(label, unit) {
-    var root = el('div', 'tg-tile tone-dim');
-    root.appendChild(el('div', 'tg-tile-l', label));
-    var row = el('div', 'tg-tile-v');
-    var numEl = el('span', 'tg-tile-num', '–');
-    row.appendChild(numEl);
-    if (unit) row.appendChild(el('span', 'tg-tile-unit', unit));
-    var sub = el('div', 'tg-tile-sub', '');
-    root.appendChild(row); root.appendChild(sub);
-    return {
-      root: root,
-      update: function (text, zone) {
-        root.className = 'tg-tile tone-' + (zone[0] || 'dim');
-        numEl.textContent = text;
-        sub.textContent = zone[1] || '';
-      }
-    };
-  }
-
-  function createInfoField(label, span2) {
-    var root = el('div', 'tg-info' + (span2 ? ' span2' : ''));
-    root.appendChild(el('div', 'tg-info-l', label));
-    var val = el('div', 'tg-info-v', '–');
-    root.appendChild(val);
-    return { root: root, val: val };
-  }
-
-  /* ------------------------------------------------------------------ ECG animation */
-  var ecg = { canvas: null, bpm: 0, tone: 'dim', raf: 0, last: 0, phase: 0, hist: [], active: false };
-  var TONE_HEX = { ok: '#3ddc84', warn: '#ffb020', bad: '#ff5252', cool: '#5ab0ff', gold: '#d4a73a', dim: '#5d6b7b' };
-  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-  function ecgSample(phase) {
-    if (phase > 0.08 && phase < 0.16) return -0.14 * Math.sin(((phase - 0.08) / 0.08) * Math.PI);
-    if (phase >= 0.22 && phase < 0.25) return 0.18 * ((phase - 0.22) / 0.03);
-    if (phase >= 0.25 && phase < 0.29) return -0.92 * Math.sin(((phase - 0.25) / 0.04) * Math.PI);
-    if (phase >= 0.29 && phase < 0.33) return 0.32 * Math.sin(((phase - 0.29) / 0.04) * Math.PI);
-    if (phase >= 0.44 && phase < 0.58) return -0.26 * Math.sin(((phase - 0.44) / 0.14) * Math.PI);
-    return 0;
-  }
-
-  function drawEcgFrame(dt) {
-    var c = ecg.canvas;
-    if (!c) return;
-    var rect = c.getBoundingClientRect();
-    if (rect.width < 12 || rect.height < 12) return;
-    var dpr = Math.min(2, window.devicePixelRatio || 1);
-    var w = Math.round(rect.width * dpr), h = Math.round(rect.height * dpr);
-    if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-    var ctx = c.getContext('2d');
-    var points = 96;
-    if (ecg.hist.length !== points) ecg.hist = new Array(points).fill(0);
-
-    if (ecg.bpm > 0 && !reduceMotion) {
-      ecg.phase = (ecg.phase + dt * (ecg.bpm / 60)) % 1;
-      ecg.hist.shift();
-      ecg.hist.push(ecgSample(ecg.phase));
-    } else if (ecg.bpm > 0) {
-      for (var j = 0; j < points; j++) ecg.hist[j] = ecgSample((j / points * 2) % 1);
-    } else {
-      ecg.hist.shift();
-      ecg.hist.push(0);
-    }
-
-    ctx.clearRect(0, 0, w, h);
-    ctx.strokeStyle = 'rgba(34, 48, 66, 0.7)';
-    ctx.lineWidth = Math.max(1, dpr * 0.75);
-    for (var y = h / 4; y < h; y += h / 4) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
-    for (var x = w / 8; x < w; x += w / 8) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
-
-    var col = TONE_HEX[ecg.tone] || TONE_HEX.dim;
-    ctx.strokeStyle = col;
-    ctx.lineWidth = Math.max(1.6, dpr * 1.6);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    var mid = h * 0.56, amp = h * 0.40;
-    for (var i = 0; i < points; i++) {
-      var px = (i / (points - 1)) * w;
-      var py = mid + ecg.hist[i] * amp;
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    }
-    ctx.stroke();
-
-    var ly = mid + ecg.hist[points - 1] * amp;
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.arc(w - 2.5 * dpr, ly, 2.6 * dpr, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  function ecgLoop(now) {
-    if (!ecg.active) { ecg.raf = 0; return; }
-    var dash = document.getElementById('dash');
-    var visible = dash && !dash.hidden && !document.hidden;
-    var dt = ecg.last ? Math.min(0.05, (now - ecg.last) / 1000) : 0.016;
-    ecg.last = now;
-    if (visible) drawEcgFrame(dt);
-    if (!reduceMotion) ecg.raf = requestAnimationFrame(ecgLoop);
-    else ecg.raf = 0;
-  }
-
-  function ensureEcg() {
-    ecg.active = true;
-    if (reduceMotion) { drawEcgFrame(0); return; }
-    if (!ecg.raf) { ecg.last = 0; ecg.raf = requestAnimationFrame(ecgLoop); }
-  }
-  function stopEcg() {
-    ecg.active = false;
-    if (ecg.raf) { cancelAnimationFrame(ecg.raf); ecg.raf = 0; }
-  }
-
-  /* ------------------------------------------------------------------ persistent DOM */
-  var ui = null;
-
-  function build(host) {
-    var root = el('div', 'tg-wrap');
-
-    // --- 1. Player Information Banner ---
-    var pCard = el('section', 'card tg-player');
-    var pTop = el('div', 'tg-p-top');
-    var pId = el('div', 'tg-p-id');
-    var avatar = el('div', 'tg-avatar', '?');
-    var pTitle = el('div', 'tg-p-title');
-    pTitle.appendChild(el('div', 'tg-eyebrow', 'Player Information'));
-    var pName = el('div', 'tg-p-name', 'Pilot');
-    pTitle.appendChild(pName);
-    pId.appendChild(avatar); pId.appendChild(pTitle);
-
-    var pRight = el('div', 'tg-p-right');
-    var armBadge = el('span', 'tg-badge tone-dim');
-    armBadge.appendChild(el('span', 'tg-bdot'));
-    var armText = el('span', '', 'Armistice: –');
-    armBadge.appendChild(armText);
-    var uecBox = el('div', 'tg-uec');
-    var uecVal = el('span', 'tg-uec-val', '–');
-    uecBox.appendChild(uecVal);
-    uecBox.appendChild(el('span', 'tg-uec-unit', ' aUEC'));
-    pRight.appendChild(armBadge); pRight.appendChild(uecBox);
-    pTop.appendChild(pId); pTop.appendChild(pRight);
-
-    var pGrid = el('div', 'tg-p-grid');
-    var fRole = createInfoField('Crew role');
-    var fSeat = createInfoField('Seat name');
-    var fCrime = createInfoField('Crime stat');
-    var crimeWrap = el('div', 'tg-crime');
-    var crimePips = [1, 2, 3, 4, 5].map(function () { var d = el('span', 'tg-pip'); crimeWrap.appendChild(d); return d; });
-    var crimeTxt = el('span', 'tg-crime-txt', '–');
-    crimeWrap.appendChild(crimeTxt);
-    fCrime.val.textContent = '';
-    fCrime.val.appendChild(crimeWrap);
-    var fLoc = createInfoField('Location', true);
-    var fJur = createInfoField('Jurisdiction');
-    pGrid.appendChild(fRole.root); pGrid.appendChild(fSeat.root); pGrid.appendChild(fCrime.root);
-    pGrid.appendChild(fLoc.root); pGrid.appendChild(fJur.root);
-    pCard.appendChild(pTop); pCard.appendChild(pGrid);
-
-    // --- 2. Main 2-column Row (Vitals + Environment) ---
-    var mid = el('div', 'tg-mid');
-
-    // Vitals Card
-    var vCard = el('section', 'card tg-vitals');
-    var vHead = el('div', 'tg-head');
-    var vTitle = el('h3', '');
-    if (window.TelUI && window.TelUI.ico) vTitle.appendChild(window.TelUI.ico('heart'));
-    vTitle.appendChild(document.createTextNode('Vitals'));
-    var vLoco = el('span', 'tg-chip', '');
-    vHead.appendChild(vTitle); vHead.appendChild(vLoco);
-
-    var dialsRow = el('div', 'tg-dials');
-    var dHealth = createDial('Health');
-    var dOxygen = createDial('Oxygen');
-    var dHunger = createDial('Hunger');
-    var dThirst = createDial('Thirst');
-    dialsRow.appendChild(dHealth.root); dialsRow.appendChild(dOxygen.root);
-    dialsRow.appendChild(dHunger.root); dialsRow.appendChild(dThirst.root);
-
-    // ECG Heart Rate Monitor Box
-    var hrBox = el('div', 'tg-ecg tone-dim');
-    var hrHead = el('div', 'tg-ecg-head');
-    var hrLabel = el('div', 'tg-ecg-label');
-    hrLabel.appendChild(el('span', 'tg-ecg-dot'));
-    hrLabel.appendChild(el('span', '', 'Heart Rate · ECG'));
-    var hrBadge = el('span', 'tg-badge tone-dim', 'No signal');
-    hrHead.appendChild(hrLabel); hrHead.appendChild(hrBadge);
-    var hrBody = el('div', 'tg-ecg-body');
-    var hrRead = el('div', 'tg-ecg-read');
-    var hrNum = el('div', 'tg-ecg-bpm', '–');
-    hrRead.appendChild(hrNum);
-    hrRead.appendChild(el('div', 'tg-ecg-unit', 'BPM'));
-    var hrCanvas = el('canvas', 'tg-ecg-canvas');
-    ecg.canvas = hrCanvas;
-    hrBody.appendChild(hrRead); hrBody.appendChild(hrCanvas);
-    hrBox.appendChild(hrHead); hrBox.appendChild(hrBody);
-
-    // Secondary Vitals Bars
-    var vBars = el('div', 'tg-bars');
-    var bBodyTemp = createBar('Body temp');
-    var bIntox = createIntoxBar();
-    var bRad = createBar('Radiation');
-    vBars.appendChild(bBodyTemp.root); vBars.appendChild(bIntox.root); vBars.appendChild(bRad.root);
-
-    vCard.appendChild(vHead); vCard.appendChild(dialsRow); vCard.appendChild(hrBox); vCard.appendChild(vBars);
-
-    // Environment Card
-    var eCard = el('section', 'card tg-env');
-    var eHead = el('div', 'tg-head');
-    var eTitle = el('h3', '');
-    if (window.TelUI && window.TelUI.ico) eTitle.appendChild(window.TelUI.ico('thermo'));
-    eTitle.appendChild(document.createTextNode('Environment'));
-    eHead.appendChild(eTitle); eHead.appendChild(el('span', 'tg-sub', 'Local conditions'));
-
-    var atmo = el('div', 'tg-atmo tone-dim');
-    var atmoIco = el('div', 'tg-atmo-ico');
-    var lungsSvg = svg('svg', { viewBox: '0 0 24 24', fill: 'none', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
-    lungsSvg.appendChild(svg('path', { d: 'M12 3v7M12 10L9.5 12.5M12 10l2.5 2.5M9 10c-3.5-.5-6 3.5-5.5 7.5.3 2.5 2.2 3.5 3.8 2.5 1.5-.9 1.7-3.5 1.7-6zM15 10c3.5-.5 6 3.5 5.5 7.5-.3 2.5-2.2 3.5-3.8 2.5-1.5-.9-1.7-3.5-1.7-6z' }));
-    atmoIco.appendChild(lungsSvg);
-    var atmoTxt = el('div', 'tg-atmo-txt');
-    atmoTxt.appendChild(el('div', 'tg-atmo-l', 'Atmosphere'));
-    var atmoStatus = el('div', 'tg-atmo-v', 'Unknown');
-    atmoTxt.appendChild(atmoStatus);
-    atmo.appendChild(atmoIco); atmo.appendChild(atmoTxt);
-
-    var eTiles = el('div', 'tg-tiles');
-    var tGrav = createEnvTile('Gravity', 'G');
-    var tPress = createEnvTile('Pressure', 'atm');
-    var tExtTemp = createEnvTile('Outside temp', '°C');
-    var tRad = createEnvTile('Radiation', '');
-    eTiles.appendChild(tGrav.root); eTiles.appendChild(tPress.root);
-    eTiles.appendChild(tExtTemp.root); eTiles.appendChild(tRad.root);
-
-    var eFoot = el('div', 'tg-env-foot');
-    var bAmbRad = createBar('Ambient radiation');
-    eFoot.appendChild(bAmbRad.root);
-
-    eCard.appendChild(eHead); eCard.appendChild(atmo); eCard.appendChild(eTiles); eCard.appendChild(eFoot);
-
-    mid.appendChild(vCard); mid.appendChild(eCard);
-    blocks = { player: pCard, dials: dialsRow, ecg: hrBox, vbars: vBars, atmo: atmo, tiles: eTiles, ambrad: eFoot };
-    cards = { root: root, player: pCard, mid: mid, vitals: vCard, env: eCard, vParts: [dialsRow, hrBox, vBars], eParts: [atmo, eTiles, eFoot] };
-    root.appendChild(pCard); root.appendChild(mid);
-
-    host.textContent = '';
-    host.appendChild(root);
-    applyLayout();
-
-    return {
-      root: root, pCard: pCard, avatar: avatar, pName: pName, armBadge: armBadge, armText: armText,
-      uecVal: uecVal, fRole: fRole, fSeat: fSeat, crimePips: crimePips, crimeTxt: crimeTxt,
-      fLoc: fLoc, fJur: fJur,
-      vCard: vCard, vLoco: vLoco,
-      dHealth: dHealth, dOxygen: dOxygen, dHunger: dHunger, dThirst: dThirst,
-      hrBox: hrBox, hrBadge: hrBadge, hrNum: hrNum,
-      bBodyTemp: bBodyTemp, bIntox: bIntox, bRad: bRad,
-      eCard: eCard, atmo: atmo, atmoStatus: atmoStatus,
-      tGrav: tGrav, tPress: tPress, tExtTemp: tExtTemp, tRad: tRad, bAmbRad: bAmbRad
-    };
-  }
-
-  function render(host, state, player) {
-    if (!host) return;
-    var a = (state && state.actor) || null;
-    var p = player || {};
-    var v = (a && a.vitals) || null;
-    var e = (a && a.env) || null;
-    var hasAny = !!(a || (player && Object.keys(player).length));
-
-    if (!hasAny) {
-      host.hidden = true;
-      stopEcg();
-      return;
-    }
-    host.hidden = false;
-    if (!ui || ui.root.parentNode !== host) ui = build(host);
-
-    // Player Information
-    var name = p.player_name || '';
-    ui.avatar.textContent = initials(name || (a && a.seat_role) || 'P');
-    ui.pName.textContent = name || 'Unknown pilot';
-    ui.uecVal.textContent = a && ok(a.uec) ? '¤ ' + fmt(a.uec, 0) : '–';
-
-    if (typeof p.armistice === 'boolean') {
-      ui.armBadge.className = 'tg-badge tone-' + (p.armistice ? 'ok' : 'bad');
-      ui.armText.textContent = p.armistice ? 'Armistice' : 'Hostile / Open';
-    } else {
-      ui.armBadge.className = 'tg-badge tone-dim';
-      ui.armText.textContent = 'Armistice: –';
-    }
-
-    ui.fRole.val.textContent = (a && a.seat_role) || '–';
-    ui.fSeat.val.textContent = a && a.seat_name ? tidy(a.seat_name) : '–';
-    ui.fSeat.val.title = (a && a.seat_name) || '';
-
-    var cs = ok(p.crime_stat) ? Math.max(0, Math.min(5, Math.round(p.crime_stat))) : null;
-    for (var i = 0; i < 5; i++) {
-      ui.crimePips[i].className = 'tg-pip' + (cs !== null && i < cs ? ' on' : '');
-    }
-    ui.crimeTxt.className = 'tg-crime-txt ' + (cs === null ? 'tone-dim' : cs > 0 ? 'tone-bad' : 'tone-ok');
-    ui.crimeTxt.textContent = cs === null ? '–' : cs === 0 ? 'Clean' : 'CS ' + cs;
-
-    ui.fLoc.val.textContent = p.location || '–';
-    ui.fLoc.val.title = p.location || '';
-    ui.fJur.val.textContent = p.jurisdiction || '–';
-    ui.fJur.val.title = p.jurisdiction || '';
-
-    // Vitals
-    var loco = a && a.loco ? locoLabel(a.loco) : '';
-    ui.vLoco.textContent = loco;
-    ui.vLoco.hidden = !loco;
-
-    var vv = v || {};
-    ui.dHealth.update(vv.health);
-    ui.dOxygen.update(vv.oxygen);
-    ui.dHunger.update(vv.hunger);
-    ui.dThirst.update(vv.thirst);
-
-    var bpm = vv.heart_rate;
-    var hz = heartZone(bpm);
-    ui.hrBox.className = 'tg-ecg tone-' + hz[0];
-    ui.hrBadge.className = 'tg-badge tone-' + hz[0];
-    ui.hrBadge.textContent = hz[1];
-    ui.hrNum.textContent = ok(bpm) ? String(Math.round(bpm)) : '–';
-    ecg.bpm = ok(bpm) && bpm > 0 ? bpm : 0;
-    ecg.tone = hz[0];
-    ensureEcg();
-
-    var btz = bodyTempZone(vv.body_temp);
-    var btPct = ok(vv.body_temp) ? ((vv.body_temp - 32) / (41 - 32)) * 100 : 0;
-    ui.bBodyTemp.update(ok(vv.body_temp) ? fmt(vv.body_temp, 1) + ' °C' + (btz[1] ? ' · ' + btz[1] : '') : '–', btPct, btz[0]);
-
-    ui.bIntox.update(vv.intox);
-
-    var rad = ok(vv.radiation) ? vv.radiation : undefined;
-    var rz = radZone(rad);
-    ui.bRad.update(ok(rad) ? fmt(rad, 2) + (rz[1] ? ' · ' + rz[1] : '') : '–', ok(rad) ? (rad / 1.5) * 100 : 0, rz[0]);
-
-    // Environment
-    var ee = e || {};
-    if (typeof ee.breathable === 'boolean') {
-      ui.atmo.className = 'tg-atmo tone-' + (ee.breathable ? 'ok' : 'bad');
-      ui.atmoStatus.textContent = ee.breathable ? 'Breathable · Helmet optional' : 'Hazardous · Helmet required';
-    } else {
-      ui.atmo.className = 'tg-atmo tone-dim';
-      ui.atmoStatus.textContent = 'Atmosphere unknown';
-    }
-
-    ui.tGrav.update(ok(ee.gravity) ? fmt(ee.gravity, 2) : '–', gravZone(ee.gravity));
-    ui.tPress.update(ok(ee.pressure) ? fmt(ee.pressure, 2) : '–', pressZone(ee.pressure));
-    ui.tExtTemp.update(ok(ee.outside_temp) ? fmt(ee.outside_temp, 1) : '–', extTempZone(ee.outside_temp));
-    ui.tRad.update(ok(rad) ? fmt(rad, 2) : '–', rz);
-    ui.bAmbRad.update(ok(rad) ? fmt(rad, 2) + ' / 1.50' : '–', ok(rad) ? (rad / 1.5) * 100 : 0, rz[0]);
-  }
-
-  /* ------------------------------------------------------------------ customize */
-  var KEY = 'sct.dash.v1';
-  var BLOCK_LABELS = [['player', 'Player information'], ['dials', 'Health / oxygen / food / water dials'], ['ecg', 'Heart rate monitor'], ['vbars', 'Body temp, intoxication, radiation bars'],
-    ['atmo', 'Atmosphere status'], ['tiles', 'Gravity, pressure and temperature tiles'], ['ambrad', 'Ambient radiation bar']];
-  var OPTION_LABELS = [['playerBottom', 'Move player information to the bottom'], ['swap', 'Show Environment before Vitals'], ['compact', 'Compact spacing']];
-  var DEFAULT_CFG = { player: true, dials: true, ecg: true, vbars: true, atmo: true, tiles: true, ambrad: true, playerBottom: false, swap: false, compact: false };
-  var blocks = null, cards = null;
-  function loadCfg() {
-    var out = {}, k, raw = null;
-    for (k in DEFAULT_CFG) out[k] = DEFAULT_CFG[k];
-    try { raw = JSON.parse(window.localStorage.getItem(KEY) || 'null'); } catch (e) { raw = null; }
-    if (raw && typeof raw === 'object') for (k in DEFAULT_CFG) if (typeof raw[k] === 'boolean') out[k] = raw[k];
-    return out;
-  }
-  var cfg = loadCfg();
-  function saveCfg() { try { window.localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { /* storage can be unavailable */ } }
-  function applyLayout() {
-    if (!blocks || !cards) return;
-    for (var k in blocks) blocks[k].hidden = !cfg[k];
-    cards.vitals.hidden = cards.vParts.every(function (n) { return n.hidden; });
-    cards.env.hidden = cards.eParts.every(function (n) { return n.hidden; });
-    cards.mid.classList.toggle('single', cards.vitals.hidden || cards.env.hidden);
-    cards.player.style.order = cfg.playerBottom ? '2' : '0';
-    cards.mid.style.order = '1';
-    cards.vitals.style.order = cfg.swap ? '2' : '0';
-    cards.root.classList.toggle('compact', cfg.compact);
-  }
-  function initCustomize() {
-    var btn = document.getElementById('dash-custom'), panel = document.getElementById('dash-custom-panel'), boxes = document.getElementById('dash-custom-boxes'), reset = document.getElementById('dash-custom-reset');
-    if (!btn || !panel || !boxes) return;
-    function row(key, label) {
-      var l = el('label', 'check'), c = el('input'); c.type = 'checkbox'; c.checked = !!cfg[key];
-      c.addEventListener('change', function () { cfg[key] = c.checked; saveCfg(); applyLayout(); });
-      l.appendChild(c); l.appendChild(document.createTextNode(label)); return l;
-    }
-    function fill() {
-      boxes.textContent = '';
-      BLOCK_LABELS.forEach(function (b) { boxes.appendChild(row(b[0], b[1])); });
-      OPTION_LABELS.forEach(function (b) { boxes.appendChild(row(b[0], b[1])); });
-    }
-    fill();
-    btn.addEventListener('click', function () { panel.hidden = !panel.hidden; btn.setAttribute('aria-expanded', String(!panel.hidden)); btn.textContent = panel.hidden ? 'Customize' : 'Done'; });
-    reset.addEventListener('click', function () { for (var k in DEFAULT_CFG) cfg[k] = DEFAULT_CFG[k]; saveCfg(); applyLayout(); fill(); });
-  }
-  initCustomize();
-
-  window.DashUI = { render: render, stop: stopEcg };
 })();

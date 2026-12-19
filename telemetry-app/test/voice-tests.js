@@ -93,5 +93,14 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     const r = await up.voiceAuto('id:abc', 'Cutlass Black');
     assert.strictEqual(seen[0].type, 'voice_auto'); assert.strictEqual(seen[0].key, 'id:abc'); assert.strictEqual(seen[0].name, 'Cutlass Black'); assert.strictEqual(r.room, 42);
   });
+  await t('uploader: temp teams and medical location calls use the right types', async () => {
+    const seen = [];
+    const up = new Uploader({ getConfig: () => ({ siteUrl: 'https://x.test', token: 'sctd1.1.' + 'a'.repeat(48), mode: 'all' }), post: async (_o, _h, raw) => { seen.push(JSON.parse(raw)); return { status: 200, headers: {}, json: { ok: true } }; } });
+    await up.teamList(); await up.teamCreate('Reclaimer', 'Salvaging'); await up.teamInvite('t1', 7); await up.teamRemove('t1', 7); await up.teamLeave('t1');
+    await up.medRequest('Downed', 'Hurston › Lorville');
+    assert.deepStrictEqual(seen.map((b) => b.type), ['team_list', 'team_create', 'team_invite', 'team_remove', 'team_leave', 'med_request']);
+    assert.strictEqual(seen[1].name, 'Reclaimer'); assert.strictEqual(seen[1].activity, 'Salvaging');
+    assert.strictEqual(seen[2].user, 7); assert.strictEqual(seen[5].location, 'Hurston › Lorville');
+  });
   console.log(failed ? '\n' + failed + ' FAILED' : '\nALL PASSED'); process.exit(failed ? 1 : 0);
 })();

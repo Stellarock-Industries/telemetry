@@ -9,241 +9,354 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<header class="top">
-  <div class="brand"><img class="logo" src="logo.png" alt="" width="36" height="36"><div class="wm"><span class="wm-name">STELLAROCK <span class="beta-tag" title="This app is in beta: expect rough edges and frequent updates">BETA</span></span><span class="wm-sub">INDUSTRIES · TELEMETRY <small id="ver"></small></span></div></div>
-  <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="dash" role="tab">Dashboard</button>
-    <button class="tab" data-tab="flight" role="tab">Flight <span class="flight-dot" id="flightDot" hidden title="In pilot seat"></span></button>
-    <button class="tab" data-tab="raw" role="tab">Telemetry</button>
-    <button class="tab" data-tab="controls" role="tab">Controls</button>
-    <button class="tab" data-tab="org" role="tab">Org <span class="tab-count" id="orgCount" hidden></span></button>
-    <button class="tab" data-tab="chat" role="tab">Chat <span class="tab-count" id="chatCount" hidden></span></button>
-    <button class="tab" data-tab="voice" role="tab">Voice <span class="tab-count voice-count" id="voiceCount" hidden></span></button>
-    <button class="tab" data-tab="med" role="tab">Medical <span class="tab-count med-count" id="medCount" hidden></span></button>
-    <button class="tab" data-tab="events" role="tab">Events</button>
-    <button class="tab" data-tab="setup" role="tab">Setup</button>
-  </nav>
-  <div class="pills"><span class="me-chip" id="me-chip" hidden></span><button class="pill pill-btn" id="guideBtn" type="button">Setup guide ↗</button><span class="pill status-pill" id="pill-status">Status: …</span><span class="pill" id="pill-game">Game: …</span><span class="pill" id="pill-site">Site: …</span></div>
-  <div id="update-bar" class="update-bar" hidden><span id="update-text"></span><button id="update-btn" class="btn primary" type="button" hidden></button></div>
-</header>
-
-<main id="dash" class="view">
-  <div id="dash-empty" class="notice" hidden></div>
-  <div class="dash-bar"><button class="btn" id="dash-custom" type="button" aria-expanded="false" aria-controls="dash-custom-panel">Customize</button></div>
-  <section id="dash-custom-panel" class="panel dash-custom" hidden>
-    <p class="muted small">Choose what the dashboard shows. Your choices are saved on this PC.</p>
-    <div id="dash-custom-boxes" class="dash-opts"></div>
-    <div class="row"><button class="btn" id="dash-custom-reset" type="button">Reset to default</button></div>
-  </section>
-  <div id="dash-tg" hidden></div>
-  <div id="dash-grid" class="grid"></div>
-</main>
-
-<main id="flight" class="view" hidden>
-  <div id="flight-root"></div>
-</main>
-
-<main id="raw" class="view" hidden>
-  <div class="notice" id="raw-empty" hidden></div>
-  <div class="row raw-bar"><span class="pill" id="raw-hz">– Hz</span><span class="pill" id="raw-seq">seq –</span><span class="pill" id="raw-time">game time –</span><span class="pill" id="raw-state"></span>
-    <input id="raw-filter" type="search" placeholder="Filter fields…" aria-label="Filter fields" autocomplete="off" spellcheck="false"><label class="check small"><input type="checkbox" id="raw-pause"> Pause</label><button class="btn" id="raw-expand" type="button">Expand all</button><button class="btn" id="raw-collapse" type="button">Collapse all</button></div>
-  <div id="raw-tree" class="tree"></div>
-  <h2 class="sec">Game events (newest first)</h2>
-  <div id="raw-events" class="small"></div>
-</main>
-
-<main id="controls" class="view" hidden>
-  <div class="notice" id="ctl-note">Press game actions from here, for example landing gear or ping. The game limits how often actions can fire, so each click sends exactly one action. Nothing is sent automatically.</div>
-  <section class="panel">
-    <h2>Game Telemetry Actions</h2>
-    <p class="muted small" id="ctl-cfg">…</p>
-    <div class="row"><button class="btn" id="ctl-cfg-on" type="button">Enable actions in user.cfg</button><button class="btn" id="ctl-cfg-off" type="button">Disable</button><span class="msg" id="ctl-cfg-msg"></span></div>
-  </section>
-  <div class="row"><input id="ctl-filter" type="search" placeholder="Search actions…" aria-label="Search actions" autocomplete="off" spellcheck="false"><button class="btn" id="ctl-refresh" type="button">Refresh list</button><span class="msg" id="ctl-msg"></span></div>
-  <div id="ctl-list"></div>
-  <h2 class="sec">Results</h2>
-  <div id="ctl-log" class="small"></div>
-</main>
-
-<main id="chat" class="view" hidden>
-  <div id="chat-msg" class="notice" hidden></div>
-  <div class="chatbox">
-    <nav class="chat-channels" id="chat-channels" aria-label="Channels"></nav>
-    <section class="chat-main"><header class="chat-head"><strong id="chat-title">Chat</strong> <span class="muted small" id="chat-desc"></span></header>
-      <div class="chat-log" id="chat-log"></div>
-      <form class="chat-form" id="chat-form" autocomplete="off"><textarea id="chat-input" rows="1" maxlength="800" placeholder="Message…" aria-label="Message"></textarea><button class="btn primary" type="submit" id="chat-send">Send</button></form>
-      <div class="small chat-err" id="chat-err" hidden></div></section>
-  </div>
-</main>
-
-<main id="voice" class="view" hidden>
-  <div id="voice-msg" class="notice" hidden></div>
-  <div class="voicebox">
-    <nav class="voice-rooms" aria-label="Voice channels">
-      <div id="voice-now" class="voice-now" hidden></div>
-      <div id="voice-rooms" class="voice-room-list"></div>
-      <form id="voice-new" class="voice-new" autocomplete="off" hidden>
-        <div class="voice-new-title">New channel</div>
-        <input id="voice-new-name" type="text" maxlength="40" placeholder="e.g. Carrack crew" aria-label="New channel name">
-        <input id="voice-new-max" type="number" min="0" max="100" placeholder="Limit (0 = none)" aria-label="Size limit">
-        <button class="btn primary" type="submit">Create channel</button>
-        <p class="small muted">Anyone can join a ship channel. It closes after 10 minutes with nobody in it.</p>
-      </form>
-      <details class="voice-sounds" id="voice-sounds">
-        <summary>Sounds</summary>
-        <label class="small muted"><input id="snd-on" type="checkbox"> Play sounds</label>
-        <label class="small muted">Volume <input id="snd-vol" type="range" min="0" max="100"></label>
-        <label class="small muted">Ship push-to-talk <select id="snd-ptt-ship"></select></label>
-        <label class="small muted">Command push-to-talk <select id="snd-ptt-cmd"></select></label>
-        <label class="small muted">Command channel transmitting <select id="snd-cmd-tx"></select></label>
-        <label class="small muted">Someone joins <select id="snd-join"></select></label>
-        <label class="small muted">Someone leaves <select id="snd-leave"></select></label>
-      </details>
+<div class="app-shell">
+  <aside class="rail" aria-label="Primary navigation">
+    <div class="rail-brand" title="Stellarock Telemetry (Beta)">
+      <img class="logo" src="logo.png" alt="Stellarock" width="32" height="32">
+    </div>
+    <nav class="rail-nav" role="tablist">
+      <button class="tab active" data-tab="live" role="tab" title="Live Telemetry (Auto Flight / On-Foot)">
+        <svg viewBox="0 0 24 24" class="rail-ico" aria-hidden="true"><path d="M12 2L4 7v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V7l-8-5zm0 4.2l5 3.1v3.7c0 3.5-2.1 6.8-5 7.9-2.9-1.1-5-4.4-5-7.9V9.3l5-3.1z"/><circle cx="12" cy="12" r="2.2"/></svg>
+        <span class="rail-lbl">Live</span>
+        <span class="flight-dot" id="flightDot" hidden title="In pilot seat"></span>
+      </button>
+      <button class="tab" data-tab="dash" role="tab" title="Customizable Dashboard">
+        <svg viewBox="0 0 24 24" class="rail-ico" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
+        <span class="rail-lbl">Dash</span>
+      </button>
+      <button class="tab" data-tab="org" role="tab" title="Org (Roster, Teams, Chat, Voice, Medical)">
+        <svg viewBox="0 0 24 24" class="rail-ico" aria-hidden="true"><path d="M16 11c1.7 0 3-1.3 3-3s-1.3-3-3-3-3 1.3-3 3 1.3 3 3 3zm-8 0c1.7 0 3-1.3 3-3S9.7 5 8 5 5 6.3 5 8s1.3 3 3 3zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z"/></svg>
+        <span class="rail-lbl">Org</span>
+        <span class="tab-count" id="orgBadge" hidden></span>
+      </button>
+      <button class="tab" data-tab="controls" role="tab" title="Game Controls & Actions">
+        <svg viewBox="0 0 24 24" class="rail-ico" aria-hidden="true"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z"/></svg>
+        <span class="rail-lbl">Controls</span>
+      </button>
+      <button class="tab" data-tab="raw" role="tab" title="Raw Telemetry Inspector">
+        <svg viewBox="0 0 24 24" class="rail-ico" aria-hidden="true"><path d="M4 6h16v2H4V6zm0 5h16v2H4v-2zm0 5h10v2H4v-2z"/></svg>
+        <span class="rail-lbl">Raw</span>
+      </button>
+      <button class="tab" data-tab="events" role="tab" title="Game Events">
+        <svg viewBox="0 0 24 24" class="rail-ico" aria-hidden="true"><path d="M3 12h4l2.5-6 4 12 2.5-6H21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <span class="rail-lbl">Events</span>
+      </button>
     </nav>
-    <section class="voice-main" id="voice-main" hidden>
-      <header class="voice-head"><div><strong id="voice-title">Room</strong> <span class="muted small" id="voice-sub"></span></div>
-        <div class="voice-actions"><button class="btn primary" id="voice-join" type="button">Join voice</button><button class="btn danger" id="voice-leave" type="button" hidden>Leave</button></div></header>
-      <div class="voice-admin" id="voice-admin" hidden>
-        <h3 id="voice-admin-title">Channel settings</h3>
-        <div class="voice-admin-row">
-          <div class="field"><span class="field-label">Name</span><input id="voice-rename" type="text" maxlength="40" aria-label="Room name"><button class="btn" id="voice-rename-go" type="button">Rename</button></div>
-          <div class="field"><span class="field-label">Limit</span><input id="voice-limit" type="number" min="0" max="100" aria-label="Size limit"><button class="btn" id="voice-limit-go" type="button">Set limit</button></div>
-          <button class="btn danger" id="voice-delete" type="button">Delete room</button>
+    <div class="rail-foot">
+      <button class="tab" data-tab="setup" role="tab" title="App Setup & Privacy">
+        <svg viewBox="0 0 24 24" class="rail-ico" aria-hidden="true"><path d="M19.4 13a7.7 7.7 0 0 0 .1-1 7.7 7.7 0 0 0-.1-1l2.1-1.6a.5.5 0 0 0 .1-.6l-2-3.5a.5.5 0 0 0-.6-.2l-2.5 1a7.4 7.4 0 0 0-1.7-1l-.4-2.6a.5.5 0 0 0-.5-.4h-4a.5.5 0 0 0-.5.4l-.4 2.6a7.4 7.4 0 0 0-1.7 1l-2.5-1a.5.5 0 0 0-.6.2l-2 3.5a.5.5 0 0 0 .1.6L4.6 11a7.7 7.7 0 0 0-.1 1 7.7 7.7 0 0 0 .1 1l-2.1 1.6a.5.5 0 0 0-.1.6l2 3.5a.5.5 0 0 0 .6.2l2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.6a.5.5 0 0 0 .5.4h4a.5.5 0 0 0 .5-.4l.4-2.6a7.4 7.4 0 0 0 1.7-1l2.5 1a.5.5 0 0 0 .6-.2l2-3.5a.5.5 0 0 0-.1-.6L19.4 13zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>
+        <span class="rail-lbl">Setup</span>
+      </button>
+    </div>
+  </aside>
+
+  <div class="app-main">
+    <header class="top">
+      <div class="top-left">
+        <span class="top-title" id="view-title">LIVE TELEMETRY</span>
+        <span class="beta-tag" title="This app is in beta">BETA</span>
+        <small id="ver" class="top-ver"></small>
+        <span class="pill" id="pill-game">Game: …</span>
+        <span class="pill status-pill" id="pill-status">Status: …</span>
+        <span class="pill" id="pill-site">Site: …</span>
+      </div>
+      <div class="top-right">
+        <span class="me-chip" id="me-chip" hidden></span>
+        <button class="btn edit-btn" id="dash-custom" type="button" aria-expanded="false" hidden>EDIT</button>
+        <button class="pill pill-btn" id="guideBtn" type="button">Setup guide ↗</button>
+      </div>
+      <div id="update-bar" class="update-bar" hidden><span id="update-text"></span><button id="update-btn" class="btn primary" type="button" hidden></button></div>
+    </header>
+
+    <div class="view-scroll">
+      <!-- LIVE TELEMETRY (Default Tab: Auto-swaps Flight / On-Foot) -->
+      <main id="live" class="view">
+        <div class="live-bar">
+          <div class="live-mode-group">
+            <span class="live-mode-badge" id="live-mode-badge">AUTO · ON FOOT</span>
+            <div class="seg-btns" role="group" aria-label="Telemetry display mode">
+              <button class="seg-btn active" data-live-mode="auto" type="button">Auto</button>
+              <button class="seg-btn" data-live-mode="flight" type="button">Flight</button>
+              <button class="seg-btn" data-live-mode="foot" type="button">On Foot</button>
+            </div>
+          </div>
+          <span class="muted small" id="live-sub">Waiting for Star Citizen telemetry (127.0.0.1:2942)…</span>
         </div>
-      </div>
-      <div class="voice-controls" id="voice-controls">
-        <label class="small muted">Microphone <select id="voice-mic" class="btn"></select></label>
-        <label class="small muted">Mode <select id="voice-mode" class="btn"><option value="ptt">Push to talk</option><option value="open">Open mic</option></select></label>
-        <button class="btn" id="voice-key" type="button" title="Click, then press the key (or a mouse side button) you hold to talk in your ship channel">Ship key: V</button>
-        <button class="btn" id="voice-cmd-key" type="button" title="Click, then press the key (or a mouse side button) you hold to talk in the command channel" hidden>Command key: B</button>
-        <button class="btn" id="voice-mute" type="button" hidden>Mute</button>
-      </div>
-      <p class="small muted" id="voice-hint"></p>
-      <div class="voice-people" id="voice-people"></div>
-      <div class="voice-chat">
-        <div class="chat-log" id="voice-log"></div>
-        <form class="chat-form" id="voice-form" autocomplete="off"><textarea id="voice-input" rows="1" maxlength="500" placeholder="Message this room…" aria-label="Message"></textarea><button class="btn primary" type="submit" id="voice-send">Send</button></form>
-        <div class="small chat-err" id="voice-err" hidden></div>
-      </div>
-      <audio id="voice-audio" hidden></audio>
-    </section>
+        <div id="live-empty" class="notice" hidden></div>
+        <div id="flight-root"></div>
+      </main>
+
+      <!-- DASHBOARD (GameGlass-style customizable grid) -->
+      <main id="dash" class="view" hidden>
+        <div id="dash-empty" class="notice" hidden></div>
+        <div id="dash-root"></div>
+      </main>
+
+      <!-- ORG (Roster, Teams, Chat, Voice, Medical) -->
+      <main id="org" class="view" hidden>
+        <nav class="org-subtabs" role="tablist" aria-label="Org sections">
+          <button class="subtab active" data-subtab="roster" role="tab">Roster <span class="tab-count" id="orgCount" hidden></span></button>
+          <button class="subtab" data-subtab="teams" role="tab">Teams</button>
+          <button class="subtab" data-subtab="chat" role="tab">Chat <span class="tab-count" id="chatCount" hidden></span></button>
+          <button class="subtab" data-subtab="voice" role="tab">Voice <span class="tab-count voice-count" id="voiceCount" hidden></span></button>
+          <button class="subtab" data-subtab="med" role="tab">Medical <span class="tab-count med-count" id="medCount" hidden></span></button>
+        </nav>
+
+        <!-- Subtab: Roster -->
+        <section id="sub-roster" class="subview">
+          <div id="org-locked" class="notice" hidden>Your rank does not have <code>org.access</code> permission to view the Org Roster.</div>
+          <div id="org-body">
+            <div id="org-msg" class="notice" hidden></div>
+            <div class="org-kpis" id="org-kpis">
+              <div class="card org-kpi tone-ok"><span class="org-kpi-l">In-Game</span><strong class="org-kpi-v" id="org-kpi-game">0</strong></div>
+              <div class="card org-kpi tone-gold"><span class="org-kpi-l">Online</span><strong class="org-kpi-v" id="org-kpi-web">0</strong></div>
+              <div class="card org-kpi tone-cool"><span class="org-kpi-l">Active ships</span><strong class="org-kpi-v" id="org-kpi-ships">0</strong></div>
+              <div class="card org-kpi tone-dim"><span class="org-kpi-l">With you</span><strong class="org-kpi-v" id="org-kpi-crew">–</strong></div>
+            </div>
+            <div class="card org-toolbar">
+              <input id="orgSearch" type="search" placeholder="Search member, ship, or location…" aria-label="Search org members" autocomplete="off" spellcheck="false">
+              <div class="org-filters" id="org-filters" hidden>
+                <select id="orgDiv" class="btn" aria-label="Filter by division"></select>
+                <select id="orgTeam" class="btn" aria-label="Filter by team"></select>
+              </div>
+              <span class="muted small org-updated" id="org-updated"></span>
+              <button class="btn small-btn" id="orgRefresh" type="button">Refresh</button>
+            </div>
+            <section id="org-ships" hidden><h2 class="sec">Active ships</h2><div id="org-ship-grid" class="grid ships org-grid-ships"></div></section>
+            <section><h2 class="sec"><span class="pdot game"></span>In-Game</h2><div id="org-grid" class="grid members org-grid-members"></div></section>
+            <section id="org-web" hidden><h2 class="sec"><span class="pdot online"></span>Online (app / website)</h2><div id="org-web-grid" class="grid members org-grid-web"></div></section>
+            <p class="muted small org-foot">Members choose what to share in Setup. Location appears when shared and supported by your org website.</p>
+          </div>
+        </section>
+
+        <!-- Subtab: Teams -->
+        <section id="sub-teams" class="subview" hidden>
+          <div id="teams-locked" class="notice" hidden>Your rank does not have <code>org.access</code> permission to view or create Org Teams.</div>
+          <div id="teams-body">
+            <div id="teams-msg" class="notice" hidden></div>
+            <div class="teams-layout">
+              <section class="panel">
+                <h2><span class="eyebrow">01 / Temporary Teams</span>Create a temp team</h2>
+                <p class="muted small">Group up for an op (e.g. <em>Reclaimer</em> for Salvaging or <em>Nyx Interdiction</em>). Creating a team automatically opens a temporary voice channel for your squad.</p>
+                <form id="team-create-form" class="row" autocomplete="off">
+                  <input id="team-new-name" type="text" maxlength="40" placeholder="Team name (e.g. Reclaimer)" aria-label="Team name" required>
+                  <input id="team-new-act" type="text" maxlength="40" placeholder="Activity (e.g. Salvaging)" aria-label="Activity">
+                  <button class="btn primary" type="submit">Create team &amp; voice</button>
+                </form>
+                <div id="temp-teams-list" class="teams-grid"></div>
+              </section>
+              <section class="panel">
+                <h2><span class="eyebrow">02 / Org Structure</span>Divisions &amp; Pre-defined Teams</h2>
+                <div id="org-divs-list" class="teams-grid"></div>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <!-- Subtab: Chat -->
+        <section id="sub-chat" class="subview" hidden>
+          <div id="chat-locked" class="notice" hidden>Your rank does not have <code>org.access</code> permission to access Org Chat.</div>
+          <div id="chat-body">
+            <div id="chat-msg" class="notice" hidden></div>
+            <div class="chatbox">
+              <nav class="chat-channels" id="chat-channels" aria-label="Channels"></nav>
+              <section class="chat-main"><header class="chat-head"><strong id="chat-title">Chat</strong> <span class="muted small" id="chat-desc"></span></header>
+                <div class="chat-log" id="chat-log"></div>
+                <form class="chat-form" id="chat-form" autocomplete="off"><textarea id="chat-input" rows="1" maxlength="800" placeholder="Message…" aria-label="Message"></textarea><button class="btn primary" type="submit" id="chat-send">Send</button></form>
+                <div class="small chat-err" id="chat-err" hidden></div></section>
+            </div>
+          </div>
+        </section>
+
+        <!-- Subtab: Voice -->
+        <section id="sub-voice" class="subview" hidden>
+          <div id="voice-locked" class="notice" hidden>Your rank does not have <code>org.access</code> permission to use Org Voice channels.</div>
+          <div id="voice-body">
+            <div id="voice-msg" class="notice" hidden></div>
+            <div class="voicebox">
+              <nav class="voice-rooms" aria-label="Voice channels">
+                <div id="voice-now" class="voice-now" hidden></div>
+                <div id="voice-rooms" class="voice-room-list"></div>
+                <form id="voice-new" class="voice-new" autocomplete="off" hidden>
+                  <div class="voice-new-title">New temp voice channel</div>
+                  <input id="voice-new-name" type="text" maxlength="40" placeholder="e.g. Carrack crew" aria-label="New channel name">
+                  <input id="voice-new-max" type="number" min="0" max="100" placeholder="Limit (0 = none)" aria-label="Size limit">
+                  <label class="check small"><input id="voice-new-invite" type="checkbox"> Invite-only</label>
+                  <label class="check small"><input id="voice-new-lock" type="checkbox"> Lock channel</label>
+                  <button class="btn primary" type="submit">Create channel</button>
+                  <p class="small muted">Temp channels close after 10 minutes with nobody in them.</p>
+                </form>
+                <details class="voice-sounds" id="voice-sounds">
+                  <summary>Sounds</summary>
+                  <label class="small muted"><input id="snd-on" type="checkbox"> Play sounds</label>
+                  <label class="small muted">Volume <input id="snd-vol" type="range" min="0" max="100"></label>
+                  <label class="small muted">Ship push-to-talk <select id="snd-ptt-ship"></select></label>
+                  <label class="small muted">Command push-to-talk <select id="snd-ptt-cmd"></select></label>
+                  <label class="small muted">Command channel transmitting <select id="snd-cmd-tx"></select></label>
+                  <label class="small muted">Someone joins <select id="snd-join"></select></label>
+                  <label class="small muted">Someone leaves <select id="snd-leave"></select></label>
+                </details>
+              </nav>
+              <section class="voice-main" id="voice-main" hidden>
+                <header class="voice-head"><div><strong id="voice-title">Room</strong> <span class="muted small" id="voice-sub"></span></div>
+                  <div class="voice-actions"><button class="btn primary" id="voice-join" type="button">Join voice</button><button class="btn danger" id="voice-leave" type="button" hidden>Leave</button></div></header>
+                <div class="voice-admin" id="voice-admin" hidden>
+                  <h3 id="voice-admin-title">Channel settings</h3>
+                  <div class="voice-admin-row">
+                    <div class="field"><span class="field-label">Name</span><input id="voice-rename" type="text" maxlength="40" aria-label="Room name"><button class="btn" id="voice-rename-go" type="button">Rename</button></div>
+                    <div class="field"><span class="field-label">Limit</span><input id="voice-limit" type="number" min="0" max="100" aria-label="Size limit"><button class="btn" id="voice-limit-go" type="button">Set limit</button></div>
+                    <button class="btn" id="voice-lock-btn" type="button">Lock</button>
+                    <button class="btn" id="voice-invite-only-btn" type="button">Invite-only</button>
+                    <button class="btn danger" id="voice-delete" type="button">Delete room</button>
+                  </div>
+                  <div class="voice-invite-box" id="voice-invite-box">
+                    <div class="field"><span class="field-label">Invite member</span><input id="voice-invite-search" type="search" placeholder="Type member name…" aria-label="Invite member"><button class="btn" id="voice-invite-go" type="button">Invite</button></div>
+                    <div id="voice-invite-suggestions" class="voice-invite-list"></div>
+                  </div>
+                </div>
+                <div class="voice-controls" id="voice-controls">
+                  <label class="small muted">Microphone <select id="voice-mic" class="btn"></select></label>
+                  <label class="small muted">Mode <select id="voice-mode" class="btn"><option value="ptt">Push to talk</option><option value="open">Open mic</option></select></label>
+                  <button class="btn" id="voice-key" type="button" title="Click, then press the key (or a mouse side button) you hold to talk in your ship channel">Ship key: V</button>
+                  <button class="btn" id="voice-cmd-key" type="button" title="Click, then press the key (or a mouse side button) you hold to talk in the command channel" hidden>Command key: B</button>
+                  <button class="btn" id="voice-mute" type="button" hidden>Mute</button>
+                </div>
+                <p class="small muted" id="voice-hint"></p>
+                <div class="voice-people" id="voice-people"></div>
+                <div class="voice-chat">
+                  <div class="chat-log" id="voice-log"></div>
+                  <form class="chat-form" id="voice-form" autocomplete="off"><textarea id="voice-input" rows="1" maxlength="500" placeholder="Message this room…" aria-label="Message"></textarea><button class="btn primary" type="submit" id="voice-send">Send</button></form>
+                  <div class="small chat-err" id="voice-err" hidden></div>
+                </div>
+                <audio id="voice-audio" hidden></audio>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <!-- Subtab: Medical -->
+        <section id="sub-med" class="subview" hidden>
+          <div id="med-msg" class="notice" hidden></div>
+          <div class="panel">
+            <h2><span class="eyebrow">Medical Beacon</span>Automated &amp; Manual Medical Request</h2>
+            <p class="muted small" id="med-loc-status">Checking location sharing status…</p>
+            <div class="row"><input id="med-note" class="med-note" maxlength="200" placeholder="Situation / injuries / custom note (optional)" aria-label="Note for medics"><button class="btn danger" id="med-req" type="button">Request medic</button></div>
+            <p class="muted small" id="med-hint"></p>
+            <div id="med-mine" class="notice" hidden></div>
+          </div>
+          <section id="med-medic" class="panel" hidden><h2><span class="eyebrow">Responder Dispatch</span>Open alerts</h2><div id="med-list"></div><p id="med-empty" class="muted small">No open alerts.</p></section>
+        </section>
+      </main>
+
+      <!-- CONTROLS -->
+      <main id="controls" class="view" hidden>
+        <div class="notice" id="ctl-note">Press game actions from here, for example landing gear or ping. The game limits how often actions can fire, so each click sends exactly one action. Nothing is sent automatically.</div>
+        <section class="panel">
+          <h2>Game Telemetry Actions</h2>
+          <p class="muted small" id="ctl-cfg">…</p>
+          <div class="row"><button class="btn" id="ctl-cfg-on" type="button">Enable actions in user.cfg</button><button class="btn" id="ctl-cfg-off" type="button">Disable</button><span class="msg" id="ctl-cfg-msg"></span></div>
+        </section>
+        <div class="row"><input id="ctl-filter" type="search" placeholder="Search actions…" aria-label="Search actions" autocomplete="off" spellcheck="false"><button class="btn" id="ctl-refresh" type="button">Refresh list</button><span class="msg" id="ctl-msg"></span></div>
+        <div id="ctl-list"></div>
+        <h2 class="sec">Results</h2>
+        <div id="ctl-log" class="small"></div>
+      </main>
+
+      <!-- RAW TELEMETRY -->
+      <main id="raw" class="view" hidden>
+        <div class="notice" id="raw-empty" hidden></div>
+        <div class="row raw-bar"><span class="pill" id="raw-hz">– Hz</span><span class="pill" id="raw-seq">seq –</span><span class="pill" id="raw-time">game time –</span><span class="pill" id="raw-state"></span>
+          <input id="raw-filter" type="search" placeholder="Filter fields…" aria-label="Filter fields" autocomplete="off" spellcheck="false"><label class="check small"><input type="checkbox" id="raw-pause"> Pause</label><button class="btn" id="raw-expand" type="button">Expand all</button><button class="btn" id="raw-collapse" type="button">Collapse all</button></div>
+        <div id="raw-tree" class="tree"></div>
+        <h2 class="sec">Game events (newest first)</h2>
+        <div id="raw-events" class="small"></div>
+      </main>
+
+      <!-- EVENTS -->
+      <main id="events" class="view" hidden>
+        <h2 class="sec">Recent events</h2>
+        <div id="events-list"></div>
+        <p id="events-empty" class="muted small">No events yet. They appear when you spawn, respawn, get downed, die or sit down / stand up.</p>
+      </main>
+
+      <!-- SETUP -->
+      <main id="setup" class="view" hidden>
+        <div class="notice guide-note">New here? <button id="openGuide" class="btn">Open the setup guide</button><span id="guideMsg" class="msg"></span></div>
+        <section class="panel">
+          <h2><span class="eyebrow">01 / Link</span>Connect to your website</h2>
+          <label for="siteUrl">Website address</label>
+          <input id="siteUrl" type="url" value="https://stellarock.org" placeholder="https://stellarock.org" autocomplete="off" spellcheck="false">
+          <label for="token">Device token <span class="muted">(from Account → Game telemetry)</span></label>
+          <input id="token" type="password" placeholder="sctd1.…" autocomplete="off" spellcheck="false">
+          <p class="muted" id="tokenState"></p>
+          <div class="row"><button id="saveLink" class="btn primary">Save &amp; test connection</button><span id="linkMsg" class="msg"></span></div>
+          <p class="muted">The token never leaves this PC in the clear: every upload is signed with it, the site address must be HTTPS, and the token is stored encrypted with Windows. Your rank, division, and permissions auto-sync from the site.</p>
+        </section>
+
+        <section class="panel" id="passPanel">
+          <h2><span class="eyebrow">02 / Game</span>Game telemetry passphrase</h2>
+          <p class="muted">Star Citizen 5.0 only talks to apps that send its passphrase. In the game open Options → Comms, FOIP, VR &amp; Head Tracking, turn Game Telemetry on, then copy the “Game Telemetry Passphrase” here. If you generate a new one in the game, paste it again.</p>
+          <label for="passphrase">Passphrase</label>
+          <div class="row nogap"><input id="passphrase" type="password" placeholder="passphrase" autocomplete="off" spellcheck="false" maxlength="200"><button class="btn" id="passShow" type="button" aria-pressed="false">Show</button></div>
+          <p class="muted" id="passState"></p>
+          <div class="row"><button id="savePass" class="btn primary" type="button">Save passphrase</button><button id="clearPass" class="btn" type="button">Remove</button><span id="passMsg" class="msg"></span></div>
+          <p class="muted">It is stored encrypted with Windows, only sent to the game on this PC (127.0.0.1:2942), and never shown again after saving.</p>
+        </section>
+
+        <section class="panel">
+          <h2><span class="eyebrow">03 / Privacy</span>What gets shared</h2>
+          <label class="check"><input type="radio" name="mode" value="full"> Upload everything to my private page <span class="muted">(others only see what is ticked below)</span></label>
+          <label class="check"><input type="radio" name="mode" value="shared"> Upload only what I share with the org <span class="muted">(vitals, wallet, flight data never leave this PC unless ticked)</span></label>
+          <div id="prefs" class="prefs"></div>
+          <div class="row"><button id="savePrefs" class="btn">Save sharing</button><span id="prefMsg" class="msg"></span></div>
+        </section>
+
+        <section class="panel">
+          <h2><span class="eyebrow">04 / Game</span>Game telemetry</h2>
+          <p class="muted">Star Citizen 5.0 runs a local telemetry server on this PC (<code>127.0.0.1:2942</code>) using the official <code>sc.game.telemetry.v1</code> schema (SDK 5.0.0). Schemas may change between game patches. The app bundles the 5.0.0 <code>.proto</code> files and can download updates.</p>
+          <div class="row"><button id="dlSchema" class="btn">Download schema</button><button id="openSchema" class="btn">Open schema folder</button><button id="reloadSchema" class="btn">Reload</button><span id="schemaMsg" class="msg"></span></div>
+          <hr>
+          <p class="muted">Switch the game’s telemetry server on in your <code>user.cfg</code> (choose your <code>PTU</code> or <code>LIVE</code> folder. Telemetry is a 5.0 feature) (a backup is made first). Restart the game afterwards.</p>
+          <div class="row"><select id="dirSel" class="btn" aria-label="Game folder" hidden></select><button id="pickDir" class="btn">Choose game folder</button><button id="cfgOn" class="btn">Enable in user.cfg</button><button id="cfgOff" class="btn">Disable</button></div>
+          <p class="muted" id="cfgState"></p>
+          <hr>
+          <p class="muted">Legacy environment variable (optional): earlier builds also checked <code>GRPC_CLIENT_SERVER_ENABLED=true</code> for your Windows account (same as running <code>setx GRPC_CLIENT_SERVER_ENABLED true</code>). The Star Citizen 5.0.0 SDK documents enabling telemetry in the game options or <code>user.cfg</code> instead. If you change this variable, <strong>close the RSI Launcher and the game completely and open them again</strong>.</p>
+          <div class="row"><button id="envOn" class="btn">Set variable</button><button id="envOff" class="btn">Remove</button><span id="envState" class="msg"></span></div>
+        </section>
+
+        <section class="panel" id="phonePanel">
+          <h2><span class="eyebrow">05 / Phone</span>Phone link (Stellarock Panels)</h2>
+          <p class="muted">Lets the Android panels app on your home Wi-Fi read your live game data and press keys for you. Off by default. It only answers devices on your own network and each phone must be paired with a code.</p>
+          <label class="check"><input type="checkbox" id="phoneOn"> Turn the phone link on</label>
+          <label class="check"><input type="checkbox" id="phoneReq"> Only send keys while Star Citizen is connected</label>
+          <p class="muted" id="phoneInfo"></p>
+          <div class="row"><button id="phonePair" class="btn primary">Pair a phone</button><span id="phoneMsg" class="msg"></span></div>
+          <div id="phonePairBox" class="pair-box" hidden><img id="phoneQr" alt="QR code for pairing" width="180" height="180"><div><div class="muted">Pairing code (5 minutes)</div><div class="pair-code" id="phoneCode"></div><div class="muted small" id="phoneUrls"></div></div></div>
+          <div id="phoneList"></div>
+          <p class="muted small">Windows may ask to allow the app through the firewall the first time: allow it on private networks only.</p>
+        </section>
+
+        <section class="panel" id="sdPanel">
+          <h2><span class="eyebrow">06 / Stream Deck</span>Elgato Stream Deck</h2>
+          <p class="muted">Press Stream Deck keys to send game actions or keyboard keys, and show live values on them. It uses the phone link's local server (turn the phone link on above) and a token that only works on this PC. Creating a new token replaces the old one. Setup steps are in <code>docs/STREAMDECK.md</code> in the repository.</p>
+          <div class="row"><button id="sdCreate" class="btn primary" type="button">Create Stream Deck token</button><span id="sdMsg" class="msg"></span></div>
+          <div id="sdBox" hidden>
+            <label for="sdToken">Token (shown once, paste it into the Stream Deck action)</label>
+            <input id="sdToken" type="text" readonly class="mono" aria-label="Stream Deck token">
+            <p class="muted small" id="sdBase"></p>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2><span class="eyebrow">07 / Updates</span>App updates</h2>
+          <p class="muted" id="updState">Checking…</p>
+          <div class="row"><button id="updCheck" class="btn">Check for updates</button><span id="updMsg" class="msg"></span></div>
+        </section>
+      </main>
+    </div>
   </div>
-</main>
+</div>
 
-<main id="med" class="view" hidden>
-  <div id="med-msg" class="notice" hidden></div>
-  <h2 class="sec">Need a medic?</h2>
-  <div class="row"><input id="med-note" class="med-note" maxlength="200" placeholder="Where are you? (optional)" aria-label="Note for medics"><button class="btn danger" id="med-req" type="button">Request medic</button></div>
-  <p class="muted small" id="med-hint"></p>
-  <div id="med-mine" class="notice" hidden></div>
-  <section id="med-medic" hidden><h2 class="sec">Open alerts</h2><div id="med-list"></div><p id="med-empty" class="muted small">No open alerts.</p></section>
-</main>
-
-<main id="events" class="view" hidden>
-  <h2 class="sec">Recent events</h2>
-  <div id="events-list"></div>
-  <p id="events-empty" class="muted small">No events yet. They appear when you spawn, respawn, get downed, die or sit down / stand up.</p>
-</main>
-
-<main id="org" class="view" hidden>
-  <div id="org-locked" class="notice" hidden>Your rank does not have access to the Org dashboard.</div>
-  <div id="org-body">
-    <div id="org-msg" class="notice" hidden></div>
-    <div class="org-kpis" id="org-kpis">
-      <div class="card org-kpi tone-ok"><span class="org-kpi-l">In-Game</span><strong class="org-kpi-v" id="org-kpi-game">0</strong></div>
-      <div class="card org-kpi tone-gold"><span class="org-kpi-l">Online</span><strong class="org-kpi-v" id="org-kpi-web">0</strong></div>
-      <div class="card org-kpi tone-cool"><span class="org-kpi-l">Active ships</span><strong class="org-kpi-v" id="org-kpi-ships">0</strong></div>
-      <div class="card org-kpi tone-dim"><span class="org-kpi-l">With you</span><strong class="org-kpi-v" id="org-kpi-crew">–</strong></div>
-    </div>
-    <div class="card org-toolbar">
-      <input id="orgSearch" type="search" placeholder="Search member, ship, or location…" aria-label="Search org members" autocomplete="off" spellcheck="false">
-      <div class="org-filters" id="org-filters" hidden>
-        <select id="orgDiv" class="btn" aria-label="Filter by division"></select>
-        <select id="orgTeam" class="btn" aria-label="Filter by team"></select>
-      </div>
-      <span class="muted small org-updated" id="org-updated"></span>
-      <button class="btn small-btn" id="orgRefresh" type="button">Refresh</button>
-    </div>
-    <section id="org-ships" hidden><h2 class="sec">Active ships</h2><div id="org-ship-grid" class="grid ships org-grid-ships"></div></section>
-    <section><h2 class="sec"><span class="pdot game"></span>In-Game</h2><div id="org-grid" class="grid members org-grid-members"></div></section>
-    <section id="org-web" hidden><h2 class="sec"><span class="pdot online"></span>Online (app / website)</h2><div id="org-web-grid" class="grid members org-grid-web"></div></section>
-    <p class="muted small org-foot">Members choose what to share in Setup. Location appears when shared and supported by your org website.</p>
-  </div>
-</main>
-
-<main id="setup" class="view" hidden>
-  <div class="notice guide-note">New here? <button id="openGuide" class="btn">Open the setup guide</button><span id="guideMsg" class="msg"></span></div>
-  <section class="panel">
-    <h2><span class="eyebrow">01 / Link</span>Connect to your website</h2>
-    <label for="siteUrl">Website address</label>
-    <input id="siteUrl" type="url" value="https://stellarock.org" placeholder="https://stellarock.org" autocomplete="off" spellcheck="false">
-    <label for="token">Device token <span class="muted">(from Account → Game telemetry)</span></label>
-    <input id="token" type="password" placeholder="sctd1.…" autocomplete="off" spellcheck="false">
-    <p class="muted" id="tokenState"></p>
-    <div class="row"><button id="saveLink" class="btn primary">Save &amp; test connection</button><span id="linkMsg" class="msg"></span></div>
-    <p class="muted">The token never leaves this PC in the clear: every upload is signed with it, the site address must be HTTPS, and the token is stored encrypted with Windows.</p>
-  </section>
-
-  <section class="panel" id="passPanel">
-    <h2><span class="eyebrow">02 / Game</span>Game telemetry passphrase</h2>
-    <p class="muted">Star Citizen 5.0 only talks to apps that send its passphrase. In the game open Options → Comms, FOIP, VR &amp; Head Tracking, turn Game Telemetry on, then copy the “Game Telemetry Passphrase” here. If you generate a new one in the game, paste it again.</p>
-    <label for="passphrase">Passphrase</label>
-    <div class="row nogap"><input id="passphrase" type="password" placeholder="passphrase" autocomplete="off" spellcheck="false" maxlength="200"><button class="btn" id="passShow" type="button" aria-pressed="false">Show</button></div>
-    <p class="muted" id="passState"></p>
-    <div class="row"><button id="savePass" class="btn primary" type="button">Save passphrase</button><button id="clearPass" class="btn" type="button">Remove</button><span id="passMsg" class="msg"></span></div>
-    <p class="muted">It is stored encrypted with Windows, only sent to the game on this PC (127.0.0.1:2942), and never shown again after saving.</p>
-  </section>
-
-  <section class="panel">
-    <h2><span class="eyebrow">03 / Privacy</span>What gets shared</h2>
-    <label class="check"><input type="radio" name="mode" value="full"> Upload everything to my private page <span class="muted">(others only see what is ticked below)</span></label>
-    <label class="check"><input type="radio" name="mode" value="shared"> Upload only what I share with the org <span class="muted">(vitals, wallet, flight data never leave this PC unless ticked)</span></label>
-    <div id="prefs" class="prefs"></div>
-    <div class="row"><button id="savePrefs" class="btn">Save sharing</button><span id="prefMsg" class="msg"></span></div>
-  </section>
-
-  <section class="panel">
-    <h2><span class="eyebrow">04 / Game</span>Game telemetry</h2>
-    <p class="muted">Star Citizen 5.0 runs a local telemetry server on this PC (<code>127.0.0.1:2942</code>) using the official <code>sc.game.telemetry.v1</code> schema (SDK 5.0.0). Schemas may change between game patches. The app bundles the 5.0.0 <code>.proto</code> files and can download updates.</p>
-    <div class="row"><button id="dlSchema" class="btn">Download schema</button><button id="openSchema" class="btn">Open schema folder</button><button id="reloadSchema" class="btn">Reload</button><span id="schemaMsg" class="msg"></span></div>
-    <hr>
-    <p class="muted">Switch the game’s telemetry server on in your <code>user.cfg</code> (choose your <code>PTU</code> or <code>LIVE</code> folder. Telemetry is a 5.0 feature) (a backup is made first). Restart the game afterwards.</p>
-    <div class="row"><select id="dirSel" class="btn" aria-label="Game folder" hidden></select><button id="pickDir" class="btn">Choose game folder</button><button id="cfgOn" class="btn">Enable in user.cfg</button><button id="cfgOff" class="btn">Disable</button></div>
-    <p class="muted" id="cfgState"></p>
-    <hr>
-    <p class="muted">Legacy environment variable (optional): earlier builds also checked <code>GRPC_CLIENT_SERVER_ENABLED=true</code> for your Windows account (same as running <code>setx GRPC_CLIENT_SERVER_ENABLED true</code>). The Star Citizen 5.0.0 SDK documents enabling telemetry in the game options or <code>user.cfg</code> instead. If you change this variable, <strong>close the RSI Launcher and the game completely and open them again</strong>.</p>
-    <div class="row"><button id="envOn" class="btn">Set variable</button><button id="envOff" class="btn">Remove</button><span id="envState" class="msg"></span></div>
-  </section>
-
-  <section class="panel" id="phonePanel">
-    <h2><span class="eyebrow">05 / Phone</span>Phone link (Stellarock Panels)</h2>
-    <p class="muted">Lets the Android panels app on your home Wi-Fi read your live game data and press keys for you. Off by default. It only answers devices on your own network and each phone must be paired with a code.</p>
-    <label class="check"><input type="checkbox" id="phoneOn"> Turn the phone link on</label>
-    <label class="check"><input type="checkbox" id="phoneReq"> Only send keys while Star Citizen is connected</label>
-    <p class="muted" id="phoneInfo"></p>
-    <div class="row"><button id="phonePair" class="btn primary">Pair a phone</button><span id="phoneMsg" class="msg"></span></div>
-    <div id="phonePairBox" class="pair-box" hidden><img id="phoneQr" alt="QR code for pairing" width="180" height="180"><div><div class="muted">Pairing code (5 minutes)</div><div class="pair-code" id="phoneCode"></div><div class="muted small" id="phoneUrls"></div></div></div>
-    <div id="phoneList"></div>
-    <p class="muted small">Windows may ask to allow the app through the firewall the first time: allow it on private networks only.</p>
-  </section>
-
-  <section class="panel" id="sdPanel">
-    <h2><span class="eyebrow">06 / Stream Deck</span>Elgato Stream Deck</h2>
-    <p class="muted">Press Stream Deck keys to send game actions or keyboard keys, and show live values on them. It uses the phone link's local server (turn the phone link on above) and a token that only works on this PC. Creating a new token replaces the old one. Setup steps are in <code>docs/STREAMDECK.md</code> in the repository.</p>
-    <div class="row"><button id="sdCreate" class="btn primary" type="button">Create Stream Deck token</button><span id="sdMsg" class="msg"></span></div>
-    <div id="sdBox" hidden>
-      <label for="sdToken">Token (shown once, paste it into the Stream Deck action)</label>
-      <input id="sdToken" type="text" readonly class="mono" aria-label="Stream Deck token">
-      <p class="muted small" id="sdBase"></p>
-    </div>
-  </section>
-
-  <section class="panel">
-    <h2><span class="eyebrow">07 / Updates</span>App updates</h2>
-    <p class="muted" id="updState">Checking…</p>
-    <div class="row"><button id="updCheck" class="btn">Check for updates</button><span id="updMsg" class="msg"></span></div>
-  </section>
-</main>
 <script src="vendor/livekit-client.umd.js"></script>
 <script src="tel-ui.js"></script>
 <script src="dash.js"></script>

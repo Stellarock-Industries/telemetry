@@ -67,8 +67,18 @@ class Uploader extends EventEmitter {
   async chatFetch(channel, after) { return this.send({ type: 'chat_fetch', channel, after: after || 0, app_version: this.appVersion }); }
   async chatSend(channel, body) { return this.send({ type: 'chat_send', channel, body, app_version: this.appVersion }); }
   async medStatus() { return this.send({ type: 'med_status', app_version: this.appVersion }); }
-  async medRequest(note) { return this.send({ type: 'med_request', note, app_version: this.appVersion }); }
+  async medRequest(note, location) {
+    const body = { type: 'med_request', note, app_version: this.appVersion };
+    if (location && typeof location === 'string' && location.trim()) body.location = location.trim().slice(0, 200);
+    return this.send(body);
+  }
   async medAct(action, id) { return this.send({ type: 'med_act', action, id, app_version: this.appVersion }); }
+  // Temporary teams (linked with temp voice channels)
+  async teamList() { return this.send({ type: 'team_list', app_version: this.appVersion }); }
+  async teamCreate(name, activity) { return this.send({ type: 'team_create', name, activity, app_version: this.appVersion }); }
+  async teamInvite(teamId, userId) { return this.send({ type: 'team_invite', team_id: teamId, user: userId, app_version: this.appVersion }); }
+  async teamRemove(teamId, userId) { return this.send({ type: 'team_remove', team_id: teamId, user: userId, app_version: this.appVersion }); }
+  async teamLeave(teamId) { return this.send({ type: 'team_leave', team_id: teamId, app_version: this.appVersion }); }
   // Voice rooms (LiveKit). The site decides who may join and hands back a short-lived token.
   async voiceRooms() { return this.send({ type: 'voice_rooms', app_version: this.appVersion }); }
   async voiceJoin(room) { return this.send({ type: 'voice_join', room, app_version: this.appVersion }); }
