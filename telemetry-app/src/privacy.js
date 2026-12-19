@@ -15,6 +15,7 @@ function filterForUpload(state, prefs, mode) {
     if (prefs.share_crew) Object.assign(a, { loco: state.actor.loco, seat_name: state.actor.seat_name, seat_role: state.actor.seat_role });
     if (prefs.share_vitals) { a.vitals = state.actor.vitals; a.env = state.actor.env; }
     if (prefs.share_uec) a.uec = state.actor.uec;
+    if (prefs.share_location) { for (const k of ['location', 'jurisdiction', 'armistice']) if (state.actor[k] !== undefined) a[k] = state.actor[k]; }
     out.actor = a;
   }
   if (prefs.share_flight) {

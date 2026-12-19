@@ -3,7 +3,7 @@ const assert = require('assert');
 const fs = require('fs'); const os = require('os'); const path = require('path'); const http = require('http');
 const WebSocket = require('ws');
 const { Keyboard, chordToEvents, parseChord, knownKeys } = require('../src/keys');
-const { RemoteLink, isLanAddress, hostOk } = require('../src/remote');
+const { RemoteLink, isLanAddress, hostOk, isLoopback, getPath } = require('../src/remote');
 
 let failed = 0;
 async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } catch (e) { failed++; console.log('FAIL ' + name + '\n   ' + (e.stack || e)); } }
@@ -127,6 +127,26 @@ function wsOpen(port, headers = {}) { return new Promise((res, rej) => { const w
     assert.strictEqual(link.view().devices.length, 8); await assert.rejects(() => link.pairStart(), /limit/);
     const again = new RemoteLink({ dir, keyboard: kb }); assert.strictEqual(again.view().devices.length, 8);
     for (const d of link.view().devices) link.revoke(d.id);
+  });
+  await t('stream deck: loopback-only token, value reads, actions, and only plain paths', async () => {
+    assert.ok(isLoopback('127.0.0.1') && isLoopback('::1') && isLoopback('::ffff:127.0.0.1')); assert.ok(!isLoopback('192.168.1.5') && !isLoopback('10.0.0.2'));
+    const st = { actor: { vitals: { health: 80 } }, ship: { name: 'Gladius' } };
+    assert.strictEqual(getPath(st, 'actor.vitals.health'), 80); assert.strictEqual(getPath(st, 'actor.vitals.nope'), undefined);
+    for (const bad of ['__proto__', 'actor.__proto__.x', 'constructor.name', 'actor["vitals"]', 'actor..vitals', '', 'a.b.c.d.e.f.g.h.i']) assert.strictEqual(getPath(st, bad), undefined, bad);
+    state = st; status = { game: 'connected' };
+    assert.strictEqual(link.cfg.requireGame, true);
+    const calls = []; link.trigger = async (n, h) => { calls.push([n, h]); return { status: 'ok' }; };
+    const sd = link.streamDeckToken(); assert.ok(/^[a-f0-9]{64}$/.test(sd.token)); assert.ok(link.view().devices.some((d) => d.local));
+    const v = await req(port, 'GET', '/value?path=actor.vitals.health', { token: sd.token }); assert.strictEqual(v.status, 200); assert.strictEqual(v.json.value, 80);
+    assert.strictEqual((await req(port, 'GET', '/value?path=actor.vitals', { token: sd.token })).status, 404);
+    assert.strictEqual((await req(port, 'GET', '/value?path=__proto__', { token: sd.token })).status, 404);
+    assert.strictEqual((await req(port, 'GET', '/value?path=actor.vitals.health')).status, 401);
+    const a = await req(port, 'POST', '/action', { token: sd.token, body: { action: 'v_toggle_lights', hold: 0 } }); assert.strictEqual(a.status, 200); assert.deepStrictEqual(calls, [['v_toggle_lights', 0]]);
+    assert.strictEqual((await req(port, 'POST', '/action', { token: sd.token, body: { action: 'bad name;' } })).status, 400);
+    const sd2 = link.streamDeckToken(); assert.strictEqual(link.view().devices.filter((d) => d.local).length, 1);
+    assert.strictEqual((await req(port, 'GET', '/value?path=ship.name', { token: sd.token })).status, 401, 'old token replaced');
+    assert.strictEqual((await req(port, 'GET', '/value?path=ship.name', { token: sd2.token })).status, 200);
+    link.revoke(link.view().devices.find((d) => d.local).id);
   });
   await t('configure validates the port; stop releases every key', async () => {
     await assert.rejects(() => link.configure({ port: 80 }), /Port/); await assert.rejects(() => link.configure({ port: 'x' }), /Port/);

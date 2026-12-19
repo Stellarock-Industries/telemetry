@@ -4,17 +4,17 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
 const num = (v, d = 1) => (typeof v === 'number' ? (Math.round(v * 10 ** d) / 10 ** d).toLocaleString() : String(v));
 const label = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance' };
+const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance', share_location: 'Location (system, planet, station)' };
 let prefs = null, lastGame = { game: 'waiting' };
 
 let orgTimer = null, hasOrgAccess = true;
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
   if ((b.dataset.tab === 'org' || b.dataset.tab === 'voice') && !hasOrgAccess) return;
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
-  ['dash', 'flight', 'panels', 'raw', 'controls', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
+  ['dash', 'flight', 'raw', 'controls', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
   chatOpen = b.dataset.tab === 'chat'; if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
   if (b.dataset.tab === 'med') medLoad();
-  rawOpenTab(b.dataset.tab === 'raw'); if (window.pnOpen) window.pnOpen(b.dataset.tab === 'panels'); if (b.dataset.tab === 'controls') ctlOpen();
+  rawOpenTab(b.dataset.tab === 'raw'); if (b.dataset.tab === 'controls') ctlOpen();
   clearInterval(orgTimer); if (b.dataset.tab === 'org' && hasOrgAccess) { loadOrg(); orgTimer = setInterval(loadOrg, 5000); }   // only talk to the site while the tab is open
 }));
 
@@ -405,6 +405,10 @@ if (window.sct && window.sct.onSiteUrl) window.sct.onSiteUrl((u) => { const i = 
     $('phoneUrls').textContent = r.pair.urls.length ? 'Or enter ' + r.pair.urls.join(' or ') + ' in the phone app.' : 'No home-network address found. Is this PC on Wi-Fi or Ethernet?';
     $('phonePairBox').hidden = false; draw(r.phone);
     clearTimeout(pairTimer); pairTimer = setTimeout(() => { $('phonePairBox').hidden = true; }, Math.max(1000, r.pair.expires - Date.now()));
+  });
+  $('sdCreate').addEventListener('click', async () => {
+    const r = await window.sct.phoneStreamDeck(); if (!r.ok) return say('sdMsg', r.error, false);
+    say('sdMsg', 'New token created. The old one no longer works.', true); $('sdToken').value = r.streamdeck.token; $('sdBase').textContent = 'Server address: ' + r.streamdeck.base + (r.phone.running ? '' : '  (the phone link is off: turn it on above)'); $('sdBox').hidden = false; $('sdToken').select(); draw(r.phone);
   });
   window.sct.onPhone((p) => { draw(p); if (!p.pairing) $('phonePairBox').hidden = true; });
   window.sct.phoneGet().then((r) => { if (r.ok) draw(r.phone); });

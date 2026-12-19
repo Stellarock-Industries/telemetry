@@ -12,7 +12,7 @@ The website has a full illustrated guide at `/guide/telemetry/` (the app's **Set
 
 **Telemetry tab** shows every field of the newest frame (header, game, actor, vehicle, weapons, turret, events, force feedback, plus `game.debug` when the game's debug option is on), with frame rate, sequence/stall detection, a field filter, pause and an event log. The tracked contract, which the game sends in full only once per revision, is kept and filled into later frames.
 
-**Panels tab** (custom dashboards) has built-in *Flight*, *Combat* and *Survival* pages and lets every member build their own. *Edit layout* opens a drag-and-drop grid editor: add Bar, Gauge, Number, Text, Light, Weapons, Countermeasures, Graph, Button and Heading widgets, drag to move, drag the corner to resize, and click one to choose what it shows (any telemetry field, with units, range, warning thresholds and colour). Each page has its own accent colour and size, and pages can be added from a template, duplicated, renamed, exported and imported as a `.json` file to share with the org. Layouts are saved per PC in `layouts.json` in the app data folder and validated on load and import.
+**Customizable dashboard**: the Dashboard tab has a *Customize* button. Tick or untick the player information, vitals dials, heart rate monitor, bars, atmosphere, environment tiles and ambient radiation bar, move the player card to the bottom, show Environment before Vitals, or switch to compact spacing. Choices are saved on this PC. **Stream Deck**: see `docs/STREAMDECK.md`. **Location sharing**: *Location (system, planet, station)* is a separate sharing option in Setup → Privacy.
 Buttons can *send a game action* (one click = one action, never in edit mode), *show / hide a group* of widgets, or *go to a page*. A button can be lit by any telemetry field (e.g. the landing-gear button lights when the gear is deployed).
 
 **Controls tab** lists the game's triggerable actions (`ListTriggerableActions`) and presses one per click (`TriggerGameAction`, with `hold_ms` up to 10 000 for holdable actions). It needs *Game Telemetry Actions* (`server.game.telemetry.trigger.actions.enabled = 1`); the tab can write that line for you. Actions are rate limited by the game and only ever sent in response to a click: no loops, timers or phone-triggered presses.
@@ -53,7 +53,7 @@ The **Voice** tab uses your org's own LiveKit server (set up on the website unde
 ## Caveats
 The game's telemetry API (`sc.game.telemetry.v1`) is versioned and may change between game patches. Set `SC_TELEMETRY_DEBUG=1` to log the first raw frame.
 
-The app streams telemetry continuously and only calls `TriggerGameAction` when a person clicks an action in the Controls tab or on a Panels button (never automatically).
+The app streams telemetry continuously and only calls `TriggerGameAction` when a person clicks an action in the Controls tab or from a paired phone / Stream Deck key (never automatically).
 
 ## Automatic versions & releases
 

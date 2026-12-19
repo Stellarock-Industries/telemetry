@@ -418,10 +418,13 @@
     eCard.appendChild(eHead); eCard.appendChild(atmo); eCard.appendChild(eTiles); eCard.appendChild(eFoot);
 
     mid.appendChild(vCard); mid.appendChild(eCard);
+    blocks = { player: pCard, dials: dialsRow, ecg: hrBox, vbars: vBars, atmo: atmo, tiles: eTiles, ambrad: eFoot };
+    cards = { root: root, player: pCard, mid: mid, vitals: vCard, env: eCard, vParts: [dialsRow, hrBox, vBars], eParts: [atmo, eTiles, eFoot] };
     root.appendChild(pCard); root.appendChild(mid);
 
     host.textContent = '';
     host.appendChild(root);
+    applyLayout();
 
     return {
       root: root, pCard: pCard, avatar: avatar, pName: pName, armBadge: armBadge, armText: armText,
@@ -529,6 +532,52 @@
     ui.tRad.update(ok(rad) ? fmt(rad, 2) : '–', rz);
     ui.bAmbRad.update(ok(rad) ? fmt(rad, 2) + ' / 1.50' : '–', ok(rad) ? (rad / 1.5) * 100 : 0, rz[0]);
   }
+
+  /* ------------------------------------------------------------------ customize */
+  var KEY = 'sct.dash.v1';
+  var BLOCK_LABELS = [['player', 'Player information'], ['dials', 'Health / oxygen / food / water dials'], ['ecg', 'Heart rate monitor'], ['vbars', 'Body temp, intoxication, radiation bars'],
+    ['atmo', 'Atmosphere status'], ['tiles', 'Gravity, pressure and temperature tiles'], ['ambrad', 'Ambient radiation bar']];
+  var OPTION_LABELS = [['playerBottom', 'Move player information to the bottom'], ['swap', 'Show Environment before Vitals'], ['compact', 'Compact spacing']];
+  var DEFAULT_CFG = { player: true, dials: true, ecg: true, vbars: true, atmo: true, tiles: true, ambrad: true, playerBottom: false, swap: false, compact: false };
+  var blocks = null, cards = null;
+  function loadCfg() {
+    var out = {}, k, raw = null;
+    for (k in DEFAULT_CFG) out[k] = DEFAULT_CFG[k];
+    try { raw = JSON.parse(window.localStorage.getItem(KEY) || 'null'); } catch (e) { raw = null; }
+    if (raw && typeof raw === 'object') for (k in DEFAULT_CFG) if (typeof raw[k] === 'boolean') out[k] = raw[k];
+    return out;
+  }
+  var cfg = loadCfg();
+  function saveCfg() { try { window.localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { /* storage can be unavailable */ } }
+  function applyLayout() {
+    if (!blocks || !cards) return;
+    for (var k in blocks) blocks[k].hidden = !cfg[k];
+    cards.vitals.hidden = cards.vParts.every(function (n) { return n.hidden; });
+    cards.env.hidden = cards.eParts.every(function (n) { return n.hidden; });
+    cards.mid.classList.toggle('single', cards.vitals.hidden || cards.env.hidden);
+    cards.player.style.order = cfg.playerBottom ? '2' : '0';
+    cards.mid.style.order = '1';
+    cards.vitals.style.order = cfg.swap ? '2' : '0';
+    cards.root.classList.toggle('compact', cfg.compact);
+  }
+  function initCustomize() {
+    var btn = document.getElementById('dash-custom'), panel = document.getElementById('dash-custom-panel'), boxes = document.getElementById('dash-custom-boxes'), reset = document.getElementById('dash-custom-reset');
+    if (!btn || !panel || !boxes) return;
+    function row(key, label) {
+      var l = el('label', 'check'), c = el('input'); c.type = 'checkbox'; c.checked = !!cfg[key];
+      c.addEventListener('change', function () { cfg[key] = c.checked; saveCfg(); applyLayout(); });
+      l.appendChild(c); l.appendChild(document.createTextNode(label)); return l;
+    }
+    function fill() {
+      boxes.textContent = '';
+      BLOCK_LABELS.forEach(function (b) { boxes.appendChild(row(b[0], b[1])); });
+      OPTION_LABELS.forEach(function (b) { boxes.appendChild(row(b[0], b[1])); });
+    }
+    fill();
+    btn.addEventListener('click', function () { panel.hidden = !panel.hidden; btn.setAttribute('aria-expanded', String(!panel.hidden)); btn.textContent = panel.hidden ? 'Customize' : 'Done'; });
+    reset.addEventListener('click', function () { for (var k in DEFAULT_CFG) cfg[k] = DEFAULT_CFG[k]; saveCfg(); applyLayout(); fill(); });
+  }
+  initCustomize();
 
   window.DashUI = { render: render, stop: stopEcg };
 })();

@@ -14,7 +14,6 @@
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="dash" role="tab">Dashboard</button>
     <button class="tab" data-tab="flight" role="tab">Flight <span class="flight-dot" id="flightDot" hidden title="In pilot seat"></span></button>
-    <button class="tab" data-tab="panels" role="tab">Panels</button>
     <button class="tab" data-tab="raw" role="tab">Telemetry</button>
     <button class="tab" data-tab="controls" role="tab">Controls</button>
     <button class="tab" data-tab="org" role="tab">Org <span class="tab-count" id="orgCount" hidden></span></button>
@@ -30,31 +29,18 @@
 
 <main id="dash" class="view">
   <div id="dash-empty" class="notice" hidden></div>
+  <div class="dash-bar"><button class="btn" id="dash-custom" type="button" aria-expanded="false" aria-controls="dash-custom-panel">Customize</button></div>
+  <section id="dash-custom-panel" class="panel dash-custom" hidden>
+    <p class="muted small">Choose what the dashboard shows. Your choices are saved on this PC.</p>
+    <div id="dash-custom-boxes" class="dash-opts"></div>
+    <div class="row"><button class="btn" id="dash-custom-reset" type="button">Reset to default</button></div>
+  </section>
   <div id="dash-tg" hidden></div>
   <div id="dash-grid" class="grid"></div>
 </main>
 
 <main id="flight" class="view" hidden>
   <div id="flight-root"></div>
-</main>
-
-<main id="panels" class="view" hidden>
-  <div class="notice" id="pn-empty" hidden></div>
-  <div class="pn-bar"><nav id="pn-pages" class="pn-pages" aria-label="Pages"></nav><button class="btn" id="pn-edit" type="button">Edit layout</button></div>
-  <div id="pn-editbar" class="pn-editbar" hidden>
-    <div class="row" id="pn-palette"><strong class="small muted">Add widget</strong></div>
-    <div class="row pn-tools">
-      <label class="small muted">Page name <input id="pn-name" type="text" maxlength="30"></label>
-      <label class="small muted">Accent <input id="pn-accent" type="color" value="#d4a73a"></label>
-      <label class="small muted">Size <input id="pn-scale" type="range" min="0.7" max="1.6" step="0.05" value="1"></label>
-      <select id="pn-tpl" class="btn" aria-label="Page template"></select><button class="btn" id="pn-add" type="button">Add page</button><button class="btn" id="pn-dup" type="button">Duplicate page</button><button class="btn danger" id="pn-del" type="button">Delete page</button>
-      <button class="btn" id="pn-export" type="button">Export…</button><button class="btn" id="pn-import" type="button">Import…</button><button class="btn" id="pn-reset" type="button">Reset all</button>
-    </div>
-    <p class="muted small">Drag a widget to move it, drag its corner to resize, click it to change what it shows. Buttons do nothing while you are editing. Widgets with a group only show when that group is on (use a “Show / hide a group” button).</p>
-  </div>
-  <span id="pn-msg" class="msg"></span>
-  <div class="pn-wrap"><div id="pn-canvas" class="pn-canvas"></div><aside id="pn-props" class="pn-props" hidden></aside></div>
-  <datalist id="pn-actions"></datalist>
 </main>
 
 <main id="raw" class="view" hidden>
@@ -241,8 +227,19 @@
     <p class="muted small">Windows may ask to allow the app through the firewall the first time: allow it on private networks only.</p>
   </section>
 
+  <section class="panel" id="sdPanel">
+    <h2><span class="eyebrow">06 / Stream Deck</span>Elgato Stream Deck</h2>
+    <p class="muted">Press Stream Deck keys to send game actions or keyboard keys, and show live values on them. It uses the phone link's local server (turn the phone link on above) and a token that only works on this PC. Creating a new token replaces the old one. Setup steps are in <code>docs/STREAMDECK.md</code> in the repository.</p>
+    <div class="row"><button id="sdCreate" class="btn primary" type="button">Create Stream Deck token</button><span id="sdMsg" class="msg"></span></div>
+    <div id="sdBox" hidden>
+      <label for="sdToken">Token (shown once, paste it into the Stream Deck action)</label>
+      <input id="sdToken" type="text" readonly class="mono" aria-label="Stream Deck token">
+      <p class="muted small" id="sdBase"></p>
+    </div>
+  </section>
+
   <section class="panel">
-    <h2><span class="eyebrow">06 / Updates</span>App updates</h2>
+    <h2><span class="eyebrow">07 / Updates</span>App updates</h2>
     <p class="muted" id="updState">Checking…</p>
     <div class="row"><button id="updCheck" class="btn">Check for updates</button><span id="updMsg" class="msg"></span></div>
   </section>
@@ -252,8 +249,6 @@
 <script src="dash.js"></script>
 <script src="flight.js"></script>
 <script src="renderer.js"></script>
-<script src="panels-data.js"></script>
-<script src="panels.js"></script>
 <script src="voice.js"></script>
 </body>
 </html>

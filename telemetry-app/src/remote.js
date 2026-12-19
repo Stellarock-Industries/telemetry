@@ -29,6 +29,7 @@ function isLanAddress(addr) {
   const [p, q] = [Number(m[1]), Number(m[2])];
   return p === 10 || (p === 192 && q === 168) || (p === 172 && q >= 16 && q <= 31) || (p === 169 && q === 254) || (p === 100 && q >= 64 && q <= 127) || p === 127;
 }
+const isLoopback = (addr) => { const a = String(addr || '').replace(/^::ffff:/i, ''); return a === '::1' || a === '127.0.0.1' || /^127\./.test(a); };
 const hostOk = (h) => /^(\d{1,3}(\.\d{1,3}){3}|localhost|\[[0-9a-f:]+\])(:\d{1,5})?$/i.test(String(h || ''));
 function lanUrls(port) {
   const out = [];
@@ -36,9 +37,18 @@ function lanUrls(port) {
   return out;
 }
 
+const BAD_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+/** Reads "actor.vitals.health" from the state object. Plain keys only: no prototype access, no brackets. */
+function getPath(obj, p) {
+  if (typeof p !== 'string' || !/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+){0,7}$/.test(p)) return undefined;
+  let v = obj;
+  for (const k of p.split('.')) { if (BAD_KEYS.has(k) || v === null || typeof v !== 'object' || !Object.prototype.hasOwnProperty.call(v, k)) return undefined; v = v[k]; }
+  return v;
+}
+
 class RemoteLink extends EventEmitter {
-  constructor({ dir, getState = () => ({}), getStatus = () => ({}), keyboard = null, qr = null, now = () => Date.now() }) {
-    super(); Object.assign(this, { getState, getStatus, keyboard, qr, now });
+  constructor({ dir, getState = () => ({}), getStatus = () => ({}), keyboard = null, qr = null, trigger = null, now = () => Date.now() }) {
+    super(); Object.assign(this, { getState, getStatus, keyboard, qr, trigger, now });
     this.file = path.join(dir, 'phone-link.json'); this.cfg = { ...DEFAULTS, devices: [] }; this.load();
     this.server = null; this.wss = null; this.pair = null; this.clients = new Set(); this.lastPush = 0; this.timer = null; this.port = 0;
   }
@@ -48,13 +58,13 @@ class RemoteLink extends EventEmitter {
       if (typeof j.enabled === 'boolean') this.cfg.enabled = j.enabled;
       if (Number.isInteger(j.port) && j.port >= 1024 && j.port <= 65535) this.cfg.port = j.port;
       if (typeof j.requireGame === 'boolean') this.cfg.requireGame = j.requireGame;
-      if (Array.isArray(j.devices)) this.cfg.devices = j.devices.filter((d) => d && /^[a-f0-9]{8}$/.test(d.id) && /^[a-f0-9]{64}$/.test(d.hash)).slice(0, MAX_DEVICES).map((d) => ({ id: d.id, hash: d.hash, name: String(d.name || 'Phone').slice(0, 40), created: Number(d.created) || 0, lastSeen: Number(d.lastSeen) || 0 }));
+      if (Array.isArray(j.devices)) this.cfg.devices = j.devices.filter((d) => d && /^[a-f0-9]{8}$/.test(d.id) && /^[a-f0-9]{64}$/.test(d.hash)).slice(0, MAX_DEVICES).map((d) => ({ id: d.id, hash: d.hash, name: String(d.name || 'Phone').slice(0, 40), created: Number(d.created) || 0, lastSeen: Number(d.lastSeen) || 0, local: d.local === true }));
     } catch { /* first run */ }
   }
   save() { fs.mkdirSync(path.dirname(this.file), { recursive: true }); fs.writeFileSync(this.file, JSON.stringify(this.cfg, null, 2), { mode: 0o600 }); }
   view() {
     return { enabled: this.cfg.enabled, running: !!this.server, port: this.port || this.cfg.port, requireGame: this.cfg.requireGame, keysAvailable: !!(this.keyboard && this.keyboard.available), urls: this.server ? lanUrls(this.port) : [],
-      devices: this.cfg.devices.map((d) => ({ id: d.id, name: d.name, created: d.created, lastSeen: d.lastSeen })), pairing: this.pair && this.pair.exp > this.now() ? { expires: this.pair.exp } : null };
+      devices: this.cfg.devices.map((d) => ({ id: d.id, name: d.name, created: d.created, lastSeen: d.lastSeen, local: !!d.local })), pairing: this.pair && this.pair.exp > this.now() ? { expires: this.pair.exp } : null };
   }
   async configure(patch = {}) {
     if (typeof patch.requireGame === 'boolean') this.cfg.requireGame = patch.requireGame;
@@ -74,7 +84,7 @@ class RemoteLink extends EventEmitter {
       const wss = new WebSocketServer({ noServer: true, maxPayload: 2048 });
       srv.on('upgrade', (req, sock, head) => {
         if (!this.preflight(req) || !this.originOk(req) || (req.url || '').split('?')[0] !== '/live') { sock.destroy(); return; }
-        wss.handleUpgrade(req, sock, head, (ws) => this.onSocket(ws));
+        wss.handleUpgrade(req, sock, head, (ws) => this.onSocket(ws, req.socket.remoteAddress));
       });
       srv.once('error', reject);
       srv.listen(port, '0.0.0.0', () => { srv.removeListener('error', reject); srv.on('error', () => {}); this.server = srv; this.wss = wss; this.port = srv.address().port; this.timer = setInterval(() => this.tick(), 1000); resolve(this.port); });
@@ -106,6 +116,17 @@ class RemoteLink extends EventEmitter {
     const token = crypto.randomBytes(32).toString('hex'), id = crypto.randomBytes(4).toString('hex');
     this.cfg.devices.push({ id, hash: sha(token), name: String(name || 'Phone').replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40) || 'Phone', created: this.now(), lastSeen: this.now() });
     this.save(); this.emit('devices'); return { token, id };
+  }
+  /**
+   * Stream Deck access: one token that only works from this PC (loopback). Creating a new one replaces the old one.
+   * The token is returned once; only its hash is kept.
+   */
+  streamDeckToken() {
+    this.cfg.devices = this.cfg.devices.filter((d) => !d.local);
+    if (this.cfg.devices.length >= MAX_DEVICES) throw new Error('Remove a paired phone first (limit ' + MAX_DEVICES + ').');
+    const token = crypto.randomBytes(32).toString('hex'), id = crypto.randomBytes(4).toString('hex');
+    this.cfg.devices.push({ id, hash: sha(token), name: 'Stream Deck', created: this.now(), lastSeen: 0, local: true });
+    this.save(); this.emit('devices'); return { token, id, base: 'http://127.0.0.1:' + (this.port || this.cfg.port) };
   }
   revoke(id) {
     const n = this.cfg.devices.length; this.cfg.devices = this.cfg.devices.filter((d) => d.id !== id);
@@ -150,6 +171,21 @@ class RemoteLink extends EventEmitter {
       if (req.method === 'POST' && url === '/pair') { const b = await this.readJson(req); return this.json(res, 200, { ok: true, ...this.pairClaim(b.code, b.name) }); }
       const dev = this.bearer(req); if (!dev) return this.json(res, 401, { error: 'Not paired.' });
       if (req.method === 'GET' && url === '/state') return this.json(res, 200, { ok: true, state: this.getState() || {}, status: this.getStatus() || {}, t: this.now() });
+      if (dev.local && !isLoopback(req.socket.remoteAddress)) return this.json(res, 403, { error: 'The Stream Deck token only works on this PC.' });
+      if (req.method === 'GET' && url === '/value') {
+        const q = new URL(req.url, 'http://x').searchParams, v = getPath(this.getState() || {}, q.get('path'));
+        if (v === undefined || (v !== null && typeof v === 'object')) return this.json(res, 404, { error: 'No such value.' });
+        if (q.get('format') === 'text') { const t = String(v); res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Length': Buffer.byteLength(t) }); return res.end(t); }
+        return this.json(res, 200, { ok: true, value: v });
+      }
+      if (req.method === 'POST' && url === '/action') {
+        if (!this.trigger) throw this.err(501, 'Game actions are not available.');
+        if (this.cfg.requireGame && (this.getStatus() || {}).game !== 'connected') throw this.err(409, 'Star Citizen is not connected, so actions are not sent.');
+        const b = await this.readJson(req), name = typeof b.action === 'string' ? b.action : '', hold = Number(b.hold) || 0;
+        if (!/^[A-Za-z0-9_.\-]{1,100}$/.test(name)) throw this.err(400, 'Bad action name.');
+        const r = await this.trigger(name, hold);
+        return this.json(res, r && r.status === 'ok' ? 200 : 409, { ok: !!(r && r.status === 'ok'), status: r && r.status, message: r && r.message });
+      }
       if (req.method === 'POST' && url === '/key') { const b = await this.readJson(req); await this.doKey(b.keys, b.mode || 'tap'); return this.json(res, 200, { ok: true }); }
       return this.json(res, 404, { error: 'Not found.' });
     } catch (e) {
@@ -159,14 +195,14 @@ class RemoteLink extends EventEmitter {
   }
 
   // ---- live socket ----
-  onSocket(ws) {
+  onSocket(ws, addr) {
     const c = { ws, id: '', authed: false, last: '' };
     const kill = setTimeout(() => { if (!c.authed) ws.close(4000, 'auth timeout'); }, AUTH_WAIT);
     const send = (o) => { try { ws.send(JSON.stringify(o)); } catch { /* */ } };
     ws.on('message', async (raw) => {
       let m; try { m = JSON.parse(raw.toString('utf8')); } catch { return; } if (!m || typeof m !== 'object') return;
       if (!c.authed) {
-        const d = m.t === 'auth' ? this.authToken(m.token) : null;
+        let d = m.t === 'auth' ? this.authToken(m.token) : null; if (d && d.local && !isLoopback(addr)) d = null;
         if (!d) { send({ t: 'auth', ok: false }); return ws.close(4001, 'unauthorized'); }
         c.authed = true; c.id = d.id; clearTimeout(kill); this.clients.add(c); send({ t: 'auth', ok: true, keys: !!(this.keyboard && this.keyboard.available) }); this.push(c, true); return;
       }
@@ -185,4 +221,4 @@ class RemoteLink extends EventEmitter {
   notify() { if (!this.clients.size) return; const t = this.now(); if (t - this.lastPush < PUSH_MS) return; this.lastPush = t; for (const c of this.clients) this.push(c, false); }
   tick() { for (const c of this.clients) this.push(c, false); }
 }
-module.exports = { RemoteLink, isLanAddress, hostOk, lanUrls };
+module.exports = { RemoteLink, isLanAddress, isLoopback, hostOk, lanUrls, getPath };
