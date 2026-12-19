@@ -370,5 +370,11 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     assert.strictEqual(r.weapons.settings.staggered_fire, true);
     assert.strictEqual(r.weapons.countermeasures.decoy, 12);
   });
+  await t('mapper: forwards actor location, jurisdiction, and armistice when present', () => {
+    const m = mapFrame({ actor: { state: { locomotion: 'ACTOR_LOCOMOTION_STATE_ON_FOOT', location: { hierarchy: [{ display_name: 'Stanton' }, { display_name: 'Crusader' }, { display_name: 'Orison' }], jurisdiction: { display_name: 'Crusader Industries' }, armistice_zone: true } } } });
+    assert.strictEqual(m.actor.location, 'Stanton › Crusader › Orison');
+    assert.strictEqual(m.actor.jurisdiction, 'Crusader Industries');
+    assert.strictEqual(m.actor.armistice, true);
+  });
   console.log(failed ? '\n' + failed + ' FAILED' : '\nALL PASSED'); process.exit(failed ? 1 : 0);
 })();

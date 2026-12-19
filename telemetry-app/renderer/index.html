@@ -160,12 +160,29 @@
 </main>
 
 <main id="org" class="view" hidden>
-  <div id="org-msg" class="notice" hidden></div>
-  <div class="filters" id="org-filters" hidden><select id="orgDiv" class="btn" aria-label="Filter by division"></select><select id="orgTeam" class="btn" aria-label="Filter by team"></select></div>
-  <section id="org-ships" hidden><h2 class="sec">Ships in use</h2><div id="org-ship-grid" class="grid ships"></div></section>
-  <section><h2 class="sec"><span class="pdot game"></span>In-Game</h2><div id="org-grid" class="grid members"></div></section>
-  <section id="org-web" hidden><h2 class="sec"><span class="pdot online"></span>Online</h2><div id="org-web-grid" class="grid members"></div></section>
-  <p class="muted small">Members choose what to share. Health and other vitals only appear for members who ticked <em>Vitals &amp; environment</em>; by default others see only online status, ship and seat.</p>
+  <div id="org-locked" class="notice" hidden>Your rank does not have access to the Org dashboard.</div>
+  <div id="org-body">
+    <div id="org-msg" class="notice" hidden></div>
+    <div class="org-kpis" id="org-kpis">
+      <div class="card org-kpi tone-ok"><span class="org-kpi-l">In-Game</span><strong class="org-kpi-v" id="org-kpi-game">0</strong></div>
+      <div class="card org-kpi tone-gold"><span class="org-kpi-l">Online</span><strong class="org-kpi-v" id="org-kpi-web">0</strong></div>
+      <div class="card org-kpi tone-cool"><span class="org-kpi-l">Active ships</span><strong class="org-kpi-v" id="org-kpi-ships">0</strong></div>
+      <div class="card org-kpi tone-dim"><span class="org-kpi-l">With you</span><strong class="org-kpi-v" id="org-kpi-crew">–</strong></div>
+    </div>
+    <div class="card org-toolbar">
+      <input id="orgSearch" type="search" placeholder="Search member, ship, or location…" aria-label="Search org members" autocomplete="off" spellcheck="false">
+      <div class="org-filters" id="org-filters" hidden>
+        <select id="orgDiv" class="btn" aria-label="Filter by division"></select>
+        <select id="orgTeam" class="btn" aria-label="Filter by team"></select>
+      </div>
+      <span class="muted small org-updated" id="org-updated"></span>
+      <button class="btn small-btn" id="orgRefresh" type="button">Refresh</button>
+    </div>
+    <section id="org-ships" hidden><h2 class="sec">Active ships</h2><div id="org-ship-grid" class="grid ships org-grid-ships"></div></section>
+    <section><h2 class="sec"><span class="pdot game"></span>In-Game</h2><div id="org-grid" class="grid members org-grid-members"></div></section>
+    <section id="org-web" hidden><h2 class="sec"><span class="pdot online"></span>Online (app / website)</h2><div id="org-web-grid" class="grid members org-grid-web"></div></section>
+    <p class="muted small org-foot">Members choose what to share in Setup. Location appears when shared and supported by your org website.</p>
+  </div>
 </main>
 
 <main id="setup" class="view" hidden>

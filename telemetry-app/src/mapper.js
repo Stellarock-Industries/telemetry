@@ -27,6 +27,13 @@ function mapActor(a) {
   put(out, 'seat_role', title(enumName(st.crew_role, 'ACTOR_CREW_ROLE_')));
   put(out, 'seat_name', typeof st.seat_name === 'string' && st.seat_name ? st.seat_name : undefined);
   put(out, 'uec', num(st.uec_balance));
+  if (isObj(st.location)) {
+    const loc = st.location;
+    const h = Array.isArray(loc.hierarchy) ? loc.hierarchy.map((x) => (isObj(x) && typeof (x.display_name || x.id) === 'string' ? (x.display_name || x.id).trim() : '')).filter(Boolean) : [];
+    if (h.length) out.location = h.join(' › ');
+    if (isObj(loc.jurisdiction)) { const j = String(loc.jurisdiction.display_name || loc.jurisdiction.id || '').trim(); if (j) out.jurisdiction = j; }
+    if (typeof loc.armistice_zone === 'boolean') out.armistice = loc.armistice_zone;
+  }
   const v = {};
   put(v, 'health', gaugePct(vi.health)); put(v, 'oxygen', gaugePct(vi.oxygen)); put(v, 'hunger', gaugePct(vi.hunger)); put(v, 'thirst', gaugePct(vi.thirst));
   if (isObj(vi.body_temperature)) put(v, 'body_temp', num(vi.body_temperature.current));

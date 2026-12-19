@@ -7,51 +7,126 @@ const label = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpper
 const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance' };
 let prefs = null, lastGame = { game: 'waiting' };
 
-let orgTimer = null;
+let orgTimer = null, hasOrgAccess = true;
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
+  if ((b.dataset.tab === 'org' || b.dataset.tab === 'voice') && !hasOrgAccess) return;
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
   ['dash', 'flight', 'panels', 'raw', 'controls', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
   chatOpen = b.dataset.tab === 'chat'; if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
   if (b.dataset.tab === 'med') medLoad();
   rawOpenTab(b.dataset.tab === 'raw'); if (window.pnOpen) window.pnOpen(b.dataset.tab === 'panels'); if (b.dataset.tab === 'controls') ctlOpen();
-  clearInterval(orgTimer); if (b.dataset.tab === 'org') { loadOrg(); orgTimer = setInterval(loadOrg, 5000); }   // only talk to the site while the tab is open
+  clearInterval(orgTimer); if (b.dataset.tab === 'org' && hasOrgAccess) { loadOrg(); orgTimer = setInterval(loadOrg, 5000); }   // only talk to the site while the tab is open
 }));
 
-// ---- Org tab: who is online, as each member allows ----
+// ---- Org tab: who is online, as each member allows (locked out without org.access) ----
 const T = window.TelUI;
 const initials = (n) => String(n || '?').split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
+function orgPinIcon() {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'ico org-pin'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', 'M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10zM12 8.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z');
+  s.appendChild(p); return s;
+}
+function memberLocation(v) {
+  const loc = (v && (v.location || (v.crew && v.crew.location))) || '';
+  const jur = (v && (v.jurisdiction || (v.crew && v.crew.jurisdiction))) || '';
+  const arm = v && typeof v.armistice === 'boolean' ? v.armistice : (v && v.crew && typeof v.crew.armistice === 'boolean' ? v.crew.armistice : null);
+  return { loc: typeof loc === 'string' ? loc.trim() : '', jur: typeof jur === 'string' ? jur.trim() : '', arm };
+}
 function memberCard(m, mine) {
-  const v = m.view || {}, c = el('div', 'card member' + (m.key && m.key === mine ? ' with-me' : ''));
-  const head = el('div', 'mhead'); head.appendChild(el('span', 'avatar', initials(m.name)));
+  const v = m.view || {}, c = el('div', 'card member org-mcard' + (m.key && m.key === mine ? ' with-me' : ''));
+  const head = el('div', 'mhead'); head.appendChild(el('span', 'avatar org-avatar live', initials(m.name)));
   const t = el('div', 'mtitle'), n = el('div', 'mname'); n.appendChild(el('span', 'dot')); n.appendChild(document.createTextNode(m.name + (m.me ? ' (you)' : '')));
-  t.appendChild(n); if (m.rank) { const rr = el('div', 'rankline'); rr.appendChild(T.rank(m.rank, m.rank_color)); t.appendChild(rr); }
-  const ch = T.chips(m); if (ch) t.appendChild(ch);
-  const hp = v.vitals && T.hpBar(v.vitals.health); if (hp) t.appendChild(hp);      // health as a bar under the name
-  head.appendChild(t); c.appendChild(head); c.appendChild(T.memberBody(v));
+  t.appendChild(n);
+  const meta = el('div', 'org-mmeta');
+  if (m.rank) meta.appendChild(T.rank(m.rank, m.rank_color));
+  const ch = T.chips(m); if (ch) meta.appendChild(ch);
+  if (meta.childNodes.length) t.appendChild(meta);
+  head.appendChild(t);
+  if (m.me) head.appendChild(el('span', 'org-you', 'YOU'));
+  c.appendChild(head);
+
+  const hp = v.vitals && T.hpBar(v.vitals.health); if (hp) c.appendChild(hp);
+
+  // Location block
+  const li = memberLocation(v);
+  const lbox = el('div', 'org-loc' + (li.loc ? '' : ' org-loc-empty'));
+  const lrow = el('div', 'org-loc-row');
+  lrow.appendChild(orgPinIcon());
+  const ltxt = el('span', 'org-loc-t', li.loc || 'Location not shared');
+  if (li.loc) ltxt.title = li.loc;
+  lrow.appendChild(ltxt);
+  if (li.arm !== null) lrow.appendChild(el('span', 'org-arm ' + (li.arm ? 'ok' : 'bad'), li.arm ? 'Armistice' : 'Open'));
+  lbox.appendChild(lrow);
+  if (li.jur) lbox.appendChild(el('div', 'org-loc-jur', li.jur));
+  c.appendChild(lbox);
+
+  // Pills (stance, role, ship, uec)
+  const crew = v.crew || {}, ship = v.ship ? T.shipInfo(v.ship) : null;
+  const sp = ship ? T.pill('ship', 'ship', ship.name, [ship.maker, ship.name, ship.serial ? '#' + ship.serial : '', ship.type].filter(Boolean).join(' · ')) : null;
+  const row = T.pillRow([T.stancePill(crew.loco), T.rolePill(crew.seat_role), sp, T.uecPill(v.uec)]);
+  if (row) c.appendChild(row);
+  else if (!v.ship && !v.crew) c.appendChild(el('div', 'muted-s', 'Ship and seat not shared'));
+
+  if (v.vitals) {
+    const g = T.dialGrid(T.vitalDials(v.vitals, true), true); if (g) c.appendChild(g);
+    const x = el('div', 'mini-stats'), vv = v.vitals, fl = v.flight && v.flight.flight;
+    const bit = (icon, text, title) => { const b = el('span', 'mini-stat'); b.appendChild(T.ico(icon)); b.appendChild(document.createTextNode(text)); if (title) b.title = title; x.appendChild(b); };
+    if (typeof vv.heart_rate === 'number' && isFinite(vv.heart_rate)) bit('heart', T.num(vv.heart_rate, 0) + ' bpm', 'Heart rate');
+    if (typeof vv.body_temp === 'number' && isFinite(vv.body_temp)) bit('thermo', T.num(vv.body_temp, 1) + ' °C', 'Body temperature');
+    if (typeof vv.intox === 'number' && vv.intox > 0) bit('cocktail', vv.intox >= 3 ? 'Overdosed' : vv.intox >= 2 ? 'Intoxicated' : 'Mild');
+    if (typeof vv.radiation === 'number' && vv.radiation > 0.05) bit('radiation', T.num(vv.radiation, 2), 'Radiation');
+    if (fl && typeof fl.speed === 'number' && isFinite(fl.speed)) bit('pilot', T.num(fl.speed, 0) + ' m/s', 'Speed');
+    if (x.children.length) c.appendChild(x);
+  }
   return c;
 }
 let orgLast = null;
 function fillSel(sel, label, vals) { const cur = sel.value; sel.textContent = ''; const o = el('option', '', label); o.value = ''; sel.appendChild(o); vals.forEach((v) => { const x = el('option', '', v); x.value = v; sel.appendChild(x); }); sel.value = vals.includes(cur) ? cur : ''; }
-const orgKeep = (m) => (!$('orgDiv').value || (m.divisions || [m.division]).includes($('orgDiv').value)) && (!$('orgTeam').value || (m.teams || []).includes($('orgTeam').value));
+const orgKeep = (m) => {
+  const divOk = !$('orgDiv').value || (m.divisions || [m.division]).includes($('orgDiv').value);
+  const teamOk = !$('orgTeam').value || (m.teams || []).includes($('orgTeam').value);
+  const q = ($('orgSearch').value || '').trim().toLowerCase();
+  if (!divOk || !teamOk) return false;
+  if (!q) return true;
+  const v = m.view || {}, li = memberLocation(v), sName = v.ship ? (v.ship.name || v.ship.class || '') : '';
+  return [m.name, sName, li.loc, li.jur].some((s) => String(s || '').toLowerCase().includes(q));
+};
 function webCard(m) {
-  const c = el('div', 'card member web' + (m.me ? ' with-me' : '')), head = el('div', 'mhead'); head.appendChild(el('span', 'avatar', initials(m.name)));
+  const c = el('div', 'card member web org-wcard' + (m.me ? ' with-me' : '')), head = el('div', 'mhead'); head.appendChild(el('span', 'avatar org-avatar web', initials(m.name)));
   const t = el('div', 'mtitle'), n = el('div', 'mname'); n.appendChild(el('span', 'pdot site')); n.appendChild(document.createTextNode(m.name + (m.me ? ' (you)' : ''))); t.appendChild(n);
-  const rr = el('div', 'rankline'); rr.appendChild(T.rank(m.rank, m.rank_color)); t.appendChild(rr); const ch = T.chips(m); if (ch) t.appendChild(ch);
+  const meta = el('div', 'org-mmeta');
+  if (m.rank) meta.appendChild(T.rank(m.rank, m.rank_color));
+  const ch = T.chips(m); if (ch) meta.appendChild(ch);
+  if (meta.childNodes.length) t.appendChild(meta);
   head.appendChild(t); c.appendChild(head); return c;
 }
 function renderOrg(r) {
-  const all = r.members, members = all.filter(orgKeep), web = (r.web || []).filter(orgKeep);
+  const all = r.members || [], webAll = r.web || [], ships = r.ships || [];
+  const members = all.filter(orgKeep), web = webAll.filter(orgKeep);
+  const myShip = ships.find((s) => s.with_me);
+  $('org-kpi-game').textContent = String(all.length);
+  $('org-kpi-web').textContent = String(webAll.length);
+  $('org-kpi-ships').textContent = String(ships.length);
+  $('org-kpi-crew').textContent = myShip ? String(myShip.ids.length) : '–';
+  $('org-updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
+
   const grid = $('org-grid'); grid.textContent = '';
   members.forEach((m) => grid.appendChild(memberCard(m, r.myKey)));
   if (!members.length) grid.appendChild(el('div', 'muted', all.length ? 'Nobody matches this filter.' : 'Nobody is in game and sharing right now.'));
   const wg = $('org-web-grid'); wg.textContent = ''; web.forEach((m) => wg.appendChild(webCard(m))); $('org-web').hidden = !web.length;
-  const oc = $('orgCount'), total = all.length + (r.web || []).length; oc.hidden = !total; oc.textContent = total;
-  const sg = $('org-ship-grid'); sg.textContent = ''; $('org-ships').hidden = !r.ships.length;
+  const oc = $('orgCount'), total = all.length + webAll.length; oc.hidden = !total; oc.textContent = total;
+  const sg = $('org-ship-grid'); sg.textContent = ''; $('org-ships').hidden = !ships.length;
   const byId = {}; all.forEach((m) => { byId[m.id] = m; });
   const autoMin = Number(r.voice_auto_min) || 0;
-  r.ships.forEach((s) => {
-    const c = el('div', 'card ship-card' + (s.with_me ? ' with-me' : '')); const h = el('div', 'mhead');
-    h.appendChild(T.shipHead(s.ship)); if (s.with_me) h.appendChild(el('span', 'badge', 'Your ship')); c.appendChild(h);
+  ships.forEach((s) => {
+    const c = el('div', 'card ship-card org-scard' + (s.with_me ? ' with-me' : '')); const h = el('div', 'mhead');
+    h.appendChild(T.shipHead(s.ship));
+    const right = el('div', 'org-scard-r');
+    right.appendChild(el('span', 'org-crew-cnt', s.ids.length + ' crew'));
+    if (s.with_me) right.appendChild(el('span', 'badge', 'Your ship'));
+    h.appendChild(right); c.appendChild(h);
     const crew = el('div', 'crew'); s.ids.forEach((id) => { const m = byId[id]; if (!m) return; const cr = m.view.crew || {}; crew.appendChild(T.crewRow(m.name + (m.me ? ' (you)' : ''), cr.seat_role)); });
     if (crew.children.length) c.appendChild(crew);
     if (s.with_me && autoMin > 0 && s.ids.length >= autoMin && window.VoiceTab) {
@@ -69,6 +144,7 @@ function renderOrg(r) {
   });
 }
 async function loadOrg() {
+  if (!hasOrgAccess) { clearInterval(orgTimer); return; }
   const r = await window.sct.roster(), msg = $('org-msg');
   if (!r.ok) { msg.hidden = false; msg.textContent = 'Could not load the org list: ' + r.error + (/https|token/i.test(r.error) ? '. Check Setup.' : ''); return; }
   msg.hidden = true; orgLast = r;
@@ -76,7 +152,10 @@ async function loadOrg() {
   $('org-filters').hidden = !(r.divisions || []).length && !(r.teams || []).length;
   renderOrg(r);
 }
-$('orgDiv').addEventListener('change', () => orgLast && renderOrg(orgLast)); $('orgTeam').addEventListener('change', () => orgLast && renderOrg(orgLast));
+$('orgDiv').addEventListener('change', () => orgLast && renderOrg(orgLast));
+$('orgTeam').addEventListener('change', () => orgLast && renderOrg(orgLast));
+$('orgSearch').addEventListener('input', () => orgLast && renderOrg(orgLast));
+$('orgRefresh').addEventListener('click', () => loadOrg());
 
 function say(id, text, ok) { const m = $(id); m.textContent = text || ''; m.className = 'msg ' + (ok ? 'ok' : 'bad'); }
 
@@ -88,7 +167,19 @@ function renderMe(me) {
   // A Client-style rank (no org.access) keeps using the app, but has no site-side access to voice rooms or other members' stats -
   // hide the tab so it isn't offered, rather than let every click end in a "cannot use voice rooms" error.
   const orgMember = !me.perms || me.perms.includes('org.access');
+  hasOrgAccess = orgMember;
+  const orgTab = document.querySelector('.tab[data-tab=org]');
   const voiceTab = document.querySelector('.tab[data-tab=voice]');
+  if ($('org-locked')) $('org-locked').hidden = orgMember;
+  if ($('org-body')) $('org-body').hidden = !orgMember;
+  if (orgTab) {
+    orgTab.hidden = !orgMember;
+    if (!orgMember) {
+      clearInterval(orgTimer); orgTimer = null; orgLast = null;
+      if ($('orgCount')) $('orgCount').hidden = true;
+      if (orgTab.classList.contains('active')) document.querySelector('.tab[data-tab=dash]').click();
+    }
+  }
   if (voiceTab) {
     voiceTab.hidden = !orgMember;
     if (!orgMember && voiceTab.classList.contains('active')) document.querySelector('.tab[data-tab=dash]').click();
