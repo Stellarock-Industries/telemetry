@@ -318,5 +318,57 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     await assert.rejects(() => up.hello()); up.fail(Object.assign(new Error('too old'), { status: 426, fatal: true }));
     assert.deepStrictEqual(infos[0], { latest: '1.0.9', min: '1.0.5' }); assert.strictEqual(st.fatal, true);
   });
+  await t('schema: bundled, test, and sc_SDK 5.0.0 protos match; schemaFetch targets official SDK', () => {
+    const sf = require('../src/schemaFetch');
+    assert.strictEqual(sf.REPO, 'https://raw.githubusercontent.com/cig-oss/starcitizen-sdk/');
+    assert.ok(sf.BASES.every((b) => b.includes('crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/')));
+    const rel = path.join('sc', 'game', 'telemetry', 'v1');
+    const appDir = path.join(__dirname, '..', 'schema', rel), testDir = path.join(__dirname, 'schema', rel);
+    const sdkDir = path.resolve(__dirname, '..', '..', 'sc_SDK', 'crates', 'sc-telemetry-proto', 'proto', rel);
+    for (const f of ['api.proto', 'types.proto']) {
+      const a = fs.readFileSync(path.join(appDir, f));
+      assert.ok(a.equals(fs.readFileSync(path.join(testDir, f))), 'test/schema/' + f + ' differs from schema/' + f);
+      if (fs.existsSync(sdkDir)) assert.ok(a.equals(fs.readFileSync(path.join(sdkDir, f))), 'schema/' + f + ' differs from sc_SDK/' + f);
+    }
+  });
+  await t('panels: vitals units match sc.game.telemetry.v1 (gravity G, pressure atm, intox 0..3)', () => {
+    const P = require('../renderer/panels-data.js');
+    assert.strictEqual(P.BY_PATH['actor.vitals.gravity'].unit, 'G');
+    assert.strictEqual(P.BY_PATH['actor.vitals.pressure'].unit, 'atm');
+    assert.strictEqual(P.BY_PATH['actor.vitals.intoxication_level'].max, 3);
+  });
+  await t('dashboard: extractPlayerInfo reads name, crime stat, location, jurisdiction, armistice', () => {
+    const { extractPlayerInfo } = require('../src/playerInfo');
+    assert.strictEqual(extractPlayerInfo(null), null);
+    assert.strictEqual(extractPlayerInfo({ actor: { state: {} } }), null);
+    assert.deepStrictEqual(extractPlayerInfo({
+      actor: { state: { player_name: ' Cmdr_Vex ', crime_stat: 3, location: { hierarchy: [{ display_name: 'Stanton' }, { id: 'orison' }], jurisdiction: { display_name: 'Crusader' }, armistice_zone: false } } }
+    }), { player_name: 'Cmdr_Vex', crime_stat: 3, location: 'Stanton › orison', jurisdiction: 'Crusader', armistice: false });
+  });
+  await t('flight view: extractFlightInfo reads pilot state, quantum, shields, boost, IFCS, weapons', () => {
+    const { extractFlightInfo } = require('../src/flightInfo');
+    assert.strictEqual(extractFlightInfo(null), null);
+    const r = extractFlightInfo({
+      actor: { state: { crew_role: 'ACTOR_CREW_ROLE_PILOT', seat_name: 'pilot_seat', operator_mode: 'ACTOR_OPERATOR_MODE_FLIGHT' } },
+      vehicle: { state: { name: 'AEGS Gladius', health: 0.85, lights_enabled: true, shields: { level: 0.6, faces: [0.5, 0.7] },
+        master_mode: { mode: 'VEHICLE_MASTER_MODE_SCM', spooled: true },
+        quantum_travel: { state: 'QUANTUM_TRAVEL_STATE_TRAVELING', spool_ratio: 1, calibration_ratio: 1, destination: { display_name: 'MicroTech' }, eta_seconds: 42, remaining_distance_m: 5e9 },
+        flight: { state: { is_landed: false, gear: 'VEHICLE_COMPONENT_DEPLOYMENT_STATE_RETRACTED' },
+          settings: { ifcs_coupled: { enabled: true, active: true }, ifcs_esp: { enabled: true, active: false }, flight_light_amplification: true },
+          instruments: { speed: 240, altitude: 3.4e38, hydrogen_fuel: 0.9, quantum_fuel: 0.5, g_meter: { current: 2.3, max: 7.5 }, boost: { engaged: true, output: 0.8, reserves: 0.4, critical: false } } } } },
+      weapons: { preset_name: 'All', settings: { gimbals_locked: false, staggered_fire: true }, countermeasures: [{ type: 'COUNTERMEASURE_TYPE_DECOY', amount: 12 }] },
+    });
+    assert.strictEqual(r.isPilot, true);
+    assert.strictEqual(r.ship.quantum.destination, 'MicroTech');
+    assert.deepStrictEqual(r.ship.shieldFaces, [50, 70]);
+    assert.strictEqual(r.ship.flight.altitude, undefined);
+    assert.strictEqual(r.ship.flight.gMax, 7.5);
+    assert.strictEqual(r.ship.flight.boost.reserves, 40);
+    assert.strictEqual(r.ship.flight.assist.ifcs_coupled, 'ACTIVE');
+    assert.strictEqual(r.ship.flight.assist.ifcs_esp, 'ENABLED');
+    assert.strictEqual(r.ship.flight.assist.flight_light_amplification, true);
+    assert.strictEqual(r.weapons.settings.staggered_fire, true);
+    assert.strictEqual(r.weapons.countermeasures.decoy, 12);
+  });
   console.log(failed ? '\n' + failed + ' FAILED' : '\nALL PASSED'); process.exit(failed ? 1 : 0);
 })();

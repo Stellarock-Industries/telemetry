@@ -10,7 +10,7 @@ let prefs = null, lastGame = { game: 'waiting' };
 let orgTimer = null;
 document.querySelectorAll('.tab').forEach((b) => b.addEventListener('click', () => {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === b));
-  ['dash', 'panels', 'raw', 'controls', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
+  ['dash', 'flight', 'panels', 'raw', 'controls', 'org', 'chat', 'voice', 'med', 'events', 'setup'].forEach((id) => { $(id).hidden = b.dataset.tab !== id; });
   chatOpen = b.dataset.tab === 'chat'; if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
   if (b.dataset.tab === 'med') medLoad();
   rawOpenTab(b.dataset.tab === 'raw'); if (window.pnOpen) window.pnOpen(b.dataset.tab === 'panels'); if (b.dataset.tab === 'controls') ctlOpen();
@@ -119,22 +119,20 @@ function renderPrefs() {
 
 // ---- dashboard ----
 function card(title, icon) { const c = el('div', 'card'), h = el('h3'); if (icon) h.appendChild(T.ico(icon)); h.appendChild(document.createTextNode(title)); c.appendChild(h); return c; }
-function renderDash({ state, events }) {
-  const grid = $('dash-grid'), strip = $('dash-strip'); grid.textContent = ''; strip.textContent = '';
-  const a = state.actor || {}, s = state.ship || {}, f = s.flight || {}, v = a.vitals || {};
+function renderDash({ state, events, player, flight, connected }) {
+  const grid = $('dash-grid'); grid.textContent = '';
+  const s = (state && state.ship) || {}, f = s.flight || {};
   const add = (c, body) => { if (!body) return; c.appendChild(body); grid.appendChild(c); return c; };
-  const ps = T.playerStrip(a); if (ps) { strip.appendChild(el('span', 'strip-cap', 'Current stance / position')); strip.appendChild(ps); }
-  let c = card('Vitals', 'heart'); const vg = T.dialGrid(T.vitalDials(v), true), bg = T.dialGrid(T.bodyDials(v), true);
-  if (vg) c.appendChild(vg); if (bg) c.appendChild(bg); if (vg || bg) { c.classList.add('span2'); grid.appendChild(c); }
-  c = card('Environment', 'thermo'); const eg = T.dialGrid(T.envDials(a.env)); if (eg) { c.appendChild(eg); grid.appendChild(c); }
-  if (state.ship) { c = card('Ship', 'ship'); c.classList.add('ship-card'); add(c, T.shipPanel(s)); }
+  if (window.DashUI) window.DashUI.render($('dash-tg'), state, player);
+  if (window.FlightUI) window.FlightUI.render($('flight-root'), flight, connected);
+  if (state && state.ship) { const c = card('Ship', 'ship'); c.classList.add('ship-card'); add(c, T.shipPanel(s)); }
   add(card('Flight', 'pilot'), T.flightPanel(f));
   add(card('Power', 'bolt'), T.ledList(s.power));
   add(card('Warnings', 'skull'), T.annunciators(s.warnings));
   add(card('Flight assist', 'crew'), T.toggles(f.assist));
-  add(card('Weapons', 'gunner'), T.weaponPanel(state.weapons));
+  add(card('Weapons', 'gunner'), T.weaponPanel(state && state.weapons));
   add(card('Doors', 'enter'), T.doors(s.doors));
-  add(card('Force feedback', 'refresh'), T.tags(state.ff));
+  add(card('Force feedback', 'refresh'), T.tags(state && state.ff));
   // events tab
   const list = (events || []).map((e) => ({ time: new Date(e.t).toLocaleTimeString(), kind: e.kind, detail: e.detail }));
   const box = $('events-list'); box.textContent = ''; if (list.length) box.appendChild(T.eventList(list)); $('events-empty').hidden = list.length > 0;

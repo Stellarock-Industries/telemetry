@@ -12,6 +12,8 @@ const { Updater } = require('./src/updater');
 const passphrase = require('./src/passphrase');
 const layouts = require('./src/layouts');
 const { livekitUrlOk, requestAllowed, validPttKey, Ptt } = require('./src/voice');
+const { extractPlayerInfo } = require('./src/playerInfo');
+const { extractFlightInfo } = require('./src/flightInfo');
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 app.enableSandbox();
@@ -93,7 +95,7 @@ function startServices() {
   setTimeout(housekeeping, 8000); setInterval(housekeeping, 60 * 60 * 1000);   // GitHub is checked every hour
   // Link automatically on every launch: the saved token is read from secure storage and tested against the site, no re-saving needed.
   linkNow(); uploader.start(); game.start();
-  setInterval(() => send('state', { state: lastState, events, connected: status.game.game === 'connected' }), 250);   // UI refresh rate, independent of the 50 ms stream
+  setInterval(() => send('state', { state: lastState, events, player: extractPlayerInfo(game && game.raw), flight: extractFlightInfo(game && game.raw), connected: status.game.game === 'connected' }), 250);   // UI refresh rate, independent of the 50 ms stream
 }
 function restartGame() { game.stop(); game.schemaDir = schemaDir(); game.start(); }
 

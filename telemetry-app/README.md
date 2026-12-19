@@ -8,7 +8,7 @@ The website has a full illustrated guide at `/guide/telemetry/` (the app's **Set
 1. Website: **My account → Game telemetry → Add a device**, copy the token (shown once).
 2. App → **Setup**: paste the site address (`https://…`) and the token, *Save & test connection*.
 3. App → Setup step 2: copy the **Game Telemetry Passphrase** from the game (Options → Comms, FOIP, VR & Head Tracking) and save it. The app sends it as `authorization: Bearer <passphrase>` on every gRPC call (stream, action list, trigger). It is stored encrypted with the OS keystore. Without it the game answers `UNAUTHENTICATED`; if you generate a new one in the game, paste it again.
-4. App → Setup step 4: the official `sc.game.telemetry.v1` protos from the Star Citizen SDK 5.0.4 are bundled unmodified in `schema/`. If a patch changes them, drop newer files in the schema folder (yours take priority, but a copy from before the 5.0 `header`/`game` fields is ignored). Then *Enable in user.cfg* (backup made) and restart the game.
+4. App → Setup step 4: the official `sc.game.telemetry.v1` protos from the Star Citizen SDK 5.0.0 (`cig-oss/starcitizen-sdk`, same revisions shipped with 5.0.4; reference: https://developers.robertsspaceindustries.com/sc/sdk/5.0.0/) are bundled unmodified in `schema/`. If a patch changes them, use *Download schema* or drop newer files in the schema folder (yours take priority, but a copy from before the 5.0 `header`/`game` fields is ignored). Then *Enable in user.cfg* (backup made) and restart the game.
 
 **Telemetry tab** shows every field of the newest frame (header, game, actor, vehicle, weapons, turret, events, force feedback, plus `game.debug` when the game's debug option is on), with frame rate, sequence/stall detection, a field filter, pause and an event log. The tracked contract, which the game sends in full only once per revision, is kept and filled into later frames.
 
@@ -51,9 +51,9 @@ The **Voice** tab uses your org's own LiveKit server (set up on the website unde
 - Honest limit: no system is "unhackable". This removes the common attacks (sniffing, replay, tampering, token theft from the DB, leaking private fields). Someone with malware on your PC can still read the game's open local port and your memory.
 
 ## Caveats
-The game's telemetry API is unofficial and may change. The mapper matches field names loosely, but if a patch renames things a field may go blank until the mapper aliases (`src/mapper.js`, table `A`) are updated. Set `SC_TELEMETRY_DEBUG=1` to log a raw frame.
+The game's telemetry API (`sc.game.telemetry.v1`) is versioned and may change between game patches. Set `SC_TELEMETRY_DEBUG=1` to log the first raw frame.
 
-The app only reads the stream. It never calls `TriggerGameAction`, so it cannot press buttons or send input to the game.
+The app streams telemetry continuously and only calls `TriggerGameAction` when a person clicks an action in the Controls tab or on a Panels button (never automatically).
 
 ## Automatic versions & releases
 

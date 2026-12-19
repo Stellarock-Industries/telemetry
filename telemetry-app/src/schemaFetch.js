@@ -1,13 +1,12 @@
 'use strict';
-/** Optional helper: downloads the community .proto files and saves them (only after they parse) into the schema folder. */
+/** Optional helper: downloads the official Star Citizen SDK .proto files and saves them (only after they parse) into the schema folder. */
 const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const protoLoader = require('@grpc/proto-loader');
 
-const REPO = 'https://raw.githubusercontent.com/magmahindenburg/StarCitizenTelemetry/';
-// The repo's layout is ambiguous (branch "proto" vs a proto/ folder on main), so try each in turn.
-const BASES = ['main/proto/sc/game/telemetry/v1/', 'proto/sc/game/telemetry/v1/', 'proto/proto/sc/game/telemetry/v1/', 'main/sc/game/telemetry/v1/'].map((b) => REPO + b);
+const REPO = 'https://raw.githubusercontent.com/cig-oss/starcitizen-sdk/';
+const BASES = ['main/crates/sc-telemetry-proto/proto/sc/game/telemetry/v1/'].map((b) => REPO + b);
 const FILES = ['api.proto', 'types.proto'];
 
 function get(url) {
@@ -39,4 +38,4 @@ async function download(schemaDir) {
   for (const f of FILES) fs.writeFileSync(path.join(dest, f), texts[f]);
   return FILES.length;
 }
-module.exports = { download };
+module.exports = { download, REPO, BASES, FILES };

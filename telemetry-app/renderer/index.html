@@ -13,6 +13,7 @@
   <div class="brand"><img class="logo" src="logo.png" alt="" width="36" height="36"><div class="wm"><span class="wm-name">STELLAROCK <span class="beta-tag" title="This app is in beta: expect rough edges and frequent updates">BETA</span></span><span class="wm-sub">INDUSTRIES · TELEMETRY <small id="ver"></small></span></div></div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="dash" role="tab">Dashboard</button>
+    <button class="tab" data-tab="flight" role="tab">Flight <span class="flight-dot" id="flightDot" hidden title="In pilot seat"></span></button>
     <button class="tab" data-tab="panels" role="tab">Panels</button>
     <button class="tab" data-tab="raw" role="tab">Telemetry</button>
     <button class="tab" data-tab="controls" role="tab">Controls</button>
@@ -29,8 +30,12 @@
 
 <main id="dash" class="view">
   <div id="dash-empty" class="notice" hidden></div>
-  <div id="dash-strip"></div>
+  <div id="dash-tg" hidden></div>
   <div id="dash-grid" class="grid"></div>
+</main>
+
+<main id="flight" class="view" hidden>
+  <div id="flight-root"></div>
 </main>
 
 <main id="panels" class="view" hidden>
@@ -196,14 +201,14 @@
 
   <section class="panel">
     <h2><span class="eyebrow">04 / Game</span>Game telemetry</h2>
-    <p class="muted">Star Citizen 5.0 can run a telemetry server on this PC (127.0.0.1:2942). It is unofficial and may change between patches. The app needs the game’s <code>.proto</code> schema files to read it.</p>
+    <p class="muted">Star Citizen 5.0 runs a local telemetry server on this PC (<code>127.0.0.1:2942</code>) using the official <code>sc.game.telemetry.v1</code> schema (SDK 5.0.0). Schemas may change between game patches. The app bundles the 5.0.0 <code>.proto</code> files and can download updates.</p>
     <div class="row"><button id="dlSchema" class="btn">Download schema</button><button id="openSchema" class="btn">Open schema folder</button><button id="reloadSchema" class="btn">Reload</button><span id="schemaMsg" class="msg"></span></div>
     <hr>
     <p class="muted">Switch the game’s telemetry server on in your <code>user.cfg</code> (choose your <code>PTU</code> or <code>LIVE</code> folder. Telemetry is a 5.0 feature) (a backup is made first). Restart the game afterwards.</p>
     <div class="row"><select id="dirSel" class="btn" aria-label="Game folder" hidden></select><button id="pickDir" class="btn">Choose game folder</button><button id="cfgOn" class="btn">Enable in user.cfg</button><button id="cfgOff" class="btn">Disable</button></div>
     <p class="muted" id="cfgState"></p>
     <hr>
-    <p class="muted">Environment variable: the game also needs <code>GRPC_CLIENT_SERVER_ENABLED=true</code> set for your Windows account (same as running <code>setx GRPC_CLIENT_SERVER_ENABLED true</code>). Afterwards <strong>close the RSI Launcher and the game completely and open them again</strong>.</p>
+    <p class="muted">Legacy environment variable (optional): earlier builds also checked <code>GRPC_CLIENT_SERVER_ENABLED=true</code> for your Windows account (same as running <code>setx GRPC_CLIENT_SERVER_ENABLED true</code>). The Star Citizen 5.0.0 SDK documents enabling telemetry in the game options or <code>user.cfg</code> instead. If you change this variable, <strong>close the RSI Launcher and the game completely and open them again</strong>.</p>
     <div class="row"><button id="envOn" class="btn">Set variable</button><button id="envOff" class="btn">Remove</button><span id="envState" class="msg"></span></div>
   </section>
 
@@ -227,6 +232,8 @@
 </main>
 <script src="vendor/livekit-client.umd.js"></script>
 <script src="tel-ui.js"></script>
+<script src="dash.js"></script>
+<script src="flight.js"></script>
 <script src="renderer.js"></script>
 <script src="panels-data.js"></script>
 <script src="panels.js"></script>

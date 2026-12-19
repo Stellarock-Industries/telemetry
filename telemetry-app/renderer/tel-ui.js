@@ -124,10 +124,10 @@
   function niceMax(v) { var c = [1, 2, 5, 10, 20, 50, 100, 150, 200, 500, 1000, 2000, 5000, 10000, 100000]; for (var i = 0; i < c.length; i++) if (c[i] >= v * 1.2) return c[i]; return Math.ceil(v * 1.2); }
   function vitalClass(v) { return v < 25 ? 'dial-bad' : v < 50 ? 'dial-warn' : 'dial-gold'; }
   function tempZone(t) { return t <= -20 ? ['dial-cold', 'Freezing'] : t < 5 ? ['dial-cool', 'Cold'] : t <= 35 ? ['dial-ok', 'Comfortable'] : t <= 60 ? ['dial-warn', 'Hot'] : ['dial-bad', 'Scorching']; }
-  // zones: [css class, word]. Thresholds are sensible guesses - the game's own scales for intoxication and radiation are undocumented.
+  // zones: [css class, word]. Intoxication matches sc.game.telemetry.v1 (0..3); radiation thresholds are approximate.
   function bodyTempZone(t) { return t < 33 ? ['dial-cold', 'Hypothermic'] : t < 35.5 ? ['dial-cool', 'Chilly'] : t <= 37.5 ? ['dial-ok', 'Normal'] : t <= 39 ? ['dial-warn', 'Fever'] : ['dial-bad', 'Dangerous']; }
   function heartZone(v) { return v < 50 ? ['dial-cool', 'Low'] : v <= 100 ? ['dial-ok', 'Normal'] : v <= 140 ? ['dial-warn', 'Elevated'] : ['dial-bad', 'Racing']; }
-  function intoxZone(v) { return v <= 0 ? ['dial-ok', 'Sober'] : v <= 2 ? ['dial-warn', 'Tipsy'] : ['dial-bad', 'Drunk']; }
+  function intoxZone(v) { return v <= 0 ? ['dial-ok', 'Sober'] : v <= 1 ? ['dial-warn', 'Mild'] : v <= 2 ? ['dial-warn', 'Intoxicated'] : ['dial-bad', 'Overdosed']; }
   function radZone(v) { return v <= 0.05 ? ['dial-ok', 'Clear'] : v < 1 ? ['dial-warn', 'Elevated'] : ['dial-bad', 'Dangerous']; }
   function dialIcon(name, cls) {
     var g = svg('g', { transform: 'translate(41 14) scale(0.75)', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' }, 'dial-ico ' + (cls || 'dial-gold') + (name === 'radiation' ? ' fill' : ''));
@@ -154,7 +154,7 @@
     var out = [], z;
     if (ok(v.body_temp)) { z = bodyTempZone(v.body_temp); out.push(dial({ value: v.body_temp, min: 28, max: 44, label: 'Body temp', unit: '°C', decimals: 1, cls: z[0], sub: z[1], icon: 'thermo', mini: mini })); }
     if (ok(v.heart_rate)) { z = heartZone(v.heart_rate); out.push(dial({ value: v.heart_rate, min: 30, max: 200, label: 'Heart rate', unit: 'bpm', decimals: 0, cls: z[0], sub: z[1], icon: 'heart', mini: mini })); }
-    if (ok(v.intox)) { z = intoxZone(v.intox); out.push(dial({ value: v.intox, min: 0, max: niceMax(Math.max(v.intox, 4)), label: 'Intoxication', decimals: 0, cls: z[0], sub: z[1], icon: 'cocktail', mini: mini })); }
+    if (ok(v.intox)) { z = intoxZone(v.intox); out.push(dial({ value: v.intox, min: 0, max: Math.max(v.intox, 3), label: 'Intoxication', decimals: 0, cls: z[0], sub: z[1], icon: 'cocktail', mini: mini })); }
     if (ok(v.radiation)) { z = radZone(v.radiation); out.push(dial({ value: v.radiation, min: 0, max: niceMax(Math.max(v.radiation, 2)), label: 'Radiation', decimals: 2, cls: z[0], sub: z[1], icon: 'radiation', mini: mini })); }
     return out;
   }
@@ -170,8 +170,8 @@
   }
   function envDials(en) {
     en = en || {}; var out = [];
-    out.push(dial({ value: en.gravity, min: 0, max: 20, label: 'Gravity', unit: 'm/s²', decimals: 1 }));
-    out.push(dial({ value: en.pressure, min: 0, max: niceMax(en.pressure || 0), label: 'Pressure', decimals: 1 }));
+    out.push(dial({ value: en.gravity, min: 0, max: Math.max(en.gravity || 0, 3), label: 'Gravity', unit: 'G', decimals: 2 }));
+    out.push(dial({ value: en.pressure, min: 0, max: niceMax(en.pressure || 0), label: 'Pressure', unit: 'atm', decimals: 2 }));
     if (ok(en.outside_temp)) { var z = tempZone(en.outside_temp); out.push(dial({ value: en.outside_temp, min: -100, max: 100, label: 'Outside temp', unit: '°C', decimals: 0, cls: z[0], sub: z[1] })); }
     if (typeof en.breathable === 'boolean') out.push(lungs(en.breathable));
     return out;
