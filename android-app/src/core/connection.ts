@@ -6,7 +6,8 @@ import { GameState } from './bindings';
 
 export interface PcConfig { host: string; port: number; token: string }
 export interface SiteConfig { url: string; token: string }
-export interface Status { pc: 'off' | 'connecting' | 'connected'; site: 'off' | 'ok' | 'error'; game: string; keys: boolean; siteError: string; source: 'pc' | 'site' | 'none' }
+export interface GameAction { action_name: string; category: string; holdable: boolean }
+export interface Status { pc: 'off' | 'connecting' | 'connected'; site: 'off' | 'ok' | 'error'; game: string; keys: boolean; actions: boolean; siteError: string; source: 'pc' | 'site' | 'none' }
 export interface RosterEntry { name: string; rank?: string; ship?: string; status: 'game' | 'online' }
 export interface Deps {
   fetch: typeof fetch; WebSocket: any; rand: Rand; appVersion: string;
@@ -34,8 +35,8 @@ export class Connection {
   private siteTimer: any = null; private rosterTimer: any = null; private siteDelay = 0; private skew = 0; private running = false;
   private pending = new Map<number, { ok: (v?: any) => void; no: (e: Error) => void; t: any }>(); private seq = 0;
   private listeners = new Set<Listener>(); private pcState: GameState | null = null; private siteState: GameState | null = null; private siteAt = 0;
-  status: Status = { pc: 'off', site: 'off', game: 'unknown', keys: false, siteError: '', source: 'none' };
-  roster: RosterEntry[] = []; wantRoster = false;
+  status: Status = { pc: 'off', site: 'off', game: 'unknown', keys: false, actions: false, siteError: '', source: 'none' };
+  roster: RosterEntry[] = []; wantRoster = false; cachedActions: GameAction[] = [];
 
   constructor(deps: Deps) { this.d = { now: () => Date.now(), siteEvery: 2000, rosterEvery: 15000, pcPingEvery: 8000, pcStale: 20000, reconnectMax: 10000, requestTimeout: 8000, ...deps }; }
   subscribe(l: Listener): () => void { this.listeners.add(l); return () => this.listeners.delete(l); }
@@ -54,7 +55,7 @@ export class Connection {
   get active() { return this.running; }
   private refresh() {
     const s = this.status;
-    if (!this.pc) { s.pc = 'off'; s.keys = false; }
+    if (!this.pc) { s.pc = 'off'; s.keys = false; s.actions = false; }
     if (!this.site) { s.site = 'off'; s.siteError = ''; }
     s.source = this.pc && s.pc === 'connected' ? 'pc' : this.site && s.site === 'ok' ? 'site' : 'none';
     const st = this.state as any; s.game = s.source === 'pc' ? (this.pcGame || 'unknown') : s.source === 'site' ? (Object.keys(st).length ? 'connected' : 'idle') : 'unknown';
@@ -71,11 +72,11 @@ export class Connection {
     ws.onopen = () => ws.send(JSON.stringify({ t: 'auth', token }));
     ws.onmessage = (e: any) => {
       let m: any; try { m = JSON.parse(String(e.data)); } catch { return; } this.wsAlive = this.d.now();
-      if (m.t === 'auth') { if (!m.ok) { this.pc = null; this.closePc(); this.status.pc = 'off'; this.status.siteError = ''; this.refresh(); return; } this.wsTries = 0; this.status.pc = 'connected'; this.status.keys = !!m.keys; this.refresh(); }
+      if (m.t === 'auth') { if (!m.ok) { this.pc = null; this.closePc(); this.status.pc = 'off'; this.status.siteError = ''; this.refresh(); return; } this.wsTries = 0; this.status.pc = 'connected'; this.status.keys = !!m.keys; this.status.actions = !!m.actions; this.refresh(); }
       else if (m.t === 'state') { this.pcState = m.state && typeof m.state === 'object' ? m.state : {}; this.pcGame = m.status && typeof m.status.game === 'string' ? m.status.game : ''; this.refresh(); }
       else if (m.t === 'ack') { const p = this.pending.get(m.id); if (p) { this.pending.delete(m.id); clearTimeout(p.t); m.ok ? p.ok() : p.no(new Error(m.error || 'Key press failed.')); } }
     };
-    ws.onclose = () => { if (this.ws === ws) { this.ws = null; clearInterval(this.pingTimer); this.failPending('Connection to the PC was lost.'); this.status.pc = this.pc ? 'connecting' : 'off'; this.status.keys = false; this.pcState = null; this.refresh(); this.retryPc(); } };
+    ws.onclose = () => { if (this.ws === ws) { this.ws = null; clearInterval(this.pingTimer); this.failPending('Connection to the PC was lost.'); this.status.pc = this.pc ? 'connecting' : 'off'; this.status.keys = false; this.status.actions = false; this.pcState = null; this.refresh(); this.retryPc(); } };
     ws.onerror = () => {};
     this.pingTimer = setInterval(() => { try { ws.readyState === 1 && ws.send(JSON.stringify({ t: 'ping' })); } catch { /* */ } }, this.d.pcPingEvery);
     this.wsAlive = this.d.now();
@@ -85,17 +86,46 @@ export class Connection {
   private healthCheck() { if (this.ws && this.d.now() - this.wsAlive > this.d.pcStale) { const w = this.ws; try { w.close(); } catch { /* */ } } }
   private failPending(msg: string) { for (const [, p] of this.pending) { clearTimeout(p.t); p.no(new Error(msg)); } this.pending.clear(); }
 
-  /** Presses keys on the PC. Needs the PC link; rejects with a plain message when it is not there. */
-  async press(keys: string[], mode: 'tap' | 'down' | 'up' = 'tap'): Promise<void> {
+  private sendPc(payload: Record<string, unknown>, timeoutMsg: string): Promise<void> {
     const ws = this.ws;
-    if (!this.pc) throw new Error('Pair with your PC in Settings to send keys.');
-    if (!ws || this.status.pc !== 'connected') throw new Error('The PC is not connected.');
-    if (!this.status.keys) throw new Error('Key sending is not available on the PC.');
+    if (!ws || this.status.pc !== 'connected') return Promise.reject(new Error('The PC is not connected.'));
     const id = ++this.seq;
     return new Promise<void>((ok, no) => {
-      const t = setTimeout(() => { this.pending.delete(id); no(new Error('The PC did not confirm the key press.')); }, 3000);
-      this.pending.set(id, { ok, no, t }); try { ws.send(JSON.stringify({ t: 'key', id, keys, mode })); } catch { this.pending.delete(id); clearTimeout(t); no(new Error('The PC is not connected.')); }
+      const t = setTimeout(() => { this.pending.delete(id); no(new Error(timeoutMsg)); }, 3000);
+      this.pending.set(id, { ok, no, t }); try { ws.send(JSON.stringify({ ...payload, id })); } catch { this.pending.delete(id); clearTimeout(t); no(new Error('The PC is not connected.')); }
     });
+  }
+
+  /** Presses keys on the PC. Needs the PC link; rejects with a plain message when it is not there. */
+  async press(keys: string[], mode: 'tap' | 'down' | 'up' = 'tap'): Promise<void> {
+    if (!this.pc) throw new Error('Pair with your PC in Settings to send keys.');
+    if (!this.ws || this.status.pc !== 'connected') throw new Error('The PC is not connected.');
+    if (!this.status.keys) throw new Error('Key sending is not available on the PC.');
+    return this.sendPc({ t: 'key', keys, mode }, 'The PC did not confirm the key press.');
+  }
+
+  /** Triggers a Star Citizen in-game action on the PC. */
+  async trigger(action: string, hold = 0): Promise<void> {
+    if (!this.pc) throw new Error('Pair with your PC in Settings to send actions.');
+    if (!this.ws || this.status.pc !== 'connected') throw new Error('The PC is not connected.');
+    if (!this.status.actions) throw new Error('Game actions are not available on this PC app version.');
+    return this.sendPc({ t: 'action', action, hold }, 'The PC did not confirm the action.');
+  }
+
+  /** Loads the list of triggerable Star Citizen actions from the paired PC. */
+  async listActions(force = false): Promise<GameAction[]> {
+    if (!force && this.cachedActions.length) return this.cachedActions;
+    if (!this.pc) throw new Error('Pair with your PC in Settings first.');
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), this.d.requestTimeout);
+    try {
+      const r = await this.d.fetch(`http://${this.pc.host}:${this.pc.port}/actions`, { headers: { Authorization: `Bearer ${this.pc.token}` }, signal: ctl.signal });
+      const j: any = await r.json().catch(() => ({}));
+      if (!r.ok || !Array.isArray(j.actions)) throw new Error(j.error || 'Could not load actions from PC.');
+      this.cachedActions = j.actions;
+      return this.cachedActions;
+    } catch (e: any) {
+      throw new Error(e && e.name === 'AbortError' ? 'The PC did not answer.' : e.message || 'Could not load actions.');
+    } finally { clearTimeout(t); }
   }
 
   // ---------- website ----------

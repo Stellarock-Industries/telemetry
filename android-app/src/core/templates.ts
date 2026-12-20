@@ -7,7 +7,9 @@ let n = 0;
 const w = (type: Widget['type'], x: number, y: number, ww: number, h: number, label: string, extra: P = {}): Widget =>
   ({ id: `t${++n}`, type, x, y, w: ww, h, label, color: 'gold' as Color, ...extra }) as Widget;
 const btn = (x: number, y: number, label: string, keys: string[], color: Color, style: ButtonStyle, icon: string, extra: P = {}) =>
-  w('button', x, y, 2, 2, label, { kind: 'keys', keys, macro: [], mode: 'tap', bind: '', style, icon, color, ...extra });
+  w('button', x, y, 2, 2, label, { kind: 'keys', action: '', holdMs: 0, keys, macro: [], mode: 'tap', bind: '', style, icon, color, ...extra });
+const actBtn = (x: number, y: number, label: string, action: string, color: Color, style: ButtonStyle, icon: string, extra: P = {}) =>
+  w('button', x, y, 2, 2, label, { kind: 'action', action, holdMs: 0, keys: [], macro: [], mode: 'tap', bind: '', style, icon, color, ...extra });
 const readout = (x: number, y: number, label: string, bind: string, unit: string, color: Color, format = 'number', decimals = 0) =>
   w('readout', x, y, 3, 2, label, { bind, format, unit, decimals, scale: 1, color });
 const gauge = (x: number, y: number, ww: number, h: number, label: string, bind: string, color: Color, warnBelow: number, style: 'bar' | 'segments' | 'ring' = 'bar') =>
@@ -45,12 +47,30 @@ const orgPage = (): Page => ({ id: 'org', name: 'Org', widgets: [
   btn(5, 3, 'Chat', ['enter'], 'blue', 'slab', 'chat'),
 ] });
 
+const deckPage = (): Page => ({ id: 'deck', name: 'Stream Deck', widgets: [
+  readout(0, 0, 'Speed', 'ship.flight.speed', 'm/s', 'cyan'), gauge(3, 0, 3, 2, 'Hull', 'ship.hull', 'green', 30, 'segments'),
+  gauge(6, 0, 3, 2, 'Shields', 'ship.shields', 'blue', 20, 'segments'), gauge(9, 0, 3, 2, 'Quantum', 'ship.flight.fuel_qt', 'purple', 15, 'segments'),
+  actBtn(0, 2, 'Landing Gear', 'v_toggle_landing_system', 'blue', 'tactical', 'gear', { bind: 'ship.gear' }),
+  actBtn(2, 2, 'Lights', 'v_lights', 'gold', 'tactical', 'light', { bind: 'ship.lights' }),
+  actBtn(4, 2, 'Ping', 'v_invoke_ping', 'cyan', 'tactical', 'scan', { holdMs: 400 }),
+  actBtn(6, 2, 'Flight Ready', 'v_flightready', 'green', 'tactical', 'power', { holdMs: 500 }),
+  actBtn(8, 2, 'Power', 'v_power_toggle', 'red', 'tactical', 'power'),
+  actBtn(10, 2, 'Engines', 'v_power_toggle_thrusters', 'orange', 'tactical', 'engine'),
+  actBtn(0, 4, 'Shields', 'v_power_toggle_shields', 'blue', 'neon', 'shield'),
+  actBtn(2, 4, 'Weapons', 'v_power_toggle_weapons', 'red', 'neon', 'weapon'),
+  actBtn(4, 4, 'Quantum', 'v_toggle_qdrive_engagement', 'purple', 'neon', 'quantum', { holdMs: 500 }),
+  actBtn(6, 4, 'Cruise', 'v_ifcs_toggle_cruise_control', 'cyan', 'neon', 'speed'),
+  actBtn(8, 4, 'Decoupled', 'v_ifcs_toggle_vector_decoupling', 'gold', 'neon', 'target'),
+  actBtn(10, 4, 'Doors', 'v_doors_toggle_all', 'grey', 'neon', 'lock'),
+] });
+
 function build(id: string, name: string, pages: (() => Page)[]): Layout {
   n = 0;
   return { v: 1, id, name, orientation: 'landscape', cols: 12, rows: 7, pages: pages.map((p) => p()) };
 }
+export const streamDeck = (): Layout => build('tpl-stream-deck', 'Stream Deck (Game Actions)', [deckPage, shipPage, footPage]);
 export const flightFootOrg = (): Layout => build('tpl-flight-foot-org', 'Flight / On foot / Org', [flightPage, shipPage, footPage, orgPage]);
 export const flightFoot = (): Layout => build('tpl-flight-foot', 'Flight / On foot', [flightPage, shipPage, footPage]);
 export const flightOrg = (): Layout => build('tpl-flight-org', 'Flight / Org', [flightPage, shipPage, orgPage]);
 export const footOrg = (): Layout => build('tpl-foot-org', 'On foot / Org', [footPage, orgPage]);
-export const templates = (): Layout[] => [flightFootOrg(), flightFoot(), flightOrg(), footOrg()];
+export const templates = (): Layout[] => [streamDeck(), flightFootOrg(), flightFoot(), flightOrg(), footOrg()];

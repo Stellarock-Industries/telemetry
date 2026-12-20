@@ -6,11 +6,11 @@ const mk = () => {
   let now = 0, seq = 0; const q = new Map<number, { at: number; fn: () => void }>();
   const timers: Timers = { setTimeout: (fn, ms) => { q.set(++seq, { at: now + ms, fn }); return seq; }, clearTimeout: (h) => { q.delete(h); } };
   const advance = (ms: number) => { const end = now + ms; for (;;) { let n: [number, { at: number; fn: () => void }] | null = null; for (const [h, e] of q) if (e.at <= end && (!n || e.at < n[1].at)) n = [h, e]; if (!n) break; q.delete(n[0]); now = n[1].at; n[1].fn(); } now = end; };
-  const log: string[] = []; const said: string[] = []; let pcFail = false;
-  const r = new OutputRouter({ say: (m) => said.push(m), timers, pc: async (k, m) => { log.push(k.join('+') + ':' + m); if (pcFail) throw new Error('PC not connected'); } });
-  return { r, log, said, advance, failPc: () => { pcFail = true; } };
+  const log: string[] = []; const actLog: string[] = []; const said: string[] = []; let pcFail = false;
+  const r = new OutputRouter({ say: (m) => said.push(m), timers, pc: async (k, m) => { log.push(k.join('+') + ':' + m); if (pcFail) throw new Error('PC not connected'); }, action: async (n, h) => { actLog.push(n + ':' + h); if (pcFail) throw new Error('PC not connected'); } });
+  return { r, log, actLog, said, advance, failPc: () => { pcFail = true; } };
 };
-const btn = (o: any) => ({ id: 'b1', kind: 'keys', keys: [], macro: [], mode: 'tap', ...o });
+const btn = (o: any) => ({ id: 'b1', kind: 'keys', action: '', holdMs: 0, keys: [], macro: [], mode: 'tap', ...o });
 
 test('keys go over the PC link; a button with no keys does nothing', () => {
   let t = mk(); t.r.button(btn({ keys: ['n'] }), 'tap'); assert.deepEqual(t.log, ['n:tap']);
@@ -35,4 +35,11 @@ test('releaseAll lets go of keys held on the PC and clears toggles', () => {
 });
 test('a PC failure is reported', async () => {
   const t = mk(); t.failPc(); t.r.button(btn({ keys: ['n'] }), 'tap'); await new Promise((r) => setTimeout(r, 5)); assert.deepEqual(t.said, ['PC not connected']);
+});
+test('game actions go through the action target with holdMs', () => {
+  const t = mk();
+  t.r.button(btn({ kind: 'action', action: 'v_toggle_landing_system', holdMs: 0 }), 'tap');
+  t.r.button(btn({ kind: 'action', action: 'v_flightready', holdMs: 500 }), 'tap');
+  t.r.button(btn({ kind: 'action', action: '' }), 'tap');
+  assert.deepEqual(t.actLog, ['v_toggle_landing_system:0', 'v_flightready:500']);
 });

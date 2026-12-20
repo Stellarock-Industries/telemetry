@@ -3,7 +3,7 @@ import { Modal, View, Text, ScrollView, Share, StyleSheet, Pressable } from 'rea
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Layout } from '../core/layout';
+import { Layout, Orientation } from '../core/layout';
 import { templates } from '../core/templates';
 import { PcConfig, SiteConfig, Status, pairWithPc } from '../core/connection';
 import { parseToken, normalizeSiteUrl } from '../core/signing';
@@ -15,7 +15,8 @@ export interface SettingsProps {
   toast: string;
   status: Status; pc: PcConfig | null; site: SiteConfig | null; layouts: Layout[]; activeId: string; version: string; fullscreen: boolean; onFullscreen: (on: boolean) => void;
   updates: { enabled: boolean; state: UpdateState; installed: string; auto: boolean; onAuto: (on: boolean) => void; onCheck: () => void; onInstall: () => void; onRetry: () => void; onPage: () => void };
-  onPc: (c: PcConfig | null) => void; onSite: (c: SiteConfig | null) => void; onSelect: (id: string) => void; onAddTemplate: (l: Layout) => void;
+  onPc: (c: PcConfig | null) => void; onSite: (c: SiteConfig | null) => void; onSelect: (id: string) => void; onAddTemplate: (l: Layout) => void; onNewBlank: () => void;
+  onConfigure: (patch: { cols?: number; rows?: number; orientation?: Orientation }) => string | null;
   onDelete: (id: string) => void; onRename: (id: string, name: string) => void; onImport: (text: string) => string | null; onClose: () => void;
 }
 const deviceName = () => 'Phone';
@@ -57,7 +58,7 @@ function UpdateBlock(u: SettingsProps['updates']) {
 export function Settings(p: SettingsProps) {
   const [host, setHost] = useState(''), [port, setPort] = useState('47821'), [code, setCode] = useState(''), [pcMsg, setPcMsg] = useState(''), [scan, setScan] = useState(false), [busy, setBusy] = useState(false);
   const [url, setUrl] = useState(p.site?.url || ''), [tok, setTok] = useState(''), [siteMsg, setSiteMsg] = useState('');
-  const [imp, setImp] = useState(''), [impMsg, setImpMsg] = useState(''), [ren, setRen] = useState('');
+  const [imp, setImp] = useState(''), [impMsg, setImpMsg] = useState(''), [ren, setRen] = useState(''), [cfgMsg, setCfgMsg] = useState('');
   const active = p.layouts.find((l) => l.id === p.activeId); const ins = useSafeAreaInsets();
 
   async function pair(hosts: string[], prt: number, cd: string) {
@@ -77,7 +78,9 @@ export function Settings(p: SettingsProps) {
     p.onSite({ url: u, token: t }); setTok(''); setSiteMsg('Saved.');
   }
   const siteState = p.status.site === 'ok' ? 'Connected' : p.status.site === 'error' ? p.status.siteError : p.site ? 'Connecting...' : 'Not set up';
-  const pcState = p.status.pc === 'connected' ? 'Connected' + (p.status.keys ? ', keys on' : ', keys unavailable') : p.pc ? 'Looking for your PC...' : 'Not paired';
+  const pcState = p.status.pc === 'connected'
+    ? 'Connected' + (p.status.actions ? ', game actions on' : '') + (p.status.keys ? ', keys on' : ', keys unavailable')
+    : p.pc ? 'Looking for your PC...' : 'Not paired';
 
   return (
     <Modal visible animationType="slide" statusBarTranslucent navigationBarTranslucent onRequestClose={p.onClose}>
@@ -94,7 +97,7 @@ export function Settings(p: SettingsProps) {
             <UpdateBlock {...p.updates} />
           </Section>
 
-          <Section title="PC link (live data and key presses)">
+          <Section title="PC link (live data, game actions, and keys)">
             <Dim>Status: {pcState}</Dim>
             {p.pc ? <Row><Dim>{p.pc.host}:{p.pc.port}</Dim><Btn title="Unpair" kind="danger" onPress={() => { p.onPc(null); setPcMsg(''); }} /></Row> : <>
               <Dim>In the PC app open Setup, turn the phone link on and press "Pair a phone". Your phone must be on the same Wi-Fi.</Dim>
@@ -119,8 +122,20 @@ export function Settings(p: SettingsProps) {
           <Section title="Layouts">
             {p.layouts.map((l) => <Row key={l.id}><Chip title={l.name} on={l.id === p.activeId} onPress={() => p.onSelect(l.id)} /><Dim>{l.pages.length} page{l.pages.length === 1 ? '' : 's'}</Dim></Row>)}
             <Text style={st.sub}>Add from a template</Text>
-            <Row>{templates().map((t) => <Btn key={t.id} title={t.name} onPress={() => p.onAddTemplate(t)} />)}</Row>
+            <Row>{templates().map((t) => <Btn key={t.id} title={t.name} onPress={() => p.onAddTemplate(t)} />)}<Btn title="+ Blank deck" onPress={p.onNewBlank} /></Row>
             {active ? <>
+              <Text style={st.sub}>Grid &amp; orientation ({active.cols} x {active.rows})</Text>
+              <Row>{(['landscape', 'portrait', 'auto'] as const).map((o) => <Chip key={o} title={o[0].toUpperCase() + o.slice(1)} on={active.orientation === o} onPress={() => setCfgMsg(p.onConfigure({ orientation: o }) || '')} />)}</Row>
+              <Row>
+                <Dim>Cols: {active.cols}</Dim>
+                <Btn title="-" disabled={active.cols <= 4} onPress={() => setCfgMsg(p.onConfigure({ cols: active.cols - 1 }) || '')} />
+                <Btn title="+" disabled={active.cols >= 24} onPress={() => setCfgMsg(p.onConfigure({ cols: active.cols + 1 }) || '')} />
+                <View style={{ width: 12 }} />
+                <Dim>Rows: {active.rows}</Dim>
+                <Btn title="-" disabled={active.rows <= 3} onPress={() => setCfgMsg(p.onConfigure({ rows: active.rows - 1 }) || '')} />
+                <Btn title="+" disabled={active.rows >= 16} onPress={() => setCfgMsg(p.onConfigure({ rows: active.rows + 1 }) || '')} />
+              </Row>
+              {cfgMsg ? <Text style={{ color: C.warn, marginBottom: 6 }}>{cfgMsg}</Text> : null}
               <Field label="Rename the current layout" placeholder={active.name} autoCapitalize="sentences" value={ren} onChangeText={setRen} maxLength={40} />
               <Row><Btn title="Rename" disabled={!ren.trim()} onPress={() => { p.onRename(active.id, ren.trim()); setRen(''); }} /><Btn title="Share / export" onPress={() => Share.share({ message: JSON.stringify(active) }).catch(() => {})} />{p.layouts.length > 1 ? <Btn title="Delete" kind="danger" onPress={() => p.onDelete(active.id)} /> : null}</Row></> : null}
             <Field label="Import a layout (paste the text someone shared)" multiline numberOfLines={4} value={imp} onChangeText={setImp} style={{ minHeight: 70, textAlignVertical: 'top' }} />

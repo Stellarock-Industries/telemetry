@@ -7,9 +7,10 @@ export const TAP_MS = 40;   // how long a macro step holds its keys before letti
 export interface Timers { setTimeout(fn: () => void, ms: number): any; clearTimeout(h: any): void }
 export interface Targets {
   pc(keys: string[], mode: Phase): Promise<void>;
+  action(name: string, holdMs: number): Promise<void>;
   say(message: string): void; timers: Timers;
 }
-type Btn = Pick<ButtonW, 'id' | 'kind' | 'keys' | 'macro' | 'mode'>;
+type Btn = Pick<ButtonW, 'id' | 'kind' | 'action' | 'holdMs' | 'keys' | 'macro' | 'mode'>;
 
 export class OutputRouter {
   private latched = new Map<string, boolean>(); private held = new Map<string, string[]>(); private macroRun = 0; private macroTimers = new Set<any>(); private lastWarn = 0;
@@ -26,6 +27,7 @@ export class OutputRouter {
     let p = phase;
     if (w.mode === 'toggle' && w.kind !== 'macro') { if (phase !== 'tap') return; const on = !this.latched.get(w.id); this.latched.set(w.id, on); p = on ? 'down' : 'up'; }
     switch (w.kind ?? 'keys') {
+      case 'action': if (w.action && (phase === 'tap' || phase === 'down')) this.d.action(w.action, w.holdMs || 0).catch((e) => this.warn(e && e.message ? e.message : 'The action failed.')); break;
       case 'keys': if (w.keys.length) this.keys(w.keys, p, w.id); break;
       case 'macro': if (phase === 'tap' || phase === 'down') this.runMacro(w); break;
     }

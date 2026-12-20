@@ -143,6 +143,17 @@ function wsOpen(port, headers = {}) { return new Promise((res, rej) => { const w
     assert.strictEqual((await req(port, 'GET', '/value?path=actor.vitals.health')).status, 401);
     const a = await req(port, 'POST', '/action', { token: sd.token, body: { action: 'v_toggle_lights', hold: 0 } }); assert.strictEqual(a.status, 200); assert.deepStrictEqual(calls, [['v_toggle_lights', 0]]);
     assert.strictEqual((await req(port, 'POST', '/action', { token: sd.token, body: { action: 'bad name;' } })).status, 400);
+    link.listActions = async () => ({ ok: true, actions: [{ action_name: 'v_toggle_lights', category: 'Vehicle', holdable: false }] });
+    const acts = await req(port, 'GET', '/actions', { token: sd.token }); assert.strictEqual(acts.status, 200); assert.strictEqual(acts.json.actions[0].action_name, 'v_toggle_lights');
+    const wsAct = await wsOpen(port); wsAct.send(JSON.stringify({ t: 'auth', token: sd.token }));
+    const authAct = await wsAct.next(); assert.strictEqual(authAct.actions, true);
+    wsAct.send(JSON.stringify({ t: 'action', id: 21, action: 'v_toggle_lights', hold: 250 }));
+    let ackAct = await wsAct.next(); while (ackAct.t !== 'ack') ackAct = await wsAct.next();
+    assert.deepStrictEqual([ackAct.id, ackAct.ok], [21, true]);
+    assert.deepStrictEqual(calls[1], ['v_toggle_lights', 250]);
+    wsAct.send(JSON.stringify({ t: 'action', id: 22, action: 'bad name;' }));
+    ackAct = await wsAct.next(); while (ackAct.t !== 'ack') ackAct = await wsAct.next();
+    assert.strictEqual(ackAct.ok, false);
     const sd2 = link.streamDeckToken(); assert.strictEqual(link.view().devices.filter((d) => d.local).length, 1);
     assert.strictEqual((await req(port, 'GET', '/value?path=ship.name', { token: sd.token })).status, 401, 'old token replaced');
     assert.strictEqual((await req(port, 'GET', '/value?path=ship.name', { token: sd2.token })).status, 200);

@@ -70,9 +70,9 @@ function Face({ w, col, lit, pressed, size, editing }: { w: ButtonW; col: string
 }
 function Button({ w, ctx }: { w: ButtonW; ctx: Ctx }) {
   const [on, setOn] = useState(false);
-  const lit = (w.bind ? isOn(getPath(ctx.state, w.bind)) : false) || (w.mode === 'toggle' && w.kind !== 'macro' && on); const col = ACCENT[w.color];
+  const lit = (w.bind ? isOn(getPath(ctx.state, w.bind)) : false) || (w.mode === 'toggle' && w.kind === 'keys' && on); const col = ACCENT[w.color];
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const holdStyle = w.mode === 'hold' && w.kind !== 'macro';
+  const holdStyle = w.mode === 'hold' && w.kind === 'keys';
   const fire = (phase: 'tap' | 'down' | 'up') => { if (ctx.editing || !hasAction(w)) return; Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {}); ctx.act(w, phase); if (w.mode === 'toggle') setOn(ctx.latched(w.id)); };
   return (
     <Pressable disabled={ctx.editing} style={s.fill} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}

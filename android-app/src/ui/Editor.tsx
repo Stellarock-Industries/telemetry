@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Modal, View, Text, ScrollView, StyleSheet, Pressable } from 'react-native';
-import { Widget, COLORS, GaugeW, ReadoutW, ButtonW, StatusW, Page, BUTTON_STYLES, GAUGE_STYLES, ACTION_KINDS, MAX_MACRO_STEPS, MAX_MACRO_MS, MacroStep } from '../core/layout';
+import { Widget, COLORS, GaugeW, ReadoutW, ButtonW, StatusW, Page, BUTTON_STYLES, GAUGE_STYLES, ACTION_KINDS, ACTION_NAME_RE, MAX_MACRO_STEPS, MAX_MACRO_MS, MAX_HOLD_MS, MacroStep } from '../core/layout';
+import { GameAction } from '../core/connection';
 import { ICON_IDS } from '../core/icons';
 import { MODELS, MODEL_NAMES } from '../core/hologram';
 import { Icon } from './Icon';
@@ -22,7 +23,73 @@ function KeyPicker({ value, onChange }: { value: string[]; onChange: (k: string[
     </View>
   );
 }
-const KIND_NAMES: Record<string, string> = { keys: 'Keys', macro: 'Macro' };
+const KIND_NAMES: Record<string, string> = { action: 'Game action', keys: 'Keys', macro: 'Macro' };
+const prettyAction = (name: string) => name.replace(/^[a-z]+_/, '').replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+
+function ActionPicker({ value, holdMs, actions, onLoad, onTest, onChange }: {
+  value: string; holdMs: number; actions: GameAction[];
+  onLoad: (force?: boolean) => Promise<GameAction[]>; onTest?: (name: string, hold: number) => void;
+  onChange: (patch: { action?: string; holdMs?: number; suggestedLabel?: string }) => void;
+}) {
+  const [list, setList] = useState<GameAction[]>(actions);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState('All');
+
+  const load = async (force = false) => {
+    setBusy(true); setErr('');
+    try { const r = await onLoad(force); setList(r); setOpen(true); }
+    catch (e: any) { setErr(e && e.message ? e.message : 'Could not load actions from PC.'); }
+    finally { setBusy(false); }
+  };
+
+  const cats = ['All', ...Array.from(new Set(list.map((a) => a.category || 'Other')))];
+  const ql = q.trim().toLowerCase();
+  const filtered = list.filter((a) => (cat === 'All' || (a.category || 'Other') === cat) && (!ql || a.action_name.toLowerCase().includes(ql) || a.category.toLowerCase().includes(ql)));
+  const shown = filtered.slice(0, 50);
+  const cur = list.find((a) => a.action_name === value);
+
+  return (
+    <View style={{ marginBottom: 10 }}>
+      <Text style={k.label}>Star Citizen action</Text>
+      <Text style={{ color: C.gold, fontSize: 15, marginBottom: 6 }}>{value || 'none chosen'}{cur ? `  (${cur.category}${cur.holdable ? ', holdable' : ''})` : ''}</Text>
+      <Row>
+        <Btn title={busy ? 'Loading...' : list.length ? (open ? 'Hide browser' : 'Browse actions') : 'Load from PC'} kind="primary" disabled={busy} onPress={() => list.length && !open ? setOpen(true) : open ? setOpen(false) : load(false)} />
+        {list.length ? <Btn title="Refresh" disabled={busy} onPress={() => load(true)} /> : null}
+        {value && onTest ? <Btn title="Test" onPress={() => onTest(value, holdMs)} /> : null}
+      </Row>
+      {err ? <Text style={{ color: C.warn, marginTop: 4 }}>{err}</Text> : null}
+      {open && list.length ? (
+        <View style={st.item}>
+          <Field label="Search actions" placeholder="landing, quantum, shield, eject..." value={q} onChangeText={setQ} autoCapitalize="none" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, marginBottom: 8 }}>
+            {cats.map((c) => <Chip key={c} title={c} on={cat === c} onPress={() => setCat(c)} />)}
+          </ScrollView>
+          <ScrollView style={{ maxHeight: 200 }} nestedScrollEnabled>
+            {shown.map((a) => (
+              <Pressable key={a.action_name} onPress={() => { onChange({ action: a.action_name, holdMs: a.holdable ? holdMs : 0, suggestedLabel: prettyAction(a.action_name) }); setOpen(false); }}
+                style={{ paddingVertical: 7, paddingHorizontal: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderColor: C.line, backgroundColor: a.action_name === value ? C.gold + '22' : 'transparent' }}>
+                <Text style={{ color: a.action_name === value ? C.gold : C.text, fontWeight: '600', fontSize: 13 }}>{a.action_name}</Text>
+                <Text style={{ color: C.dim, fontSize: 11 }}>{a.category || 'General'}{a.holdable ? ' • holdable' : ''}</Text>
+              </Pressable>
+            ))}
+            {filtered.length > shown.length ? <Dim>Showing {shown.length} of {filtered.length}. Type to narrow down.</Dim> : null}
+            {!filtered.length ? <Dim>No matching actions.</Dim> : null}
+          </ScrollView>
+        </View>
+      ) : null}
+      <Field label="Or type action name directly" placeholder="v_toggle_landing_system" value={value} autoCapitalize="none" onChangeText={(t) => onChange({ action: t.trim() })} />
+      {value && !ACTION_NAME_RE.test(value) ? <Text style={{ color: C.warn }}>Letters, numbers, dots, dashes and underscores only.</Text> : null}
+      <Text style={k.label}>Hold duration (ms, 0 = tap)</Text>
+      <Row>
+        {[0, 300, 500, 1000, 2000].map((ms) => <Chip key={ms} title={ms === 0 ? 'Tap' : ms + 'ms'} on={holdMs === ms} onPress={() => onChange({ holdMs: ms })} />)}
+      </Row>
+      <Field label="Custom hold (0-10000 ms)" keyboardType="numeric" value={String(holdMs)} onChangeText={(t) => onChange({ holdMs: Math.max(0, Math.min(MAX_HOLD_MS, Math.floor(numOr(t, 0)))) })} />
+    </View>
+  );
+}
 function MacroEditor({ value, onChange }: { value: MacroStep[]; onChange: (m: MacroStep[]) => void }) {
   const [open, setOpen] = useState(-1);
   const upd = (i: number, p: Partial<MacroStep>) => onChange(value.map((m, j) => (j === i ? { ...m, ...p } : m)));
@@ -58,7 +125,11 @@ function DataPicker({ value, onChange, label = 'Data' }: { value: string; onChan
 }
 const numOr = (s: string, d: number) => { const n = Number(s); return Number.isFinite(n) ? n : d; };
 
-export function WidgetEditor({ widget, pages, toast, onSave, onDelete, onClose }: { toast: string; widget: Widget; pages: Page[]; onSave: (w: Widget) => string | null; onDelete: () => void; onClose: () => void }) {
+export function WidgetEditor({ widget, pages, toast, cachedActions = [], loadActions, onTestAction, onSave, onDelete, onClose }: {
+  toast: string; widget: Widget; pages: Page[]; cachedActions?: GameAction[];
+  loadActions?: (force?: boolean) => Promise<GameAction[]>; onTestAction?: (name: string, holdMs: number) => void;
+  onSave: (w: Widget) => string | null; onDelete: () => void; onClose: () => void;
+}) {
   const [w, setW] = useState<Widget>(widget); const [err, setErr] = useState('');
   const set = (p: Partial<Widget> & Record<string, unknown>) => setW((cur) => ({ ...cur, ...p }) as Widget);
   const pick = (path: string, item?: (typeof CATALOG)[number]) => {
@@ -79,9 +150,12 @@ export function WidgetEditor({ widget, pages, toast, onSave, onDelete, onClose }
             <Row><Pressable onPress={() => set({ icon: '' })} style={[st.ico, (w as ButtonW).icon === '' && st.icoOn]}><Text style={{ color: C.dim, fontSize: 11 }}>None</Text></Pressable>
               {ICON_IDS.map((id) => <Pressable key={id} onPress={() => set({ icon: id })} style={[st.ico, (w as ButtonW).icon === id && st.icoOn]}><Icon id={id} color={(w as ButtonW).icon === id ? C.gold : C.text} size={22} /></Pressable>)}</Row>
             <Text style={k.label}>Action</Text><Row>{ACTION_KINDS.map((a) => <Chip key={a} title={KIND_NAMES[a]} on={(w as ButtonW).kind === a} onPress={() => set({ kind: a })} />)}</Row>
+            {(w as ButtonW).kind === 'action' ? <ActionPicker value={(w as ButtonW).action || ''} holdMs={(w as ButtonW).holdMs || 0} actions={cachedActions}
+              onLoad={loadActions || (async () => [])} onTest={onTestAction}
+              onChange={(p) => set({ ...(p.action !== undefined ? { action: p.action } : {}), ...(p.holdMs !== undefined ? { holdMs: p.holdMs } : {}), ...(p.suggestedLabel && (!w.label || w.label === 'Button') ? { label: p.suggestedLabel } : {}) })} /> : null}
             {(w as ButtonW).kind === 'keys' ? <KeyPicker value={(w as ButtonW).keys} onChange={(keys) => set({ keys })} /> : null}
             {(w as ButtonW).kind === 'macro' ? <MacroEditor value={(w as ButtonW).macro} onChange={(macro) => set({ macro })} /> : null}
-            {(w as ButtonW).kind !== 'macro' ? <><Text style={k.label}>When pressed</Text><Row><Chip title="Tap (press and release)" on={(w as ButtonW).mode === 'tap'} onPress={() => set({ mode: 'tap' })} /><Chip title="Hold while pressed" on={(w as ButtonW).mode === 'hold'} onPress={() => set({ mode: 'hold' })} /><Chip title="Toggle (stays on)" on={(w as ButtonW).mode === 'toggle'} onPress={() => set({ mode: 'toggle' })} /></Row></> : null}
+            {(w as ButtonW).kind === 'keys' ? <><Text style={k.label}>When pressed</Text><Row><Chip title="Tap (press and release)" on={(w as ButtonW).mode === 'tap'} onPress={() => set({ mode: 'tap' })} /><Chip title="Hold while pressed" on={(w as ButtonW).mode === 'hold'} onPress={() => set({ mode: 'hold' })} /><Chip title="Toggle (stays on)" on={(w as ButtonW).mode === 'toggle'} onPress={() => set({ mode: 'toggle' })} /></Row></> : null}
             <DataPicker label="Light up when this is on (optional)" value={(w as ButtonW).bind} onChange={(p) => set({ bind: p })} />
             {(w as ButtonW).bind ? <Btn title="Remove indicator" onPress={() => set({ bind: '' })} /> : null}
           </> : null}

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLayout, importLayout, exportLayout, moveWidget, resizeWidget, addWidget, blankWidget, removePage, removeWidget, addPage, updateWidget, canPlace, firstFree, LayoutError, Layout } from '../src/core/layout';
-import { templates, flightFootOrg as flightDeck, flightFoot, flightOrg, footOrg } from '../src/core/templates';
+import { parseLayout, importLayout, exportLayout, moveWidget, resizeWidget, addWidget, blankWidget, removePage, removeWidget, duplicateWidget, configureLayout, addPage, updateWidget, canPlace, firstFree, LayoutError, Layout } from '../src/core/layout';
+import { templates, streamDeck, flightFootOrg as flightDeck, flightFoot, flightOrg, footOrg } from '../src/core/templates';
 
 const base = (): Layout => parseLayout(JSON.parse(JSON.stringify(flightDeck())));
 
@@ -54,13 +54,14 @@ test('editing a widget keeps position and re-validates', () => {
   assert.equal(removeWidget(l, 'flight', 't1').pages[0].widgets.length, l.pages[0].widgets.length - 1);
 });
 
-test('the four page templates have the pages they are named after', () => {
+test('the five page templates have the pages they are named after', () => {
   const names = (l: Layout) => l.pages.map((p) => p.name);
+  assert.deepEqual(names(streamDeck()), ['Stream Deck', 'Ship', 'On foot']);
   assert.deepEqual(names(flightDeck()), ['Flight', 'Ship', 'On foot', 'Org']);
   assert.deepEqual(names(flightFoot()), ['Flight', 'Ship', 'On foot']);
   assert.deepEqual(names(flightOrg()), ['Flight', 'Ship', 'Org']);
   assert.deepEqual(names(footOrg()), ['On foot', 'Org']);
-  assert.equal(templates().length, 4); assert.equal(new Set(templates().map((t) => t.id)).size, 4);
+  assert.equal(templates().length, 5); assert.equal(new Set(templates().map((t) => t.id)).size, 5);
 });
 test('button and gauge designs, icons and the hologram widget are validated', () => {
   const l: any = JSON.parse(exportLayout(flightDeck()));
@@ -84,8 +85,19 @@ test('button actions: kinds, toggle, macro and old layouts', () => {
     { id: 'b', type: 'button', x: 0, y: 0, w: 2, h: 2, label: 'A', color: 'gold', kind: 'pad', pad: 'a', mode: 'toggle', keys: [], bind: '', style: 'neon', icon: '' },
     { id: 'c', type: 'stick', x: 2, y: 0, w: 4, h: 4, label: 'L', color: 'gold', side: 'left', invertY: true },
     { id: 'd', type: 'button', x: 6, y: 0, w: 2, h: 2, label: 'M', color: 'gold', kind: 'macro', macro: [{ keys: ['lctrl', 'a'], ms: 50 }], mode: 'tap', keys: [], bind: '', style: 'neon', icon: '' },
+    { id: 'e', type: 'button', x: 8, y: 0, w: 2, h: 2, label: 'Act', color: 'cyan', kind: 'action', action: 'v_toggle_landing_system', holdMs: 250, mode: 'tap', keys: [], bind: '', style: 'tactical', icon: 'gear' },
   ]));
-  assert.equal(l.pages[0].widgets.length, 2);
-  const [b, d] = l.pages[0].widgets as any[];
+  assert.equal(l.pages[0].widgets.length, 3);
+  const [b, d, e] = l.pages[0].widgets as any[];
   assert.equal(b.kind, 'keys'); assert.equal(b.mode, 'toggle'); assert.equal(d.kind, 'macro'); assert.equal(d.macro.length, 1);
+  assert.equal(e.kind, 'action'); assert.equal(e.action, 'v_toggle_landing_system'); assert.equal(e.holdMs, 250);
+  assert.throws(() => parseLayout(mk([{ id: 'bad', type: 'button', x: 0, y: 0, w: 2, h: 2, label: 'X', color: 'gold', kind: 'action', action: 'bad name;', keys: [] }])), /Action name/);
+});
+test('duplicateWidget and configureLayout respect grid bounds', () => {
+  const l = base();
+  const dup = duplicateWidget(l, 'flight', 't17'); assert.ok(dup);
+  assert.equal(dup!.pages[0].widgets.length, l.pages[0].widgets.length + 1);
+  assert.equal(configureLayout(l, { cols: 6 }), null, 'refuses to shrink past existing widgets');
+  const bigger = configureLayout(l, { cols: 14, rows: 8, orientation: 'auto' }); assert.ok(bigger);
+  assert.equal(bigger!.cols, 14); assert.equal(bigger!.rows, 8); assert.equal(bigger!.orientation, 'auto');
 });

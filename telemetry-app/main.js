@@ -64,7 +64,7 @@ let remote = null, keyboard = null;
 function startRemote() {
   const { RemoteLink } = require('./src/remote'); const { Keyboard } = require('./src/keys');
   keyboard = new Keyboard();
-  remote = new RemoteLink({ dir: app.getPath('userData'), keyboard, trigger: (name, hold) => game.triggerAction(name, hold), getState: () => lastState, getStatus: () => ({ game: (status.game && status.game.game) || 'idle', siteOk: !!(status.site && status.site.ok) }),
+  remote = new RemoteLink({ dir: app.getPath('userData'), keyboard, trigger: (name, hold) => game.triggerAction(name, hold), listActions: () => game.listActions(), getState: () => lastState, getStatus: () => ({ game: (status.game && status.game.game) || 'idle', siteOk: !!(status.site && status.site.ok) }),
     qr: (text) => require('qrcode').toDataURL(text, { margin: 1, width: 240, errorCorrectionLevel: 'M' }) });
   remote.on('devices', () => send('phone', remote.view()));
   if (remote.cfg.enabled) remote.start().then(() => send('phone', remote.view())).catch(() => { remote.cfg.enabled = false; remote.save(); });

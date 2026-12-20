@@ -47,8 +47,8 @@ function getPath(obj, p) {
 }
 
 class RemoteLink extends EventEmitter {
-  constructor({ dir, getState = () => ({}), getStatus = () => ({}), keyboard = null, qr = null, trigger = null, now = () => Date.now() }) {
-    super(); Object.assign(this, { getState, getStatus, keyboard, qr, trigger, now });
+  constructor({ dir, getState = () => ({}), getStatus = () => ({}), keyboard = null, qr = null, trigger = null, listActions = null, now = () => Date.now() }) {
+    super(); Object.assign(this, { getState, getStatus, keyboard, qr, trigger, listActions, now });
     this.file = path.join(dir, 'phone-link.json'); this.cfg = { ...DEFAULTS, devices: [] }; this.load();
     this.server = null; this.wss = null; this.pair = null; this.clients = new Set(); this.lastPush = 0; this.timer = null; this.port = 0;
   }
@@ -163,6 +163,13 @@ class RemoteLink extends EventEmitter {
     if (this.cfg.requireGame && (this.getStatus() || {}).game !== 'connected') throw this.err(409, 'Star Citizen is not connected, so keys are not sent.');
     try { await this.keyboard.press(keys, mode); } catch (e) { throw this.err(/Too many/.test(e.message) ? 429 : 400, e.message); }
   }
+  async doAction(name, holdMs) {
+    if (!this.trigger) throw this.err(501, 'Game actions are not available.');
+    if (this.cfg.requireGame && (this.getStatus() || {}).game !== 'connected') throw this.err(409, 'Star Citizen is not connected, so actions are not sent.');
+    const action = typeof name === 'string' ? name : '', hold = Number(holdMs) || 0;
+    if (!/^[A-Za-z0-9_.\-]{1,100}$/.test(action)) throw this.err(400, 'Bad action name.');
+    return this.trigger(action, hold);
+  }
   async onHttp(req, res) {
     try {
       if (!this.preflight(req) || !this.originOk(req)) return this.json(res, 403, { error: 'Not allowed.' });
@@ -171,6 +178,12 @@ class RemoteLink extends EventEmitter {
       if (req.method === 'POST' && url === '/pair') { const b = await this.readJson(req); return this.json(res, 200, { ok: true, ...this.pairClaim(b.code, b.name) }); }
       const dev = this.bearer(req); if (!dev) return this.json(res, 401, { error: 'Not paired.' });
       if (req.method === 'GET' && url === '/state') return this.json(res, 200, { ok: true, state: this.getState() || {}, status: this.getStatus() || {}, t: this.now() });
+      if (req.method === 'GET' && url === '/actions') {
+        if (!this.listActions) throw this.err(501, 'Game actions are not available.');
+        const r = await this.listActions();
+        if (!r || !r.ok) throw this.err(409, (r && (r.error || r.message)) || 'Could not load game actions.');
+        return this.json(res, 200, { ok: true, actions: r.actions || [] });
+      }
       if (dev.local && !isLoopback(req.socket.remoteAddress)) return this.json(res, 403, { error: 'The Stream Deck token only works on this PC.' });
       if (req.method === 'GET' && url === '/value') {
         const q = new URL(req.url, 'http://x').searchParams, v = getPath(this.getState() || {}, q.get('path'));
@@ -179,11 +192,7 @@ class RemoteLink extends EventEmitter {
         return this.json(res, 200, { ok: true, value: v });
       }
       if (req.method === 'POST' && url === '/action') {
-        if (!this.trigger) throw this.err(501, 'Game actions are not available.');
-        if (this.cfg.requireGame && (this.getStatus() || {}).game !== 'connected') throw this.err(409, 'Star Citizen is not connected, so actions are not sent.');
-        const b = await this.readJson(req), name = typeof b.action === 'string' ? b.action : '', hold = Number(b.hold) || 0;
-        if (!/^[A-Za-z0-9_.\-]{1,100}$/.test(name)) throw this.err(400, 'Bad action name.');
-        const r = await this.trigger(name, hold);
+        const b = await this.readJson(req), r = await this.doAction(b.action, b.hold);
         return this.json(res, r && r.status === 'ok' ? 200 : 409, { ok: !!(r && r.status === 'ok'), status: r && r.status, message: r && r.message });
       }
       if (req.method === 'POST' && url === '/key') { const b = await this.readJson(req); await this.doKey(b.keys, b.mode || 'tap'); return this.json(res, 200, { ok: true }); }
@@ -204,10 +213,11 @@ class RemoteLink extends EventEmitter {
       if (!c.authed) {
         let d = m.t === 'auth' ? this.authToken(m.token) : null; if (d && d.local && !isLoopback(addr)) d = null;
         if (!d) { send({ t: 'auth', ok: false }); return ws.close(4001, 'unauthorized'); }
-        c.authed = true; c.id = d.id; clearTimeout(kill); this.clients.add(c); send({ t: 'auth', ok: true, keys: !!(this.keyboard && this.keyboard.available) }); this.push(c, true); return;
+        c.authed = true; c.id = d.id; clearTimeout(kill); this.clients.add(c); send({ t: 'auth', ok: true, keys: !!(this.keyboard && this.keyboard.available), actions: !!this.trigger }); this.push(c, true); return;
       }
       if (m.t === 'ping') return send({ t: 'pong' });
       if (m.t === 'key') { try { await this.doKey(m.keys, m.mode || 'tap'); send({ t: 'ack', id: m.id, ok: true }); } catch (e) { send({ t: 'ack', id: m.id, ok: false, error: e.message }); } }
+      if (m.t === 'action') { try { const r = await this.doAction(m.action, m.hold); send({ t: 'ack', id: m.id, ok: !!(r && r.status === 'ok'), status: r && r.status, error: r && r.status !== 'ok' ? (r.message || 'Action failed.') : undefined }); } catch (e) { send({ t: 'ack', id: m.id, ok: false, error: e.message }); } }
     });
     ws.on('close', () => { clearTimeout(kill); this.clients.delete(c); if (!this.hasLive() && this.keyboard && this.keyboard.releaseAll) this.keyboard.releaseAll(); });
     ws.on('error', () => {});

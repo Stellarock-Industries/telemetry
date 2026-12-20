@@ -10,6 +10,7 @@ import { sign } from '../src/core/signing';
 const pcDir = path.resolve(__dirname, '../../telemetry-app');
 const have = fs.existsSync(path.join(pcDir, 'src/remote.js')) && fs.existsSync(path.join(pcDir, 'node_modules/ws'));
 const req = createRequire(path.join(pcDir, 'package.json'));
+const WS: any = typeof WebSocket !== 'undefined' ? WebSocket : (have ? req('ws') : undefined);
 const rand = (n: number) => crypto.randomBytes(n);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (f: () => boolean, ms = 3000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error('timed out'); await sleep(10); } };
@@ -20,8 +21,13 @@ test('key names match the PC app exactly', { skip: !have }, () => {
 
 test('pair, stream state, press keys, survive a revoke (real PC server)', { skip: !have }, async () => {
   const { RemoteLink } = req('./src/remote'); const { Keyboard } = req('./src/keys');
-  const sent: any[] = []; let state: any = { ship: { name: 'Cutlass', hull: 90, flight: { speed: 210 } } }; let status: any = { game: 'connected' };
-  const link = new RemoteLink({ dir: fs.mkdtempSync(path.join(os.tmpdir(), 'pl-')), getState: () => state, getStatus: () => status, keyboard: new Keyboard({ backend: { available: true, send: (e: any) => sent.push(e) }, sleep: async () => {} }) });
+  const sent: any[] = []; const actCalls: any[] = []; let state: any = { ship: { name: 'Cutlass', hull: 90, flight: { speed: 210 } } }; let status: any = { game: 'connected' };
+  const link = new RemoteLink({
+    dir: fs.mkdtempSync(path.join(os.tmpdir(), 'pl-')), getState: () => state, getStatus: () => status,
+    keyboard: new Keyboard({ backend: { available: true, send: (e: any) => sent.push(e) }, sleep: async () => {} }),
+    trigger: async (name: string, hold: number) => { actCalls.push([name, hold]); return { status: 'ok' }; },
+    listActions: async () => ({ ok: true, actions: [{ action_name: 'v_toggle_landing_system', category: 'Vehicle', holdable: false }] }),
+  });
   const port: number = await link.start(0);
   try {
     await assert.rejects(() => pairWithPc('127.0.0.1', port, '123456', 'Test phone'), /pairing|Wrong|No pairing/i);
@@ -30,14 +36,16 @@ test('pair, stream state, press keys, survive a revoke (real PC server)', { skip
     const cfg = await pairWithPc('127.0.0.1', port, p.code.slice(0, 3) + ' ' + p.code.slice(3), 'Test <phone>');
     assert.match(cfg.token, /^[a-f0-9]{64}$/);
 
-    const c = new Connection({ fetch, WebSocket, rand, appVersion: 'test', pcPingEvery: 100, reconnectMax: 100 });
+    const c = new Connection({ fetch, WebSocket: WS, rand, appVersion: 'test', pcPingEvery: 100, reconnectMax: 100 });
     c.configure(cfg, null); c.start();
-    await until(() => c.status.pc === 'connected' && c.status.keys);
+    await until(() => c.status.pc === 'connected' && c.status.keys && c.status.actions);
     await until(() => (c.state as any).ship?.hull === 90);
     assert.equal(c.status.source, 'pc'); assert.equal(c.status.game, 'connected');
     state = { ship: { name: 'Cutlass', hull: 41 } }; link.notify(); await until(() => (c.state as any).ship?.hull === 41);
 
     await c.press(['lctrl', 'g']); assert.ok(sent.length >= 2);
+    await c.trigger('v_toggle_landing_system', 300); assert.deepEqual(actCalls, [['v_toggle_landing_system', 300]]);
+    const listed = await c.listActions(); assert.equal(listed.length, 1); assert.equal(listed[0].action_name, 'v_toggle_landing_system');
     await assert.rejects(() => c.press(['nope'] as any), /Unknown key/);
     status = { game: 'idle' }; await assert.rejects(() => c.press(['g']), /not connected/);   // PC refuses while the game is down
     status = { game: 'connected' };
@@ -70,18 +78,18 @@ test('website source: signed my_state requests the PHP rules would accept, clock
     });
   });
   await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r)); const port = (srv.address() as any).port;
-  const c = new Connection({ fetch, WebSocket, rand, appVersion: 't', siteEvery: 30, rosterEvery: 40, reconnectMax: 100 });
+  const c = new Connection({ fetch, WebSocket: WS, rand, appVersion: 't', siteEvery: 30, rosterEvery: 40, reconnectMax: 100 });
   try {
     c.configure(null, { url: `http://127.0.0.1:${port}`, token }); c.wantRoster = true; c.start();
     await until(() => c.status.site === 'ok'); assert.equal((c.state as any).ship.hull, 77); assert.equal(c.status.source, 'site');
     await until(() => c.roster.length === 2); assert.deepEqual(c.roster.map((m) => [m.name, m.status, m.ship]), [['Kreme', 'game', 'Cutlass'], ['Ada', 'online', undefined]]);
     await until(() => log.filter((x) => x === 'my_state').length >= 3).catch(() => { throw new Error('does not keep polling: ' + log.join(',')); });
     c.stop(); skewServer = 3600;                                  // PC clock an hour off the server: the app adapts and still gets through
-    const c2 = new Connection({ fetch, WebSocket, rand, appVersion: 't', siteEvery: 30, reconnectMax: 100 }); c2.configure(null, { url: `http://127.0.0.1:${port}`, token }); c2.start();
+    const c2 = new Connection({ fetch, WebSocket: WS, rand, appVersion: 't', siteEvery: 30, reconnectMax: 100 }); c2.configure(null, { url: `http://127.0.0.1:${port}`, token }); c2.start();
     await until(() => c2.status.site === 'ok'); c2.stop();
-    rejectAll = true; const c3 = new Connection({ fetch, WebSocket, rand, appVersion: 't', siteEvery: 30 }); c3.configure(null, { url: `http://127.0.0.1:${port}`, token }); c3.start();
+    rejectAll = true; const c3 = new Connection({ fetch, WebSocket: WS, rand, appVersion: 't', siteEvery: 30 }); c3.configure(null, { url: `http://127.0.0.1:${port}`, token }); c3.start();
     await until(() => c3.status.site === 'error'); assert.match(c3.status.siteError, /rejected the token/); c3.stop();
-    const c4 = new Connection({ fetch, WebSocket, rand, appVersion: 't' }); c4.configure(null, { url: 'http://example.org', token }); await assert.rejects(() => c4.call({ type: 'my_state' }), /Settings/);   // plain http to a real host is refused
+    const c4 = new Connection({ fetch, WebSocket: WS, rand, appVersion: 't' }); c4.configure(null, { url: 'http://example.org', token }); await assert.rejects(() => c4.call({ type: 'my_state' }), /Settings/);   // plain http to a real host is refused
     await assert.rejects(() => c4.press(['g']), /Pair with your PC/);
   } finally { c.stop(); srv.closeAllConnections(); srv.close(); }
 });

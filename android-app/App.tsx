@@ -8,7 +8,7 @@ import { useKeepAwake } from 'expo-keep-awake';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { getRandomBytes } from 'expo-crypto';
 import { Connection, PcConfig, SiteConfig, Status } from './src/core/connection';
-import { Layout, Widget, WidgetType, moveWidget, resizeWidget, addWidget, blankWidget, updateWidget, removeWidget, addPage, removePage, renamePage, importLayout, LayoutError, newId } from './src/core/layout';
+import { Layout, Widget, WidgetType, moveWidget, resizeWidget, addWidget, blankWidget, updateWidget, removeWidget, duplicateWidget, configureLayout, addPage, removePage, renamePage, importLayout, LayoutError, newId } from './src/core/layout';
 import { loadSaved, saveLayouts, saveActive, savePc, saveSite, loadPrefs, savePrefs } from './src/storage';
 import { Canvas } from './src/ui/Canvas';
 import { WidgetEditor } from './src/ui/Editor';
@@ -62,7 +62,7 @@ function Main() {
 
   const say = useCallback((m: string) => { setToast(m); clearTimeout(toastTimer.current); toastTimer.current = setTimeout(() => setToast(''), 4500); }, []);
   const routerRef = useRef<OutputRouter | null>(null);
-  if (!routerRef.current) routerRef.current = new OutputRouter({ pc: (k, m) => c.press(k, m), say: (m) => say(m),
+  if (!routerRef.current) routerRef.current = new OutputRouter({ pc: (k, m) => c.press(k, m), action: (n, h) => c.trigger(n, h), say: (m) => say(m),
     timers: { setTimeout: (f: () => void, ms: number) => setTimeout(f, ms), clearTimeout: (h: any) => clearTimeout(h) } as any });
   const router = routerRef.current;
   useEffect(() => { const a = AppState.addEventListener('change', (n) => { if (n !== 'active') router.releaseAll(); }); return () => a.remove(); }, [router]);
@@ -103,7 +103,7 @@ function Main() {
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, alignItems: 'center' }}>
             {TYPES.map((t) => <Btn key={t.type} title={'+ ' + t.name} onPress={() => edit((l) => addWidget(l, page.id, blankWidget(t.type, page.id, l.pages.find((p) => p.id !== page.id)?.id)), 'No free space on this page.')} />)}
             <View style={st.sep} />
-            {sel ? <><Btn title="Edit" kind="primary" onPress={() => setEditor(sel)} /><Btn title="Delete" kind="danger" onPress={() => { edit((l) => removeWidget(l, page.id, sel.id)); setSelected(null); }} /></> : <Text style={st.dim}>Tap a widget to select it. Drag to move, drag the corner to resize.</Text>}
+            {sel ? <><Btn title="Edit" kind="primary" onPress={() => setEditor(sel)} /><Btn title="Duplicate" onPress={() => edit((l) => duplicateWidget(l, page.id, sel.id), 'No free space on this page.')} /><Btn title="Delete" kind="danger" onPress={() => { edit((l) => removeWidget(l, page.id, sel.id)); setSelected(null); }} /></> : <Text style={st.dim}>Tap a widget to select it. Drag to move, drag the corner to resize.</Text>}
             <View style={st.sep} />
             <Btn title="+ Page" onPress={() => edit((l) => { const n = addPage(l, 'Page ' + (l.pages.length + 1)); if (n) setPageId(n.pages[n.pages.length - 1].id); return n; }, 'Too many pages.')} />
             <Btn title="Rename page" onPress={() => { setSettings(false); setEditor({ ...blankWidget('text', page.id), id: '__page', label: page.name }); }} />
@@ -118,7 +118,8 @@ function Main() {
       </View>
       {!editor && !settings ? <Toast text={toast} /> : null}
 
-      {editor ? <WidgetEditor toast={toast} widget={editor} pages={layout.pages}
+      {editor ? <WidgetEditor toast={toast} widget={editor} pages={layout.pages} cachedActions={c.cachedActions}
+        loadActions={(force) => c.listActions(force)} onTestAction={(name, holdMs) => c.trigger(name, holdMs).then(() => say('Sent: ' + name), (e) => say(e && e.message ? e.message : 'Action failed.'))}
         onClose={() => setEditor(null)} onDelete={() => { if (editor.id !== '__page') edit((l) => removeWidget(l, page.id, editor.id)); setEditor(null); setSelected(null); }}
         onSave={(w) => { if (w.id === '__page') { edit((l) => renamePage(l, page.id, w.label)); setEditor(null); return null; } let bad = false; edit((l) => { const n = updateWidget(l, page.id, w); bad = !n; return n; }); if (bad) return 'Something in this widget is not valid.'; setEditor(null); return null; }} /> : null}
 
@@ -131,6 +132,8 @@ function Main() {
         onSite={(n) => { setSite(n); saveSite(n).catch(() => {}); c.configure(pc, n); }}
         onSelect={(id) => { setActiveId(id); const l = layouts.find((x) => x.id === id); if (l) setPageId(l.pages[0].id); setEditing(false); }}
         onAddTemplate={(t) => { const l = { ...t, id: newId('l') }; setLayouts((ls) => [...ls, l]); setActiveId(l.id); setPageId(l.pages[0].id); }}
+        onNewBlank={() => { const l: Layout = { v: 1, id: newId('l'), name: 'Custom Deck', orientation: 'landscape', cols: 8, rows: 4, pages: [{ id: newId('p'), name: 'Deck 1', widgets: [] }] }; setLayouts((ls) => [...ls, l]); setActiveId(l.id); setPageId(l.pages[0].id); }}
+        onConfigure={(patch) => { if (!layout) return null; const ok = configureLayout(layout, patch); if (!ok) return 'Widgets would be cut off. Move or resize them first.'; setLayouts((ls) => ls.map((l) => (l.id === ok.id ? ok : l))); return null; }}
         onDelete={(id) => { if (layouts.length < 2) return; const rest = layouts.filter((l) => l.id !== id); setLayouts(rest); setActiveId(rest[0].id); setPageId(rest[0].pages[0].id); }}
         onRename={(id, name) => setLayouts((ls) => ls.map((l) => (l.id === id ? { ...l, name: name.slice(0, 40) } : l)))}
         onImport={(text) => { try { const l = importLayout(text); setLayouts((ls) => [...ls, l]); setActiveId(l.id); setPageId(l.pages[0].id); return null; } catch (e) { return e instanceof LayoutError ? e.message : 'Could not import that.'; } }} /> : null}

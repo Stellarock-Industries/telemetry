@@ -15,14 +15,15 @@ export type Color = (typeof COLORS)[number];
 export type Orientation = 'landscape' | 'portrait' | 'auto';
 
 interface Base { id: string; x: number; y: number; w: number; h: number; label: string; color: Color }
-export const ACTION_KINDS = ['keys', 'macro'] as const;
+export const ACTION_KINDS = ['action', 'keys', 'macro'] as const;
 export type ActionKind = (typeof ACTION_KINDS)[number];
 export const BUTTON_MODES = ['tap', 'hold', 'toggle'] as const;
 export type ButtonMode = (typeof BUTTON_MODES)[number];
-export const MAX_MACRO_STEPS = 12, MAX_MACRO_MS = 5000;
+export const MAX_MACRO_STEPS = 12, MAX_MACRO_MS = 5000, MAX_HOLD_MS = 10000;
+export const ACTION_NAME_RE = /^[A-Za-z0-9_.\-]{1,100}$/;
 export interface MacroStep { keys: string[]; ms: number }
-/** What a button does: a key combination, or a macro (a short sequence of key presses). Both go over the PC link. */
-export interface ButtonW extends Base { type: 'button'; kind: ActionKind; keys: string[]; macro: MacroStep[]; mode: ButtonMode; bind: string; style: ButtonStyle; icon: string }
+/** What a button does: a Star Citizen game action, a key combination, or a macro (a short sequence of key presses). All go over the PC link. */
+export interface ButtonW extends Base { type: 'button'; kind: ActionKind; action: string; holdMs: number; keys: string[]; macro: MacroStep[]; mode: ButtonMode; bind: string; style: ButtonStyle; icon: string }
 export interface ReadoutW extends Base { type: 'readout'; bind: string; format: Format; unit: string; decimals: number; scale: number }
 export interface GaugeW extends Base { type: 'gauge'; bind: string; min: number; max: number; unit: string; vertical: boolean; style: GaugeStyle; warnBelow?: number; warnAbove?: number }
 export interface StatusW extends Base { type: 'status'; items: { label: string; bind: string }[] }
@@ -65,13 +66,16 @@ export function parseWidget(raw: any, cols: number, rows: number): Widget {
       const ks = keys.map((k: unknown) => { if (!isKey(k)) fail('Unknown key: ' + String(k).slice(0, 20)); return (k as string).toLowerCase(); });
       if (new Set(ks).size !== ks.length) fail('A key is listed twice in one button.');
       const kind: ActionKind = (ACTION_KINDS as readonly string[]).includes(raw.kind) ? raw.kind : 'keys';
+      const action = raw.action === undefined || raw.action === null ? '' : str(raw.action, 100, 'Action name');
+      if (action && !ACTION_NAME_RE.test(action)) fail('Action name is not valid.');
+      const holdMs = Math.floor(num(raw.holdMs, 0, MAX_HOLD_MS, 'Hold duration', 0));
       const macro: MacroStep[] = []; const mr = raw.macro === undefined || raw.macro === null ? [] : raw.macro;
       if (!Array.isArray(mr) || mr.length > MAX_MACRO_STEPS) fail('A macro has up to ' + MAX_MACRO_STEPS + ' steps.');
       for (const m of mr) {
         const mk = m && m.keys === undefined ? [] : m && m.keys; if (!Array.isArray(mk) || mk.length > MAX_CHORD) fail('Each macro step holds up to ' + MAX_CHORD + ' keys.');
         macro.push({ keys: mk.map((k: unknown) => { if (!isKey(k)) fail('Unknown key in a macro: ' + String(k).slice(0, 20)); return (k as string).toLowerCase(); }), ms: Math.floor(num(m.ms, 0, MAX_MACRO_MS, 'Macro delay', 100)) });
       }
-      return { ...base, type: 'button', kind, keys: ks, macro,
+      return { ...base, type: 'button', kind, action, holdMs, keys: ks, macro,
         mode: (BUTTON_MODES as readonly string[]).includes(raw.mode) ? raw.mode : 'tap', bind: bindOf(raw.bind, 'Indicator'), style: (BUTTON_STYLES as readonly string[]).includes(raw.style) ? raw.style : 'classic', icon: isIcon(raw.icon) ? raw.icon : '' };
     }
     case 'readout': return { ...base, type: 'readout', bind: bindOf(raw.bind, 'Data'), format: ['number', 'percent', 'text', 'onoff'].includes(raw.format) ? raw.format : 'number', unit: str(raw.unit, 10, 'Unit'), decimals: Math.floor(num(raw.decimals, 0, 4, 'Decimals', 0)), scale: num(raw.scale, -1e6, 1e6, 'Scale', 1) };
@@ -148,7 +152,7 @@ export const DEFAULT_SIZE: Record<WidgetType, { w: number; h: number }> = { butt
 export function blankWidget(type: WidgetType, pageId: string, targetPage = ''): Widget {
   const b = { id: newId(), x: 0, y: 0, ...DEFAULT_SIZE[type], label: '', color: 'gold' as Color };
   switch (type) {
-    case 'button': return { ...b, type, label: 'Button', kind: 'keys', keys: [], macro: [], mode: 'tap', bind: '', style: 'classic', icon: '' };
+    case 'button': return { ...b, type, label: 'Button', kind: 'action', action: '', holdMs: 0, keys: [], macro: [], mode: 'tap', bind: '', style: 'classic', icon: '' };
     case 'readout': return { ...b, type, label: 'Speed', bind: 'ship.flight.speed', format: 'number', unit: 'm/s', decimals: 0, scale: 1 };
     case 'gauge': return { ...b, type, label: 'Hull', bind: 'ship.hull', min: 0, max: 100, unit: '%', vertical: false, style: 'bar', warnBelow: 25 };
     case 'status': return { ...b, type, label: 'Systems', items: [{ label: 'Gear', bind: 'ship.gear' }, { label: 'Lights', bind: 'ship.lights' }] };
@@ -177,6 +181,17 @@ export function updateWidget(l: Layout, pageId: string, w: Widget): Layout | nul
 }
 export function removeWidget(l: Layout, pageId: string, wid: string): Layout {
   const n = clone(l); const p = find(n, pageId); if (p) p.widgets = p.widgets.filter((o) => o.id !== wid); return n;
+}
+export function duplicateWidget(l: Layout, pageId: string, wid: string): Layout | null {
+  const w = find(l, pageId)?.widgets.find((o) => o.id === wid); if (!w) return null;
+  return addWidget(l, pageId, { ...clone(w), id: newId() });
+}
+export function configureLayout(l: Layout, patch: { cols?: number; rows?: number; orientation?: Orientation }): Layout | null {
+  const cols = patch.cols !== undefined ? Math.max(4, Math.min(24, Math.floor(patch.cols))) : l.cols;
+  const rows = patch.rows !== undefined ? Math.max(3, Math.min(16, Math.floor(patch.rows))) : l.rows;
+  const orientation = patch.orientation && (['landscape', 'portrait', 'auto'] as const).includes(patch.orientation) ? patch.orientation : l.orientation;
+  for (const p of l.pages) for (const w of p.widgets) if (w.x + w.w > cols || w.y + w.h > rows) return null;
+  return { ...clone(l), cols, rows, orientation };
 }
 export function addPage(l: Layout, name: string): Layout | null {
   if (l.pages.length >= MAX_PAGES) return null; const n = clone(l); n.pages.push({ id: newId('p'), name: name.slice(0, 30) || 'Page', widgets: [] }); return n;
