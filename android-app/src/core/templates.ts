@@ -47,7 +47,7 @@ const orgPage = (): Page => ({ id: 'org', name: 'Org', widgets: [
   btn(5, 3, 'Chat', ['enter'], 'blue', 'slab', 'chat'),
 ] });
 
-const deckPage = (): Page => ({ id: 'deck', name: 'Stream Deck', widgets: [
+const deckPage = (): Page => ({ id: 'deck', name: 'Action Deck', widgets: [
   readout(0, 0, 'Speed', 'ship.flight.speed', 'm/s', 'cyan'), gauge(3, 0, 3, 2, 'Hull', 'ship.hull', 'green', 30, 'segments'),
   gauge(6, 0, 3, 2, 'Shields', 'ship.shields', 'blue', 20, 'segments'), gauge(9, 0, 3, 2, 'Quantum', 'ship.flight.fuel_qt', 'purple', 15, 'segments'),
   actBtn(0, 2, 'Landing Gear', 'v_toggle_landing_system', 'blue', 'tactical', 'gear', { bind: 'ship.gear' }),
@@ -68,9 +68,9 @@ function build(id: string, name: string, pages: (() => Page)[]): Layout {
   n = 0;
   return { v: 1, id, name, orientation: 'landscape', cols: 12, rows: 7, pages: pages.map((p) => p()) };
 }
-export const streamDeck = (): Layout => build('tpl-stream-deck', 'Stream Deck (Game Actions)', [deckPage, shipPage, footPage]);
+export const actionDeck = (): Layout => build('tpl-action-deck', 'Action Deck (Game Actions)', [deckPage, shipPage, footPage]);
 export const flightFootOrg = (): Layout => build('tpl-flight-foot-org', 'Flight / On foot / Org', [flightPage, shipPage, footPage, orgPage]);
 export const flightFoot = (): Layout => build('tpl-flight-foot', 'Flight / On foot', [flightPage, shipPage, footPage]);
 export const flightOrg = (): Layout => build('tpl-flight-org', 'Flight / Org', [flightPage, shipPage, orgPage]);
 export const footOrg = (): Layout => build('tpl-foot-org', 'On foot / Org', [footPage, orgPage]);
-export const templates = (): Layout[] => [streamDeck(), flightFootOrg(), flightFoot(), flightOrg(), footOrg()];
+export const templates = (): Layout[] => [actionDeck(), flightFootOrg(), flightFoot(), flightOrg(), footOrg()];

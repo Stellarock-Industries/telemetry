@@ -10,6 +10,14 @@ let prefs = null, lastGame = { game: 'waiting' };
 let orgTimer = null, hasOrgAccess = true, activeMainTab = 'live', activeOrgSub = 'roster', lastPlayerObj = null;
 const VIEW_TITLES = { live: 'LIVE TELEMETRY', dash: 'DASHBOARD', org: 'ORG OPERATIONS', controls: 'CONTROLS', raw: 'RAW TELEMETRY', events: 'EVENTS', setup: 'SETUP' };
 
+function startOrgPolling() {
+  clearInterval(orgTimer);
+  orgTimer = null;
+  if (!hasOrgAccess) return;
+  loadOrg();
+  orgTimer = setInterval(() => { if (!document.hidden) loadOrg(); }, 5000);
+}
+
 function switchMainTab(tabId) {
   activeMainTab = tabId;
   document.querySelectorAll('.rail .tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === tabId));
@@ -21,9 +29,13 @@ function switchMainTab(tabId) {
   if (tabId === 'org') {
     activateOrgSub(activeOrgSub);
   } else {
-    clearInterval(orgTimer); orgTimer = null;
     chatOpen = false;
     if (window.VoiceTab && window.VoiceTab.setOpen) window.VoiceTab.setOpen(false);
+    if (tabId === 'dash') {
+      startOrgPolling();
+    } else {
+      clearInterval(orgTimer); orgTimer = null;
+    }
   }
 }
 
@@ -38,7 +50,7 @@ function activateOrgSub(subId) {
   chatOpen = (activeMainTab === 'org' && subId === 'chat' && hasOrgAccess);
   if (chatOpen) { chatSeen = {}; chatLast = 0; $('chat-log').textContent = ''; chatLoad(true); }
   if (activeMainTab === 'org' && subId === 'med') medLoad();
-  if (activeMainTab === 'org' && subId === 'roster' && hasOrgAccess) { loadOrg(); orgTimer = setInterval(loadOrg, 5000); }
+  if (activeMainTab === 'org' && subId === 'roster' && hasOrgAccess) startOrgPolling();
   if (activeMainTab === 'org' && subId === 'teams' && hasOrgAccess) { loadOrg().then(renderTeams); loadTeams(); }
   if (window.VoiceTab && window.VoiceTab.setOpen) window.VoiceTab.setOpen(activeMainTab === 'org' && subId === 'voice' && hasOrgAccess);
 }
@@ -212,7 +224,7 @@ function renderOrg(r) {
   });
 }
 async function loadOrg() {
-  if (!hasOrgAccess) { clearInterval(orgTimer); return; }
+  if (!hasOrgAccess) { clearInterval(orgTimer); orgTimer = null; return; }
   const r = await window.sct.roster(), msg = $('org-msg');
   if (!r.ok) { msg.hidden = false; msg.textContent = 'Could not load the org list: ' + r.error + (/https|token/i.test(r.error) ? '. Check Setup.' : ''); return; }
   msg.hidden = true; orgLast = r;
@@ -249,6 +261,8 @@ function renderMe(me) {
     if ($('orgCount')) $('orgCount').hidden = true;
     chatOpen = false;
     if (window.VoiceTab && window.VoiceTab.setOpen) window.VoiceTab.setOpen(false);
+  } else if ((activeMainTab === 'dash' || (activeMainTab === 'org' && activeOrgSub === 'roster')) && !orgTimer) {
+    startOrgPolling();
   }
 }
 function renderStatus(s) {

@@ -330,5 +330,42 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     assert.strictEqual(m.actor.jurisdiction, 'Crusader Industries');
     assert.strictEqual(m.actor.armistice, true);
   });
+  await t('execHangar: computes ONLINE/OFFLINE phases, light counts, and countdowns', () => {
+    const EH = require('../renderer/execHangar.js');
+    const t0 = EH.INITIAL_OPEN_TIME_MS;
+    let s = EH.compute(t0);
+    assert.strictEqual(s.status, 'ONLINE');
+    assert.strictEqual(s.isOpen, true);
+    assert.strictEqual(s.greenCount, 5);
+    assert.deepStrictEqual(s.colors, ['green', 'green', 'green', 'green', 'green']);
+
+    s = EH.compute(t0 + 13 * 60 * 1000);
+    assert.strictEqual(s.status, 'ONLINE');
+    assert.strictEqual(s.greenCount, 4);
+    assert.deepStrictEqual(s.colors, ['green', 'green', 'green', 'green', 'empty']);
+
+    s = EH.compute(t0 + 61 * 60 * 1000);
+    assert.strictEqual(s.status, 'ONLINE');
+    assert.strictEqual(s.greenCount, 0);
+    assert.deepStrictEqual(s.colors, ['empty', 'empty', 'empty', 'empty', 'empty']);
+
+    s = EH.compute(t0 + EH.OPEN_DURATION + 1000);
+    assert.strictEqual(s.status, 'OFFLINE');
+    assert.strictEqual(s.isOpen, false);
+    assert.strictEqual(s.greenCount, 0);
+    assert.deepStrictEqual(s.colors, ['red', 'red', 'red', 'red', 'red']);
+
+    s = EH.compute(t0 + EH.OPEN_DURATION + 25 * 60 * 1000);
+    assert.strictEqual(s.status, 'OFFLINE');
+    assert.strictEqual(s.greenCount, 1);
+    assert.deepStrictEqual(s.colors, ['green', 'red', 'red', 'red', 'red']);
+
+    s = EH.compute(t0 + EH.CYCLE_DURATION);
+    assert.strictEqual(s.status, 'ONLINE');
+    assert.strictEqual(s.greenCount, 5);
+
+    assert.strictEqual(EH.formatDuration(65 * 1000), '01:05');
+    assert.strictEqual(EH.formatDuration(3665 * 1000), '1:01:05');
+  });
   console.log(failed ? '\n' + failed + ' FAILED' : '\nALL PASSED'); process.exit(failed ? 1 : 0);
 })();

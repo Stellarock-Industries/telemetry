@@ -168,6 +168,7 @@
     { id: 'server', title: 'Server & Contract', defaultSpan: 1 },
     { id: 'org', title: 'Org Members (Live)', defaultSpan: 2 },
     { id: 'med', title: 'Medical Beacon', defaultSpan: 1 },
+    { id: 'exec_hangar', title: 'Exec Hangar Timer', defaultSpan: 1 },
     { id: 'events', title: 'Recent Events', defaultSpan: 1 },
   ];
 
@@ -268,6 +269,32 @@
     if (lightKey === 'shields_on') return !!pwr.shield_generators;
     if (lightKey === 'ifcs_coupled') return assist.ifcs_coupled === 'ACTIVE';
     return false;
+  }
+
+  function updateExecHangarTile(box) {
+    if (!box || !window.ExecHangar) return;
+    var st = window.ExecHangar.compute();
+    var badge = box.querySelector('.exec-hangar-badge');
+    var litEl = box.querySelector('.exec-hangar-lit');
+    var lights = box.querySelectorAll('.exec-hangar-light');
+    var cdLbl = box.querySelector('.exec-hangar-cd-lbl');
+    var cdVal = box.querySelector('.exec-hangar-cd-val');
+    var nextVal = box.querySelector('.exec-hangar-next-val');
+    if (badge) {
+      badge.textContent = st.status;
+      badge.className = 'exec-hangar-badge ' + (st.isOpen ? 'online' : 'offline');
+    }
+    if (litEl) {
+      litEl.textContent = st.greenCount + ' / ' + st.totalLights + ' LIT';
+    }
+    for (var i = 0; i < lights.length; i++) {
+      var c = st.colors[i] || 'empty';
+      lights[i].className = 'exec-hangar-light ' + c;
+      lights[i].title = 'Light ' + (i + 1) + ': ' + (c === 'green' ? 'Lit (Green)' : c === 'red' ? 'Red' : 'Off');
+    }
+    if (cdLbl) cdLbl.textContent = st.isOpen ? 'CLOSES IN' : 'OPENS IN';
+    if (cdVal) cdVal.textContent = window.ExecHangar.formatDuration(st.remainingMs);
+    if (nextVal) nextVal.textContent = window.ExecHangar.formatDuration(st.nextLightMs);
   }
 
   function renderWidgetBody(widgetId, args) {
@@ -433,6 +460,28 @@
         : (pl.location ? 'Location ready: ' + pl.location : 'Sends medical alert to org medics.');
       box.appendChild(el('div', 'muted small', hintTxt));
       box.appendChild(mBtn);
+    } else if (widgetId === 'exec_hangar') {
+      box.classList.add('exec-hangar-tile');
+      var statusRow = el('div', 'cp-wpn-row exec-hangar-head');
+      statusRow.appendChild(el('span', 'exec-hangar-badge'));
+      statusRow.appendChild(el('span', 'cp-seg-val exec-hangar-lit'));
+      box.appendChild(statusRow);
+
+      var lightsRow = el('div', 'exec-hangar-lights');
+      for (var li = 0; li < 5; li++) lightsRow.appendChild(el('span', 'exec-hangar-light'));
+      box.appendChild(lightsRow);
+
+      var mainRow = el('div', 'cp-wpn-row');
+      mainRow.appendChild(el('span', 'cp-env-k exec-hangar-cd-lbl'));
+      mainRow.appendChild(el('span', 'cp-seg-val exec-hangar-cd-val'));
+      box.appendChild(mainRow);
+
+      var nextRow = el('div', 'cp-wpn-row');
+      nextRow.appendChild(el('span', 'cp-env-k', 'NEXT LIGHT'));
+      nextRow.appendChild(el('span', 'muted small exec-hangar-next-val'));
+      box.appendChild(nextRow);
+
+      updateExecHangarTile(box);
     } else if (widgetId === 'events') {
       var evs = args.events || [];
       if (!evs.length) box.appendChild(el('div', 'muted small', 'No recent events.'));
@@ -944,6 +993,11 @@
   var editBtn = document.getElementById('dash-custom');
   if (editBtn) editBtn.addEventListener('click', function () { toggleEdit(); });
   window.addEventListener('resize', function () { draw(false); });
+  setInterval(function () {
+    if (document.hidden) return;
+    var tiles = document.querySelectorAll('.exec-hangar-tile');
+    for (var i = 0; i < tiles.length; i++) updateExecHangarTile(tiles[i]);
+  }, 1000);
 
   window.DashUI = {
     render: function (args) {

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseLayout, importLayout, exportLayout, moveWidget, resizeWidget, addWidget, blankWidget, removePage, removeWidget, duplicateWidget, configureLayout, addPage, updateWidget, canPlace, firstFree, LayoutError, Layout } from '../src/core/layout';
-import { templates, streamDeck, flightFootOrg as flightDeck, flightFoot, flightOrg, footOrg } from '../src/core/templates';
+import { templates, actionDeck, flightFootOrg as flightDeck, flightFoot, flightOrg, footOrg } from '../src/core/templates';
 
 const base = (): Layout => parseLayout(JSON.parse(JSON.stringify(flightDeck())));
 
@@ -56,7 +56,7 @@ test('editing a widget keeps position and re-validates', () => {
 
 test('the five page templates have the pages they are named after', () => {
   const names = (l: Layout) => l.pages.map((p) => p.name);
-  assert.deepEqual(names(streamDeck()), ['Stream Deck', 'Ship', 'On foot']);
+  assert.deepEqual(names(actionDeck()), ['Action Deck', 'Ship', 'On foot']);
   assert.deepEqual(names(flightDeck()), ['Flight', 'Ship', 'On foot', 'Org']);
   assert.deepEqual(names(flightFoot()), ['Flight', 'Ship', 'On foot']);
   assert.deepEqual(names(flightOrg()), ['Flight', 'Ship', 'Org']);
