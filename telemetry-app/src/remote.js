@@ -31,10 +31,17 @@ function isLanAddress(addr) {
 }
 const isLoopback = (addr) => { const a = String(addr || '').replace(/^::ffff:/i, ''); return a === '::1' || a === '127.0.0.1' || /^127\./.test(a); };
 const hostOk = (h) => /^(\d{1,3}(\.\d{1,3}){3}|localhost|\[[0-9a-f:]+\])(:\d{1,5})?$/i.test(String(h || ''));
+function lanScore(ip) {
+  if (/^192\.168\./.test(ip)) return /^192\.168\.56\./.test(ip) ? 4 : 0;   // real home Wi-Fi/LAN first; VirtualBox host-only later
+  if (/^10\./.test(ip)) return 1;
+  if (/^172\./.test(ip)) return 2;
+  if (/^100\./.test(ip)) return 3;
+  return 5;
+}
 function lanUrls(port) {
   const out = [];
-  for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (i.family === 'IPv4' && !i.internal && isLanAddress(i.address)) out.push(`http://${i.address}:${port}`);
-  return out;
+  for (const list of Object.values(os.networkInterfaces())) for (const i of list || []) if (i.family === 'IPv4' && !i.internal && isLanAddress(i.address)) out.push(i.address);
+  return out.sort((a, b) => lanScore(a) - lanScore(b)).map((ip) => `http://${ip}:${port}`);
 }
 
 const BAD_KEYS = new Set(['__proto__', 'prototype', 'constructor']);

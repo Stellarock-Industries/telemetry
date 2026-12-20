@@ -5,7 +5,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Layout, Orientation } from '../core/layout';
 import { templates } from '../core/templates';
-import { PcConfig, SiteConfig, Status, pairWithPc } from '../core/connection';
+import { PcConfig, SiteConfig, Status, pairWithPc, probePc } from '../core/connection';
 import { parseToken, normalizeSiteUrl } from '../core/signing';
 import { Btn, Chip, Field, Row, Section, Dim, Toast } from './kit';
 import { C } from './theme';
@@ -62,13 +62,21 @@ export function Settings(p: SettingsProps) {
   const active = p.layouts.find((l) => l.id === p.activeId); const ins = useSafeAreaInsets();
 
   async function pair(hosts: string[], prt: number, cd: string) {
+    if (busy) return;
     setBusy(true); setPcMsg('Pairing...'); let last = '';
-    for (const h of hosts) { try { const c = await pairWithPc(h, prt, cd, deviceName()); p.onPc(c); setPcMsg('Paired with ' + h + '.'); setBusy(false); return; } catch (e: any) { last = e.message; } }
+    const list = hosts.length > 1
+      ? await Promise.all(hosts.map(async (h) => ({ h, ok: await probePc(h, prt) }))).then((rs) => {
+          const hit = rs.filter((r) => r.ok).map((r) => r.h);
+          return hit.length ? hit : hosts;
+        })
+      : hosts;
+    for (const h of list) { try { const c = await pairWithPc(h, prt, cd, deviceName()); p.onPc(c); setPcMsg('Paired with ' + h + '.'); setBusy(false); return; } catch (e: any) { last = e.message; } }
     setPcMsg(last || 'Could not pair.'); setBusy(false);
   }
   function scanned(data: string) {
+    if (busy) return;
     setScan(false);
-    try { const j = JSON.parse(data); if (j && j.v === 1 && Array.isArray(j.h) && Number.isInteger(j.p) && /^\d{6}$/.test(String(j.c))) { pair(j.h.filter((x: unknown) => typeof x === 'string').slice(0, 4), j.p, String(j.c)); return; } } catch { /* */ }
+    try { const j = JSON.parse(data); if (j && j.v === 1 && Array.isArray(j.h) && Number.isInteger(j.p) && /^\d{6}$/.test(String(j.c))) { pair(j.h.filter((x: unknown) => typeof x === 'string').slice(0, 6), j.p, String(j.c)); return; } } catch { /* */ }
     setPcMsg('That is not a Stellarock pairing code.');
   }
   function saveSite() {

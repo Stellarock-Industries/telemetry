@@ -16,6 +16,17 @@ export interface Deps {
 export type Listener = () => void;
 
 const hostOk = (h: string) => /^(\d{1,3}(\.\d{1,3}){3}|[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*)$/.test(h);
+const isAbort = (ctl: AbortController, e: any) => ctl.signal.aborted || (e && (e.name === 'AbortError' || /abort|cancel/i.test(String(e.message || ''))));
+
+export async function probePc(host: string, port: number, f: typeof fetch = fetch): Promise<boolean> {
+  if (!hostOk(host) || !Number.isInteger(port) || port < 1024 || port > 65535) return false;
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
+  try {
+    const r = await f(`http://${host}:${port}/hello`, { signal: ctl.signal });
+    return r.ok;
+  } catch { return false; } finally { clearTimeout(t); }
+}
+
 export async function pairWithPc(host: string, port: number, code: string, name: string, f: typeof fetch = fetch): Promise<PcConfig> {
   if (!hostOk(host) || !Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('Check the PC address and port.');
   if (!/^\d{6}$/.test(code.replace(/\s/g, ''))) throw new Error('The pairing code is 6 digits.');
@@ -25,7 +36,11 @@ export async function pairWithPc(host: string, port: number, code: string, name:
     const j: any = await r.json().catch(() => ({}));
     if (!r.ok || typeof j.token !== 'string') throw new Error(j.error || 'The PC refused the pairing.');
     return { host, port, token: j.token };
-  } catch (e: any) { throw new Error(e && e.name === 'AbortError' ? 'The PC did not answer. Is the phone link on and are you on the same Wi-Fi?' : e.message || 'Could not reach the PC.'); }
+  } catch (e: any) {
+    throw new Error(isAbort(ctl, e)
+      ? `No answer from ${host}:${port}. Check that Phone link is on, both devices are on the same Wi-Fi, and Windows Firewall allows port ${port}.`
+      : e.message || `Could not reach ${host}:${port}.`);
+  }
   finally { clearTimeout(t); }
 }
 
@@ -124,7 +139,7 @@ export class Connection {
       this.cachedActions = j.actions;
       return this.cachedActions;
     } catch (e: any) {
-      throw new Error(e && e.name === 'AbortError' ? 'The PC did not answer.' : e.message || 'Could not load actions.');
+      throw new Error(isAbort(ctl, e) ? 'The PC did not answer.' : e.message || 'Could not load actions.');
     } finally { clearTimeout(t); }
   }
 
@@ -143,7 +158,7 @@ export class Connection {
       if (r.status === 401 && typeof j.server_time === 'number') { this.skew = j.server_time * 1000 - this.d.now(); const e: any = new Error('Adjusting the clock, retrying.'); e.retry = true; throw e; }
       if (!r.ok) { const e: any = new Error(r.status === 401 ? 'The website rejected the token. Create a new one.' : j.error || 'Website error ' + r.status); e.fatal = r.status === 401; throw e; }
       return j;
-    } catch (e: any) { if (e && e.name === 'AbortError') throw new Error('The website did not answer.'); throw e; } finally { clearTimeout(t); }
+    } catch (e: any) { if (isAbort(ctl, e)) throw new Error('The website did not answer.'); throw e; } finally { clearTimeout(t); }
   }
   private async siteTick() {
     if (!this.running || !this.site) return;
