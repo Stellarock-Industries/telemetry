@@ -149,4 +149,8 @@ jobs:
 
           git commit -m "chore(android): bump version to $APP_VERSION [skip ci]"
 
-          git push origin HEAD:main
+          for i in 1 2 3; do
+            git pull --rebase --autostash origin main && git push origin HEAD:main && exit 0
+            sleep 2
+          done
+          exit 1
