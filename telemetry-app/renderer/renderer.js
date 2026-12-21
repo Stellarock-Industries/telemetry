@@ -500,9 +500,11 @@ setInterval(() => { if (!chatOpen && document.getElementById('chat')) window.sct
 
 // ---------- Medical alerts ----------
 let medIsMedic = false, medKnown = new Set(), medFirst = true;
-const medLine = (a) => a.name + (a.health !== null && a.health !== undefined ? ' · ' + a.health + '% health' : '') + (a.kind === 'auto' ? ' (auto)' : '') + (a.ship ? ' · ' + a.ship : '') + (a.location ? ' · 📍 ' + a.location : '');
+const medLine = (a) => a.name + (!onlineOnlyMode && a.health !== null && a.health !== undefined ? ' · ' + a.health + '% health' : '') + (a.kind === 'auto' ? ' (auto)' : '') + (!onlineOnlyMode && a.ship ? ' · ' + a.ship : '') + (!onlineOnlyMode && a.location ? ' · 📍 ' + a.location : '');
 function updateMedLocationHint() {
   const elLoc = $('med-loc-status'); if (!elLoc) return;
+  if (onlineOnlyMode) { elLoc.hidden = true; elLoc.textContent = ''; return; }
+  elLoc.hidden = false;
   const shareLoc = !!(prefs && prefs.share_location);
   const loc = lastPlayerObj && lastPlayerObj.location ? lastPlayerObj.location + (lastPlayerObj.jurisdiction ? ' (' + lastPlayerObj.jurisdiction + ')' : '') : '';
   if (!shareLoc) elLoc.textContent = 'Location sharing is OFF (enable in Setup → Privacy to attach your exact location to medical beacons).';
@@ -547,14 +549,14 @@ function medDraw(d) {
     }
     if (d.mine) { const c = el('button', 'btn', "I'm OK. Cancel"); c.type = 'button'; c.addEventListener('click', () => medDo('resolve', d.mine.id)); m.appendChild(c); }
     $('med-req').disabled = !!d.mine || d.enabled === false;
-    $('med-hint').textContent = d.threshold ? 'If you share your vitals, an alert is also sent automatically when your health falls to ' + d.threshold + '%.' : '';
+    $('med-hint').textContent = !onlineOnlyMode && d.threshold ? 'If you share your vitals, an alert is also sent automatically when your health falls to ' + d.threshold + '%.' : '';
   }
 }
 async function medLoad() { updateMedLocationHint(); const r = await window.sct.medStatus(); const n = $('med-msg'); n.hidden = r.ok; if (!r.ok) { n.textContent = r.error; return; } medDraw(r); }
 async function medDo(action, id) { const r = await window.sct.medAct(action, id); if (!r.ok) { $('med-msg').hidden = false; $('med-msg').textContent = r.error; return; } $('med-msg').hidden = true; medDraw(r); }
 $('med-req').addEventListener('click', async () => {
   $('med-req').disabled = true;
-  const shareLoc = !!(prefs && prefs.share_location);
+  const shareLoc = !onlineOnlyMode && !!(prefs && prefs.share_location);
   const loc = shareLoc && lastPlayerObj && lastPlayerObj.location ? lastPlayerObj.location + (lastPlayerObj.jurisdiction ? ' (' + lastPlayerObj.jurisdiction + ')' : '') : '';
   const r = await window.sct.medRequest($('med-note').value, loc);
   const n = $('med-msg'); n.hidden = r.ok;
