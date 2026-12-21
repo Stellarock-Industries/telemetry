@@ -358,8 +358,35 @@
           </div>
         </section>
 
+        <section class="panel" id="displayPanel">
+          <h2><span class="eyebrow">07 / Display</span>UI scaling</h2>
+          <p class="muted">Adjust the size of text and controls across the app. You can also use <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>, and <kbd>Ctrl</kbd>+<kbd>0</kbd>.</p>
+          <label for="uiScale">Scale <span id="uiScaleVal" class="mono">100%</span></label>
+          <div class="row scale-row">
+            <button id="uiScaleDown" class="btn" type="button" aria-label="Decrease scale">−</button>
+            <input id="uiScale" type="range" min="75" max="150" step="5" value="100" aria-label="UI scale percentage">
+            <button id="uiScaleUp" class="btn" type="button" aria-label="Increase scale">+</button>
+            <button id="uiScaleReset" class="btn" type="button">Reset (100%)</button>
+          </div>
+          <hr>
+          <label for="quantumEtaUnit">Quantum ETA format</label>
+          <select id="quantumEtaUnit" class="btn">
+            <option value="auto">Auto (mm:ss)</option>
+            <option value="sec">Seconds (s)</option>
+            <option value="min">Minutes (min)</option>
+          </select>
+          <label for="quantumDistUnit">Quantum distance unit</label>
+          <select id="quantumDistUnit" class="btn">
+            <option value="auto">Auto (m / km / Mkm)</option>
+            <option value="m">Meters (m)</option>
+            <option value="km">Kilometers (km)</option>
+            <option value="gm">Gigameters (Gm)</option>
+            <option value="mkm">Megakilometers (Mkm)</option>
+          </select>
+        </section>
+
         <section class="panel">
-          <h2><span class="eyebrow">07 / Updates</span>App updates</h2>
+          <h2><span class="eyebrow">08 / Updates</span>App updates</h2>
           <p class="muted" id="updState">Checking…</p>
           <div class="row"><button id="updCheck" class="btn">Check for updates</button><span id="updMsg" class="msg"></span></div>
         </section>

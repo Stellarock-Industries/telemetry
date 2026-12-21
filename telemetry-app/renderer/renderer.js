@@ -5,7 +5,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const num = (v, d = 1) => (typeof v === 'number' ? (Math.round(v * 10 ** d) / 10 ** d).toLocaleString() : String(v));
 const label = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance', share_location: 'Location (system, planet, station)' };
-let prefs = null, lastGame = { game: 'waiting' };
+let prefs = null, prefsDirty = false, lastPrefsJson = '', lastGame = { game: 'waiting' };
 
 let orgTimer = null, hasOrgAccess = true, activeMainTab = 'live', activeOrgSub = 'roster', lastPlayerObj = null;
 const VIEW_TITLES = { live: 'LIVE TELEMETRY', dash: 'DASHBOARD', org: 'ORG OPERATIONS', controls: 'CONTROLS', raw: 'RAW TELEMETRY', events: 'EVENTS', setup: 'SETUP' };
@@ -31,7 +31,8 @@ function switchMainTab(tabId) {
   } else {
     chatOpen = false;
     if (window.VoiceTab && window.VoiceTab.setOpen) window.VoiceTab.setOpen(false);
-    if (tabId === 'dash') {
+    if (tabId === 'dash' || tabId === 'live') {
+      if (tabId === 'dash' && window.DashUI && window.DashUI.render) window.DashUI.render();
       startOrgPolling();
     } else {
       clearInterval(orgTimer); orgTimer = null;
@@ -273,7 +274,14 @@ function renderStatus(s) {
   const g = $('pill-game'); g.textContent = s.game.game === 'connected' ? '• 127.0.0.1:2942' : ('Game: ' + (s.game.game === 'schema' ? 'schema missing' : s.game.game === 'auth' ? 'passphrase needed' : 'waiting')); g.className = 'pill ' + (s.game.game === 'connected' ? 'ok' : s.game.game === 'schema' || s.game.game === 'auth' ? 'bad' : '');
   g.title = s.game.text || '';
   const w = $('pill-site'); w.textContent = 'Site: ' + (s.site.text || ''); w.className = 'pill ' + (s.site.ok ? 'ok' : s.site.fatal ? 'bad' : ''); w.title = s.site.text || '';
-  if (s.prefs) { prefs = s.prefs; renderPrefs(); updateMedLocationHint(); }
+  if (s.prefs) {
+    prefs = s.prefs;
+    const nextJson = JSON.stringify(s.prefs);
+    if (!prefsDirty && (nextJson !== lastPrefsJson || !$('prefs').children.length)) {
+      renderPrefs();
+    }
+    updateMedLocationHint();
+  }
   renderMe(s.me); lastGame = s.game;
   const msg = s.game.game === 'schema'
     ? 'The game schema files are missing. Open Setup → “Download schema” (or put api.proto and types.proto in the schema folder).'
@@ -289,8 +297,11 @@ function renderStatus(s) {
 }
 function renderPrefs() {
   const box = $('prefs'); box.textContent = '';
+  lastPrefsJson = JSON.stringify(prefs || null);
   Object.keys(PREF_LABELS).forEach((k) => {
-    const l = el('label', 'check'); const c = el('input'); c.type = 'checkbox'; c.dataset.key = k; c.checked = !!(prefs && prefs[k]); l.appendChild(c); l.appendChild(document.createTextNode(PREF_LABELS[k])); box.appendChild(l);
+    const l = el('label', 'check'); const c = el('input'); c.type = 'checkbox'; c.dataset.key = k; c.checked = !!(prefs && prefs[k]);
+    c.addEventListener('change', () => { prefsDirty = true; });
+    l.appendChild(c); l.appendChild(document.createTextNode(PREF_LABELS[k])); box.appendChild(l);
   });
 }
 
@@ -299,7 +310,7 @@ function renderDash({ state, events, player, flight, connected }) {
   lastPlayerObj = player || null;
   updateMedLocationHint();
   if ($('flightDot')) $('flightDot').hidden = !(flight && flight.isPilot);
-  if (window.FlightUI) window.FlightUI.render($('flight-root'), { state, events, player, flight, connected });
+  if (window.FlightUI) window.FlightUI.render($('flight-root'), { state, events, player, flight, connected, orgRoster: orgLast });
   if (window.DashUI) window.DashUI.render({ state, events, player, flight, orgRoster: orgLast, hasOrgAccess });
   // events tab
   const list = (events || []).map((e) => ({ time: new Date(e.t).toLocaleTimeString(), kind: e.kind, detail: e.detail }));
@@ -315,8 +326,45 @@ async function refreshCfg() {
 }
 $('dirSel').addEventListener('change', async () => { await window.sct.useGameDir($('dirSel').value); refreshCfg(); });
 $('guideBtn').addEventListener('click', async () => { const r = await window.sct.openGuide(); if (!r.ok) { document.querySelector('[data-tab=setup]').click(); say('linkMsg', 'Enter your website address first, then the guide will open.', false); } });
+const sctDisplay = window.sctDisplay = {
+  etaUnit: 'auto',
+  distUnit: 'auto',
+  fmtEta(sec) {
+    if (typeof sec !== 'number' || !isFinite(sec) || sec < 0) return '–';
+    if (sctDisplay.etaUnit === 'sec') return Math.ceil(sec).toLocaleString() + ' s';
+    if (sctDisplay.etaUnit === 'min') return (sec / 60).toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' min';
+    const s = Math.ceil(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    return (h > 0 ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(r).padStart(2, '0');
+  },
+  fmtDist(m) {
+    if (typeof m !== 'number' || !isFinite(m)) return '–';
+    const fmt = (v, d) => v.toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+    const u = sctDisplay.distUnit;
+    if (u === 'm') return fmt(m, 0) + ' m';
+    if (u === 'km') return fmt(m / 1000, m >= 100000 ? 0 : 1) + ' km';
+    if (u === 'gm') return fmt(m / 1e9, 2) + ' Gm';
+    if (u === 'mkm') return fmt(m / 1e9, 2) + ' Mkm';
+    if (m >= 1e9) return fmt(m / 1e9, 2) + ' Mkm';
+    if (m >= 1000) return fmt(m / 1000, m >= 100000 ? 0 : 1) + ' km';
+    return fmt(m, 0) + ' m';
+  },
+};
+function applyUiScale(scale) {
+  const pct = Math.round(Math.min(150, Math.max(75, Number(scale || 1) * 100)));
+  if ($('uiScale')) $('uiScale').value = String(pct);
+  if ($('uiScaleVal')) $('uiScaleVal').textContent = pct + '%';
+}
+async function setUiScale(factor) {
+  const r = await window.sct.setScale(factor);
+  if (r && r.ok) applyUiScale(r.uiScale);
+}
 function applySettings(s) {
   $('siteUrl').value = s.siteUrl; document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === s.mode; });
+  applyUiScale(s.uiScale);
+  sctDisplay.etaUnit = s.quantumEtaUnit || 'auto';
+  sctDisplay.distUnit = s.quantumDistUnit || 'auto';
+  if ($('quantumEtaUnit')) $('quantumEtaUnit').value = sctDisplay.etaUnit;
+  if ($('quantumDistUnit')) $('quantumDistUnit').value = sctDisplay.distUnit;
   $('passState').textContent = s.hasPassphrase ? 'A passphrase is saved on this PC.' : 'No passphrase saved yet. The game will not send telemetry without it.';
   $('tokenState').textContent = s.hasToken ? 'A token is saved on this PC.' : 'No token saved yet.'; if (!s.encryptionAvailable) $('tokenState').textContent += ' Secure storage is unavailable here, so the token is kept only in memory.';
 }
@@ -325,12 +373,12 @@ $('saveLink').addEventListener('click', async () => {
   let r = await window.sct.saveSettings({ siteUrl: url, mode }); if (!r.ok) return say('linkMsg', r.error, false);
   if (tok) { r = await window.sct.setToken(tok); if (!r.ok && !r.kept) return say('linkMsg', r.error, false); $('token').value = ''; if (r.settings) applySettings(r.settings); }
   r = await window.sct.testSite(); if (!r.ok) return say('linkMsg', r.error, false);
-  prefs = r.prefs; renderPrefs(); say('linkMsg', 'Linked as ' + r.user, true); applySettings((await window.sct.info()).settings);
+  prefsDirty = false; prefs = r.prefs; renderPrefs(); say('linkMsg', 'Linked as ' + r.user, true); applySettings((await window.sct.info()).settings);
 });
 document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', () => window.sct.saveSettings({ mode: r.value })));
 $('savePrefs').addEventListener('click', async () => {
   const p = {}; document.querySelectorAll('#prefs input').forEach((c) => { p[c.dataset.key] = c.checked; });
-  const r = await window.sct.savePrefs(p); if (r.ok) { prefs = r.prefs; renderPrefs(); say('prefMsg', 'Saved', true); } else say('prefMsg', r.error, false);
+  const r = await window.sct.savePrefs(p); if (r.ok) { prefsDirty = false; prefs = r.prefs; renderPrefs(); updateMedLocationHint(); say('prefMsg', 'Saved', true); } else say('prefMsg', r.error, false);
 });
 $('dlSchema').addEventListener('click', async () => { say('schemaMsg', 'Downloading…', true); const r = await window.sct.downloadSchema(); say('schemaMsg', r.ok ? 'Schema installed (' + r.files + ' files).' : 'Download failed: ' + r.error + '. Copy the .proto files into the schema folder instead.', r.ok); });
 $('openGuide').addEventListener('click', async () => { const x = await window.sct.openGuide(); say('guideMsg', x.ok ? '' : x.error, false); });
@@ -339,6 +387,25 @@ $('reloadSchema').addEventListener('click', async () => { await window.sct.reloa
 $('pickDir').addEventListener('click', async () => { await window.sct.pickGameDir(); refreshCfg(); });
 $('cfgOn').addEventListener('click', async () => { const r = await window.sct.cfgSet(true); $('cfgState').textContent = r.ok ? 'Enabled. Restart Star Citizen for it to take effect.' : r.error; });
 $('cfgOff').addEventListener('click', async () => { const r = await window.sct.cfgSet(false); $('cfgState').textContent = r.ok ? 'Disabled.' : r.error; });
+$('uiScale').addEventListener('input', () => { $('uiScaleVal').textContent = $('uiScale').value + '%'; });
+$('uiScale').addEventListener('change', () => setUiScale(Number($('uiScale').value) / 100));
+$('uiScaleDown').addEventListener('click', () => setUiScale((Number($('uiScale').value) - 5) / 100));
+$('uiScaleUp').addEventListener('click', () => setUiScale((Number($('uiScale').value) + 5) / 100));
+$('uiScaleReset').addEventListener('click', () => setUiScale(1));
+$('quantumEtaUnit').addEventListener('change', async () => {
+  sctDisplay.etaUnit = $('quantumEtaUnit').value;
+  await window.sct.setDisplay({ quantumEtaUnit: sctDisplay.etaUnit });
+});
+$('quantumDistUnit').addEventListener('change', async () => {
+  sctDisplay.distUnit = $('quantumDistUnit').value;
+  await window.sct.setDisplay({ quantumDistUnit: sctDisplay.distUnit });
+});
+window.addEventListener('keydown', (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+  if (e.key === '=' || e.key === '+') { e.preventDefault(); setUiScale((Number($('uiScale').value) + 5) / 100); }
+  else if (e.key === '-' || e.key === '_') { e.preventDefault(); setUiScale((Number($('uiScale').value) - 5) / 100); }
+  else if (e.key === '0') { e.preventDefault(); setUiScale(1); }
+});
 
 // ---- updates ----
 function renderUpdate(u) {

@@ -30,6 +30,7 @@
   var undoStack = [];
   var palFilter = '';
   var cachedActions = [];
+  var shipVoiceBusy = false;
   var lastRenderArgs = { state: null, player: null, flight: null, events: [], orgRoster: null, hasOrgAccess: true };
 
   function pushUndo() {
@@ -192,6 +193,13 @@
     { label: 'Inventory', action: 'pc_pit_inventory', tone: 'amber', light: '' },
   ];
 
+  var KEY_PRESETS = [
+    { label: 'Weapons +', keys: 'f5', tone: 'cyan' },
+    { label: 'Engines +', keys: 'f6', tone: 'cyan' },
+    { label: 'Shields +', keys: 'f7', tone: 'cyan' },
+    { label: 'Reset Power', keys: 'f8', tone: 'amber' },
+  ];
+
   var LIGHT_OPTIONS = [
     ['', 'No indicator light'],
     ['gear_deployed', 'Landing gear deployed'],
@@ -250,6 +258,51 @@
       setTimeout(function () { btnEl.classList.remove('pressed'); }, 150);
     }
     window.sct.gameTrigger(action, 0).catch(function () {});
+  }
+
+  function parseKeyChord(keysStr) {
+    return String(keysStr || '').toLowerCase().split('+').map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 4);
+  }
+
+  function triggerKey(keysStr, btnEl) {
+    if (editMode || !window.sct || !window.sct.keyPress) return;
+    var chord = parseKeyChord(keysStr);
+    if (!chord.length) return;
+    if (btnEl) {
+      btnEl.classList.add('pressed');
+      setTimeout(function () { btnEl.classList.remove('pressed'); }, 150);
+    }
+    window.sct.keyPress(chord).catch(function () {});
+  }
+
+  var CODE_MAP = {
+    Space: 'space', Enter: 'enter', Tab: 'tab', Escape: 'esc', Backspace: 'backspace', CapsLock: 'capslock',
+    Insert: 'insert', Delete: 'delete', Home: 'home', End: 'end', PageUp: 'pageup', PageDown: 'pagedown',
+    ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+    Minus: 'minus', Equal: 'equals', BracketLeft: 'lbracket', BracketRight: 'rbracket', Backslash: 'backslash',
+    Semicolon: 'semicolon', Quote: 'quote', Backquote: 'grave', Comma: 'comma', Period: 'period', Slash: 'slash',
+    NumpadAdd: 'numadd', NumpadSubtract: 'numsub', NumpadMultiply: 'nummul', NumpadDivide: 'numdiv',
+    NumpadEnter: 'numenter', NumpadDecimal: 'numdot', NumLock: 'numlock',
+    ControlLeft: 'lctrl', ControlRight: 'rctrl', ShiftLeft: 'lshift', ShiftRight: 'rshift', AltLeft: 'lalt', AltRight: 'ralt',
+  };
+  function codeToKeyName(code) {
+    if (!code) return '';
+    if (CODE_MAP[code]) return CODE_MAP[code];
+    if (/^Key([A-Z])$/.test(code)) return code.slice(3).toLowerCase();
+    if (/^Digit([0-9])$/.test(code)) return code.slice(5);
+    if (/^F([1-9]|1[0-2])$/.test(code)) return code.toLowerCase();
+    if (/^Numpad([0-9])$/.test(code)) return 'num' + code.slice(6);
+    return '';
+  }
+  function mapKeyEvent(e) {
+    var mainKey = codeToKeyName(e.code);
+    if (!mainKey) return '';
+    var mods = [];
+    if (e.ctrlKey && mainKey !== 'lctrl' && mainKey !== 'rctrl') mods.push('lctrl');
+    if (e.altKey && mainKey !== 'lalt' && mainKey !== 'ralt') mods.push('lalt');
+    if (e.shiftKey && mainKey !== 'lshift' && mainKey !== 'rshift') mods.push('lshift');
+    mods.push(mainKey);
+    return mods.slice(0, 4).join('+');
   }
 
   function evalLight(lightKey, state, flight) {
@@ -362,6 +415,37 @@
         row.appendChild(el('span', 'cp-seg-val', r[1]));
         box.appendChild(row);
       });
+      var vRoster = lastRenderArgs.orgRoster;
+      var vShips = (vRoster && vRoster.ships) || [];
+      var myShip = vShips.find(function (s) { return s.with_me; });
+      if (myShip && Array.isArray(myShip.ids) && myShip.ids.length >= 2 && window.sct && window.sct.voiceAuto && window.VoiceTab) {
+        var vBtn = el('button', 'btn small-btn ship-voice-btn', shipVoiceBusy ? 'Opening…' : ('Create ship voice (' + myShip.ids.length + ' crew)'));
+        vBtn.type = 'button';
+        vBtn.disabled = shipVoiceBusy;
+        var openShipVoice = function () {
+          if (shipVoiceBusy) return;
+          shipVoiceBusy = true;
+          vBtn.disabled = true;
+          vBtn.textContent = 'Opening…';
+          var sName = (myShip.ship && (myShip.ship.name || myShip.ship.class)) || sh.name || sh.class_name || 'Ship crew';
+          window.sct.voiceAuto(myShip.key, sName).then(function (resp) {
+            if (resp && resp.ok) return window.VoiceTab.openRoom(resp.room);
+          }).catch(function () {}).finally(function () {
+            shipVoiceBusy = false;
+            draw(false);
+          });
+        };
+        vBtn.addEventListener('mousedown', function (e) {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          openShipVoice();
+        });
+        vBtn.addEventListener('click', function (e) {
+          if (e.detail === 0) openShipVoice();
+        });
+        box.appendChild(vBtn);
+      }
     } else if (widgetId === 'annunciators') {
       var aGrid = el('div', 'cp-ann-grid');
       var wm = sh.warnings || {};
@@ -506,8 +590,8 @@
       });
     } else if (widgetId === 'quantum') {
       var qt = sh.quantum || {};
-      var qEta = ok(qt.etaSeconds) ? Math.floor(qt.etaSeconds / 60) + ':' + String(Math.ceil(qt.etaSeconds) % 60).padStart(2, '0') : '–';
-      var qDist = ok(qt.remainingDistanceM) ? (qt.remainingDistanceM >= 1e9 ? fmt(qt.remainingDistanceM / 1e9, 2) + ' Mkm' : qt.remainingDistanceM >= 1000 ? fmt(qt.remainingDistanceM / 1000, 1) + ' km' : fmt(qt.remainingDistanceM, 0) + ' m') : '–';
+      var qEta = window.sctDisplay && window.sctDisplay.fmtEta ? window.sctDisplay.fmtEta(qt.etaSeconds) : (ok(qt.etaSeconds) ? Math.floor(qt.etaSeconds / 60) + ':' + String(Math.ceil(qt.etaSeconds) % 60).padStart(2, '0') : '–');
+      var qDist = window.sctDisplay && window.sctDisplay.fmtDist ? window.sctDisplay.fmtDist(qt.remainingDistanceM) : (ok(qt.remainingDistanceM) ? (qt.remainingDistanceM >= 1e9 ? fmt(qt.remainingDistanceM / 1e9, 2) + ' Mkm' : qt.remainingDistanceM >= 1000 ? fmt(qt.remainingDistanceM / 1000, 1) + ' km' : fmt(qt.remainingDistanceM, 0) + ' m') : '–');
       [['STATE', qt.state || 'OFF'], ['DESTINATION', qt.destination || '–'], ['SPOOL', ok(qt.spool) ? fmt(qt.spool, 0) + '%' : '–'], ['CALIBRATION', ok(qt.calibration) ? fmt(qt.calibration, 0) + '%' : '–'], ['DISTANCE', qDist], ['ETA', qEta]].forEach(function (r) {
         var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
       });
@@ -587,6 +671,24 @@
         matched.forEach(function (x) { listWrap.appendChild(makeFn(x)); });
       };
 
+      var customItems = [
+        { title: 'Custom Key / MFD Button', tag: 'KEY', make: function () { return { uid: 'b_' + Date.now(), kind: 'button', inputType: 'key', label: 'MFD / Key', keys: 'f5', tone: 'cyan', light: '', w: 160, h: 96 }; } },
+        { title: 'Custom Game Action', tag: 'ACT', make: function () { return { uid: 'b_' + Date.now(), kind: 'button', inputType: 'action', label: 'Custom Action', action: '', tone: 'cyan', light: '', w: 180, h: 96 }; } },
+      ];
+      addSec('Custom Input', customItems, function (c) {
+        var b = el('button', 'gg-pal-btn'); b.type = 'button';
+        b.appendChild(el('span', '', c.title)); b.appendChild(el('span', 'gg-pal-tag', c.tag));
+        b.addEventListener('click', function () { addItem(c.make()); });
+        return b;
+      });
+
+      addSec('Power & MFD (Key Input)', KEY_PRESETS, function (p) {
+        var b = el('button', 'gg-pal-btn'); b.type = 'button';
+        b.appendChild(el('span', '', p.label + ' (' + p.keys.toUpperCase() + ')')); b.appendChild(el('span', 'gg-pal-tag', 'KEY'));
+        b.addEventListener('click', function () { addItem({ uid: 'b_' + Date.now(), kind: 'button', inputType: 'key', label: p.label, keys: p.keys, tone: p.tone, light: '', w: 160, h: 96 }); });
+        return b;
+      });
+
       addSec('Action Buttons', ACTION_PRESETS, function (p) {
         var b = el('button', 'gg-pal-btn'); b.type = 'button';
         b.appendChild(el('span', '', p.label)); b.appendChild(el('span', 'gg-pal-tag', 'BTN'));
@@ -662,7 +764,46 @@
 
     if (item.kind === 'button') {
       field('Button Label', textInp(item.label, function (v) { item.label = v; }));
-      field('Game Action ID', textInp(item.action, function (v) { item.action = v; }));
+      var typeSel = selInp([['action', 'Game Action'], ['key', 'Keyboard Key / Chord']], item.inputType || 'action', function (v) {
+        item.inputType = v;
+        if (v === 'key' && !item.keys) item.keys = 'f5';
+        buildInspector(host);
+      });
+      field('Input Type', typeSel);
+      if (item.inputType === 'key') {
+        var keyWrap = el('div', 'gg-key-row');
+        var keyInp = textInp(item.keys, function (v) { item.keys = v; });
+        keyInp.placeholder = 'f5 or lctrl+f5';
+        var recBtn = el('button', 'btn small-btn gg-key-rec', 'Record'); recBtn.type = 'button';
+        var recHandler = null;
+        var stopRec = function () {
+          if (recHandler) { window.removeEventListener('keydown', recHandler, true); recHandler = null; }
+          recBtn.classList.remove('recording');
+          recBtn.textContent = 'Record';
+        };
+        recBtn.addEventListener('click', function () {
+          if (recHandler) { stopRec(); return; }
+          recBtn.classList.add('recording');
+          recBtn.textContent = 'Press key…';
+          recHandler = function (e) {
+            if (!document.body.contains(recBtn)) { stopRec(); return; }
+            e.preventDefault(); e.stopPropagation();
+            if (e.key === 'Control' || e.key === 'Shift' || e.key === 'Alt' || e.key === 'Meta') return;
+            var mapped = mapKeyEvent(e);
+            if (mapped) {
+              item.keys = mapped;
+              keyInp.value = mapped;
+              saveLayout(); draw(false);
+            }
+            stopRec();
+          };
+          window.addEventListener('keydown', recHandler, true);
+        });
+        keyWrap.appendChild(keyInp); keyWrap.appendChild(recBtn);
+        field('Key / Chord (e.g. f5, lctrl+1)', keyWrap);
+      } else {
+        field('Game Action ID', textInp(item.action, function (v) { item.action = v; }));
+      }
       field('Color Tone', selInp([['cyan', 'Cyan'], ['amber', 'Amber'], ['red', 'Red']], item.tone, function (v) { item.tone = v; }));
       field('Indicator Light', selInp(LIGHT_OPTIONS, item.light, function (v) { item.light = v; }));
     } else if (item.kind === 'readout') {
@@ -723,6 +864,12 @@
       studioHost.appendChild(inspectorHost);
       root.appendChild(editHost);
       root.appendChild(studioHost);
+      if (typeof ResizeObserver !== 'undefined') {
+        var ro = new ResizeObserver(function () {
+          if (!moving && !resizing && gridHost.clientWidth > 0) draw(false);
+        });
+        ro.observe(gridHost);
+      }
     }
   }
 
@@ -746,21 +893,29 @@
     }
 
     if (moving || resizing) return;
-    gridHost.textContent = '';
+    var scroller = root.closest('.view-scroll');
+    var prevScroll = scroller ? scroller.scrollTop : 0;
 
     var canvas = el('div', 'gg-canvas' + (editMode ? ' editing' : ''));
-    var availW = gridHost.clientWidth || root.clientWidth || 1160;
+    var availW = gridHost.clientWidth || root.clientWidth;
+    if (!availW) return;
     var DESIGN_W = 1160;
     var scaleX = availW > 120 ? (availW / DESIGN_W) : 1;
-    var maxBottom = 640;
+    var contentH = 0;
     layout.forEach(function (item, idx) {
       normalizeItem(item, idx);
-      maxBottom = Math.max(maxBottom, item.y + item.h + 24);
+      contentH = Math.max(contentH, item.y + item.h + 16);
+    });
+    var hostTop = gridHost.getBoundingClientRect().top || 0;
+    var availH = Math.max(0, window.innerHeight - hostTop - 16);
+    var scaleY = (!editMode && contentH > 0 && availH > contentH) ? Math.min(1.85, availH / contentH) : 1;
+    var maxBottom = Math.max(400, Math.round(contentH * scaleY));
+    layout.forEach(function (item, idx) {
       var wrap = el('div', 'gg-item' + (editMode && item.uid === selectedUid ? ' selected' : ''));
       wrap.style.left = Math.round(item.x * scaleX) + 'px';
-      wrap.style.top = item.y + 'px';
+      wrap.style.top = Math.round(item.y * scaleY) + 'px';
       wrap.style.width = Math.max(80, Math.round(item.w * scaleX)) + 'px';
-      wrap.style.height = item.h + 'px';
+      wrap.style.height = Math.round(item.h * scaleY) + 'px';
 
       if (editMode) {
         wrap.addEventListener('mousedown', function () {
@@ -775,8 +930,26 @@
         bar.appendChild(el('span', 'muted', '⋮⋮ ' + (item.label || item.widgetId || item.kind).toUpperCase() + ' (' + item.w + '×' + item.h + ')'));
         var btns = el('div', 'gg-edit-btns');
         var del = el('button', 'gg-mini-btn danger', '✕'); del.type = 'button';
-        del.addEventListener('mousedown', function (e) { e.stopPropagation(); });
-        del.addEventListener('click', function () { pushUndo(); layout.splice(idx, 1); if (selectedUid === item.uid) selectedUid = null; saveLayout(); draw(true); });
+        var deleted = false;
+        var doDelete = function () {
+          if (deleted) return;
+          deleted = true;
+          pushUndo();
+          layout.splice(idx, 1);
+          if (selectedUid === item.uid) selectedUid = null;
+          saveLayout();
+          draw(true);
+        };
+        del.addEventListener('mousedown', function (e) {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.stopPropagation();
+          doDelete();
+        });
+        del.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (e.detail === 0) doDelete();
+        });
         btns.appendChild(del);
         bar.appendChild(btns);
 
@@ -865,7 +1038,14 @@
         btn.type = 'button';
         btn.appendChild(el('span', 'gg-action-led'));
         btn.appendChild(el('span', 'gg-action-lbl', item.label || 'Action'));
-        btn.addEventListener('mousedown', function (e) { if (e.button === 0) trigger(item.action, btn); });
+        if (item.inputType === 'key' && item.keys) {
+          btn.appendChild(el('span', 'gg-action-sub', String(item.keys).toUpperCase()));
+        }
+        btn.addEventListener('mousedown', function (e) {
+          if (e.button !== 0) return;
+          if (item.inputType === 'key') triggerKey(item.keys, btn);
+          else trigger(item.action, btn);
+        });
         wrap.appendChild(btn);
       } else if (item.kind === 'readout') {
         var rawVal = resolveEndpoint(item.path, lastRenderArgs);
@@ -902,7 +1082,10 @@
           rBody.appendChild(topR); rBody.appendChild(segs);
         } else {
           var dBox = el('div', 'cp-stat-box');
-          var dVal = numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) + (item.unit ? ' ' + item.unit : '') : (rawVal !== undefined && rawVal !== '' ? String(rawVal) : '–');
+          var dVal;
+          if (item.path === 'ship.quantum.etaSeconds' && window.sctDisplay && window.sctDisplay.fmtEta) dVal = window.sctDisplay.fmtEta(numVal);
+          else if (item.path === 'ship.quantum.remainingDistanceM' && window.sctDisplay && window.sctDisplay.fmtDist) dVal = window.sctDisplay.fmtDist(numVal);
+          else dVal = numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) + (item.unit ? ' ' + item.unit : '') : (rawVal !== undefined && rawVal !== '' ? String(rawVal) : '–');
           dBox.appendChild(el('div', 'cp-stat-v', dVal));
           rBody.appendChild(dBox);
         }
@@ -971,7 +1154,8 @@
       canvas.appendChild(wrap);
     });
     canvas.style.minHeight = maxBottom + 'px';
-    gridHost.appendChild(canvas);
+    gridHost.replaceChildren(canvas);
+    if (scroller && prevScroll) scroller.scrollTop = prevScroll;
   }
 
   function toggleEdit(force) {

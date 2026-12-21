@@ -24,12 +24,14 @@
     return ok(v) ? v.toLocaleString(undefined, { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }) : '–';
   };
   var fmtDist = function (m) {
+    if (window.sctDisplay && window.sctDisplay.fmtDist) return window.sctDisplay.fmtDist(m);
     if (!ok(m)) return '–';
     if (m >= 1e9) return fmt(m / 1e9, 2) + ' Mkm';
     if (m >= 1000) return fmt(m / 1000, m >= 100000 ? 0 : 1) + ' km';
     return fmt(m, 0) + ' m';
   };
   var fmtEta = function (sec) {
+    if (window.sctDisplay && window.sctDisplay.fmtEta) return window.sctDisplay.fmtEta(sec);
     if (!ok(sec) || sec < 0) return '–';
     var s = Math.ceil(sec), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
     return (h > 0 ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(r).padStart(2, '0');
@@ -50,6 +52,7 @@
   var MAX_GHIST = 48;
   var lastPayload = null;
   var busyAction = false;
+  var shipVoiceBusy = false;
 
   // Persistent scrolling ECG state so the trace never resets on 250ms updates
   var ecgCanvas = el('canvas', 'cp-ecg-canvas');
@@ -472,6 +475,37 @@
     });
     scr.appendChild(pills);
     vCard.body.appendChild(scr);
+    var vRoster = payload && payload.orgRoster;
+    var vShips = (vRoster && vRoster.ships) || [];
+    var myShip = vShips.find(function (s) { return s.with_me; });
+    if (myShip && Array.isArray(myShip.ids) && myShip.ids.length >= 2 && window.sct && window.sct.voiceAuto && window.VoiceTab) {
+      var svBtn = el('button', 'btn small-btn ship-voice-btn', shipVoiceBusy ? 'Opening…' : ('Create ship voice (' + myShip.ids.length + ' crew)'));
+      svBtn.type = 'button';
+      svBtn.disabled = shipVoiceBusy;
+      var openShipVoice = function () {
+        if (shipVoiceBusy) return;
+        shipVoiceBusy = true;
+        svBtn.disabled = true;
+        svBtn.textContent = 'Opening…';
+        var sName = (myShip.ship && (myShip.ship.name || myShip.ship.class)) || ship.name || ship.class_name || 'Ship crew';
+        window.sct.voiceAuto(myShip.key, sName).then(function (resp) {
+          if (resp && resp.ok) return window.VoiceTab.openRoom(resp.room);
+        }).catch(function () {}).finally(function () {
+          shipVoiceBusy = false;
+          if (lastPayload) render(document.getElementById('flight-root'), lastPayload);
+        });
+      };
+      svBtn.addEventListener('mousedown', function (e) {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openShipVoice();
+      });
+      svBtn.addEventListener('click', function (e) {
+        if (e.detail === 0) openShipVoice();
+      });
+      vCard.body.appendChild(svBtn);
+    }
     c1.appendChild(vCard.card);
 
     var bCard = makeCard('THRUSTER BOOST', 'boost');
@@ -840,7 +874,7 @@
       ['Inventory', 'pc_pit_inventory'],
     ];
     pdCard.body.appendChild(el('div', 'cp-stat-k', 'ON-FOOT ACTIONS'));
-    var actGrid = el('div', 'cp-tgl-grid');
+    var actGrid = el('div', 'cp-tgl-grid cp-foot-actions');
     actList.forEach(function (a) {
       var b = el('button', 'cp-tgl lg');
       b.type = 'button';
@@ -896,9 +930,12 @@
     }
     var actualMode = resolveMode(lastPayload);
     updateModeBar(actualMode, lastPayload);
+    var scroller = root.closest('#live') || root.closest('.view-scroll');
+    var prevScroll = scroller ? scroller.scrollTop : 0;
     root.textContent = '';
     if (actualMode === 'flight') renderFlightLayout(root, lastPayload);
     else renderFootLayout(root, lastPayload);
+    if (scroller && prevScroll) scroller.scrollTop = prevScroll;
   }
 
   document.querySelectorAll('.seg-btn[data-live-mode]').forEach(function (b) {

@@ -37,6 +37,9 @@ function createWindow() {
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, spellcheck: false },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.on('did-finish-load', () => {
+    if (win && !win.isDestroyed()) win.webContents.setZoomFactor(settings.data.uiScale || 1);
+  });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('closed', () => { win = null; });
@@ -125,7 +128,19 @@ function registerIpc() {
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), schemaDir: schemaDir(), settings: settings.view(), status }));
   ipcMain.handle('settings:save', async (_e, patch) => {
     if (patch.siteUrl !== undefined && patch.siteUrl !== '' && !normalizeSiteUrl(patch.siteUrl)) return { ok: false, error: 'The site address must start with https://' };
-    settings.set(patch); uploader.clearFatal(); uploader.prefs = null; setTimeout(linkNow, 200); return { ok: true, settings: settings.view() };
+    settings.set(patch);
+    if (patch.uiScale !== undefined && win && !win.isDestroyed()) win.webContents.setZoomFactor(settings.data.uiScale);
+    uploader.clearFatal(); uploader.prefs = null; setTimeout(linkNow, 200); return { ok: true, settings: settings.view() };
+  });
+  ipcMain.handle('ui:scale', (_e, scale) => {
+    settings.set({ uiScale: scale });
+    if (win && !win.isDestroyed()) win.webContents.setZoomFactor(settings.data.uiScale);
+    return { ok: true, uiScale: settings.data.uiScale };
+  });
+  ipcMain.handle('ui:display', (_e, patch) => {
+    settings.set(patch && typeof patch === 'object' ? patch : {});
+    if (patch && patch.uiScale !== undefined && win && !win.isDestroyed()) win.webContents.setZoomFactor(settings.data.uiScale);
+    return { ok: true, settings: settings.view() };
   });
   ipcMain.handle('token:set', async (_e, token) => {
     if (token && !parseToken(token)) return { ok: false, error: 'That does not look like a device token (it starts with sctd1.).' };
@@ -143,6 +158,13 @@ function registerIpc() {
   ipcMain.handle('game:raw', () => game.snapshot());
   ipcMain.handle('game:actions', () => game.listActions());
   ipcMain.handle('game:trigger', (_e, name, holdMs) => game.triggerAction(String(name || '').slice(0, 100), Number(holdMs) || 0));
+  ipcMain.handle('keys:press', async (_e, keys) => {
+    try {
+      if (!keyboard) return { ok: false, error: 'Keyboard backend is not ready.' };
+      await keyboard.press(keys, 'tap');
+      return { ok: true };
+    } catch (e) { return { ok: false, error: e.message }; }
+  });
   ipcMain.handle('cfg:actions', () => { const dir = settings.data.gameDir || gameCfg.detectGameDir(); return { dir: dir || '', status: dir ? gameCfg.actionsStatus(dir) : null }; });
   ipcMain.handle('cfg:actions:set', (_e, enabled) => {
     const dir = settings.data.gameDir || gameCfg.detectGameDir(); if (!dir) return { ok: false, error: 'Choose your Star Citizen game folder (LIVE or PTU) in Setup first.' };

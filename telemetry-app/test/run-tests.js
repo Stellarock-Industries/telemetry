@@ -367,5 +367,39 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     assert.strictEqual(EH.formatDuration(65 * 1000), '01:05');
     assert.strictEqual(EH.formatDuration(3665 * 1000), '1:01:05');
   });
+
+  await t('settings: uiScale defaults, clamping, and persistence', () => {
+    const os = require('os');
+    const { Settings, clampUiScale, MIN_UI_SCALE, MAX_UI_SCALE } = require('../src/settings');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sct-settings-'));
+    try {
+      const s1 = new Settings(dir, null);
+      assert.strictEqual(s1.view().uiScale, 1);
+
+      s1.set({ uiScale: 1.25 });
+      assert.strictEqual(s1.view().uiScale, 1.25);
+
+      s1.set({ uiScale: 5 });
+      assert.strictEqual(s1.view().uiScale, MAX_UI_SCALE);
+
+      s1.set({ uiScale: 0.1 });
+      assert.strictEqual(s1.view().uiScale, MIN_UI_SCALE);
+
+      s1.set({ uiScale: 'not-a-number' });
+      assert.strictEqual(s1.view().uiScale, 1);
+
+      s1.set({ uiScale: 1.15, quantumEtaUnit: 'sec', quantumDistUnit: 'gm' });
+      const s2 = new Settings(dir, null);
+      assert.strictEqual(s2.view().uiScale, 1.15);
+      assert.strictEqual(s2.view().quantumEtaUnit, 'sec');
+      assert.strictEqual(s2.view().quantumDistUnit, 'gm');
+      s2.set({ quantumEtaUnit: 'invalid', quantumDistUnit: 'invalid' });
+      assert.strictEqual(s2.view().quantumEtaUnit, 'sec');
+      assert.strictEqual(s2.view().quantumDistUnit, 'gm');
+      assert.strictEqual(clampUiScale(-1), 1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
   console.log(failed ? '\n' + failed + ' FAILED' : '\nALL PASSED'); process.exit(failed ? 1 : 0);
 })();
