@@ -5,7 +5,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const num = (v, d = 1) => (typeof v === 'number' ? (Math.round(v * 10 ** d) / 10 ** d).toLocaleString() : String(v));
 const label = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance', share_location: 'Location (system, planet, station)' };
-let prefs = null, prefsDirty = false, lastPrefsJson = '', lastGame = { game: 'waiting' };
+let prefs = null, prefsDirty = false, lastPrefsJson = '', onlineOnlyMode = false, lastGame = { game: 'waiting' };
 
 let orgTimer = null, hasOrgAccess = true, activeMainTab = 'live', activeOrgSub = 'roster', lastPlayerObj = null;
 const VIEW_TITLES = { live: 'LIVE TELEMETRY', dash: 'DASHBOARD', org: 'ORG OPERATIONS', controls: 'CONTROLS', raw: 'RAW TELEMETRY', events: 'EVENTS', setup: 'SETUP' };
@@ -102,7 +102,7 @@ function memberLocation(v) {
   const sublocation = (v && v.sublocation) || (parts.length > 2 ? parts.slice(2).join(' › ') : (parts.length === 1 ? parts[0] : ''));
   return { loc: raw, system, planet, sublocation, jur: typeof jur === 'string' ? jur.trim() : '', arm };
 }
-function memberCard(m, mine) {
+function memberCard(m, mine, onlineOnly) {
   const v = m.view || {}, c = el('div', 'card member org-mcard' + (m.key && m.key === mine ? ' with-me' : ''));
   const head = el('div', 'mhead'); head.appendChild(el('span', 'avatar org-avatar live', initials(m.name)));
   const t = el('div', 'mtitle'), n = el('div', 'mname'); n.appendChild(el('span', 'dot')); n.appendChild(document.createTextNode(m.name + (m.me ? ' (you)' : '')));
@@ -114,6 +114,8 @@ function memberCard(m, mine) {
   head.appendChild(t);
   if (m.me) head.appendChild(el('span', 'org-you', 'YOU'));
   c.appendChild(head);
+  if (onlineOnly || onlineOnlyMode) return c;
+  if (!v.ship && !v.crew && !v.vitals && !v.location && !(v.crew && v.crew.location) && v.uec == null) return c;
 
   const hp = v.vitals && T.hpBar(v.vitals.health); if (hp) c.appendChild(hp);
 
@@ -184,17 +186,23 @@ function webCard(m) {
   head.appendChild(t); c.appendChild(head); return c;
 }
 function renderOrg(r) {
-  const all = r.members || [], webAll = r.web || [], ships = r.ships || [];
+  const all = r.members || [], webAll = r.web || [], ships = r.ships || [], onlineOnly = !!r.online_only;
   const members = all.filter(orgKeep), web = webAll.filter(orgKeep);
   const myShip = ships.find((s) => s.with_me);
   $('org-kpi-game').textContent = String(all.length);
   $('org-kpi-web').textContent = String(webAll.length);
   $('org-kpi-ships').textContent = String(ships.length);
   $('org-kpi-crew').textContent = myShip ? String(myShip.ids.length) : '–';
+  const shipsKpi = $('org-kpi-ships') && $('org-kpi-ships').closest('.org-kpi');
+  const crewKpi = $('org-kpi-crew') && $('org-kpi-crew').closest('.org-kpi');
+  if (shipsKpi) shipsKpi.hidden = onlineOnly;
+  if (crewKpi) crewKpi.hidden = onlineOnly;
+  const foot = document.querySelector('#org-body .org-foot');
+  if (foot) foot.textContent = onlineOnly ? 'Org telemetry sharing is currently set to In-Game / Online status only.' : 'Members choose what to share in Setup. Location appears when shared and supported by your org website.';
   $('org-updated').textContent = 'Updated ' + new Date().toLocaleTimeString();
 
   const grid = $('org-grid'); grid.textContent = '';
-  members.forEach((m) => grid.appendChild(memberCard(m, r.myKey)));
+  members.forEach((m) => grid.appendChild(memberCard(m, r.myKey, onlineOnly)));
   if (!members.length) grid.appendChild(el('div', 'muted', all.length ? 'Nobody matches this filter.' : 'Nobody is in game and sharing right now.'));
   const wg = $('org-web-grid'); wg.textContent = ''; web.forEach((m) => wg.appendChild(webCard(m))); $('org-web').hidden = !web.length;
   const oc = $('orgCount'), total = all.length + webAll.length; oc.hidden = !total; oc.textContent = total;
@@ -274,10 +282,13 @@ function renderStatus(s) {
   const g = $('pill-game'); g.textContent = s.game.game === 'connected' ? '• 127.0.0.1:2942' : ('Game: ' + (s.game.game === 'schema' ? 'schema missing' : s.game.game === 'auth' ? 'passphrase needed' : 'waiting')); g.className = 'pill ' + (s.game.game === 'connected' ? 'ok' : s.game.game === 'schema' || s.game.game === 'auth' ? 'bad' : '');
   g.title = s.game.text || '';
   const w = $('pill-site'); w.textContent = 'Site: ' + (s.site.text || ''); w.className = 'pill ' + (s.site.ok ? 'ok' : s.site.fatal ? 'bad' : ''); w.title = s.site.text || '';
+  const nextOnlineOnly = !!s.online_only;
+  const onlineOnlyChanged = nextOnlineOnly !== onlineOnlyMode;
+  onlineOnlyMode = nextOnlineOnly;
   if (s.prefs) {
     prefs = s.prefs;
     const nextJson = JSON.stringify(s.prefs);
-    if (!prefsDirty && (nextJson !== lastPrefsJson || !$('prefs').children.length)) {
+    if (!prefsDirty && (nextJson !== lastPrefsJson || onlineOnlyChanged || !$('prefs').children.length)) {
       renderPrefs();
     }
     updateMedLocationHint();
@@ -287,9 +298,7 @@ function renderStatus(s) {
     ? 'The game schema files are missing. Open Setup → “Download schema” (or put api.proto and types.proto in the schema folder).'
     : s.game.game === 'auth'
       ? (s.game.text || 'The game needs its telemetry passphrase. Enter it in Setup → step 2.')
-      : s.game.game !== 'connected'
-        ? 'Waiting for Star Citizen. Start the game with telemetry enabled (Setup → step 4), then log in to the Persistent Universe.'
-        : '';
+      : '';
   ['dash-empty', 'live-empty'].forEach((id) => {
     const n = $(id);
     if (n) { n.hidden = !msg; n.textContent = msg; }
@@ -298,7 +307,8 @@ function renderStatus(s) {
 function renderPrefs() {
   const box = $('prefs'); box.textContent = '';
   lastPrefsJson = JSON.stringify(prefs || null);
-  Object.keys(PREF_LABELS).forEach((k) => {
+  const keys = onlineOnlyMode ? ['share_online'] : Object.keys(PREF_LABELS);
+  keys.forEach((k) => {
     const l = el('label', 'check'); const c = el('input'); c.type = 'checkbox'; c.dataset.key = k; c.checked = !!(prefs && prefs[k]);
     c.addEventListener('change', () => { prefsDirty = true; });
     l.appendChild(c); l.appendChild(document.createTextNode(PREF_LABELS[k])); box.appendChild(l);
@@ -373,12 +383,12 @@ $('saveLink').addEventListener('click', async () => {
   let r = await window.sct.saveSettings({ siteUrl: url, mode }); if (!r.ok) return say('linkMsg', r.error, false);
   if (tok) { r = await window.sct.setToken(tok); if (!r.ok && !r.kept) return say('linkMsg', r.error, false); $('token').value = ''; if (r.settings) applySettings(r.settings); }
   r = await window.sct.testSite(); if (!r.ok) return say('linkMsg', r.error, false);
-  prefsDirty = false; prefs = r.prefs; renderPrefs(); say('linkMsg', 'Linked as ' + r.user, true); applySettings((await window.sct.info()).settings);
+  prefsDirty = false; prefs = r.prefs; if (typeof r.online_only === 'boolean') onlineOnlyMode = r.online_only; renderPrefs(); say('linkMsg', 'Linked as ' + r.user, true); applySettings((await window.sct.info()).settings);
 });
 document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', () => window.sct.saveSettings({ mode: r.value })));
 $('savePrefs').addEventListener('click', async () => {
   const p = {}; document.querySelectorAll('#prefs input').forEach((c) => { p[c.dataset.key] = c.checked; });
-  const r = await window.sct.savePrefs(p); if (r.ok) { prefsDirty = false; prefs = r.prefs; renderPrefs(); updateMedLocationHint(); say('prefMsg', 'Saved', true); } else say('prefMsg', r.error, false);
+  const r = await window.sct.savePrefs(p); if (r.ok) { prefsDirty = false; prefs = r.prefs; if (typeof r.online_only === 'boolean') onlineOnlyMode = r.online_only; renderPrefs(); updateMedLocationHint(); say('prefMsg', 'Saved', true); } else say('prefMsg', r.error, false);
 });
 $('dlSchema').addEventListener('click', async () => { say('schemaMsg', 'Downloading…', true); const r = await window.sct.downloadSchema(); say('schemaMsg', r.ok ? 'Schema installed (' + r.files + ' files).' : 'Download failed: ' + r.error + '. Copy the .proto files into the schema folder instead.', r.ok); });
 $('openGuide').addEventListener('click', async () => { const x = await window.sct.openGuide(); say('guideMsg', x.ok ? '' : x.error, false); });

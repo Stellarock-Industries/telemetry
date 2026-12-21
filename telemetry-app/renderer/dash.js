@@ -493,12 +493,33 @@
       });
       box.appendChild(pGrid);
     } else if (widgetId === 'org') {
+      var rosterMembers = (args.orgRoster && args.orgRoster.members) || [];
+      var rosterWeb = (args.orgRoster && args.orgRoster.web) || [];
+      var isOnlineOnly = !!(args.orgRoster && args.orgRoster.online_only);
       if (!args.hasOrgAccess) {
         box.appendChild(el('div', 'muted small', 'Requires org.access permission.'));
-      } else if (!args.orgRoster || !args.orgRoster.members || !args.orgRoster.members.length) {
-        box.appendChild(el('div', 'muted small', 'No active org members in-game right now.'));
+      } else if (!rosterMembers.length && (!isOnlineOnly || !rosterWeb.length)) {
+        box.appendChild(el('div', 'muted small', isOnlineOnly ? 'No active org members online right now.' : 'No active org members in-game right now.'));
+      } else if (isOnlineOnly) {
+        var shown = 0;
+        rosterMembers.forEach(function (m) {
+          if (shown >= 6) return;
+          shown++;
+          var row = el('div', 'cp-wpn-row');
+          row.appendChild(el('span', 'cp-wpn-name', m.name));
+          row.appendChild(el('span', 'cp-seg-val', 'In-Game'));
+          box.appendChild(row);
+        });
+        rosterWeb.forEach(function (m) {
+          if (shown >= 6) return;
+          shown++;
+          var row = el('div', 'cp-wpn-row');
+          row.appendChild(el('span', 'cp-wpn-name', m.name));
+          row.appendChild(el('span', 'cp-seg-val', 'Online'));
+          box.appendChild(row);
+        });
       } else {
-        args.orgRoster.members.slice(0, 6).forEach(function (m) {
+        rosterMembers.slice(0, 6).forEach(function (m) {
           var v = m.view || {};
           var row = el('div', 'cp-wpn-row');
           var shipTxt = v.ship && (v.ship.name || v.ship.class) ? ' · ' + (v.ship.name || v.ship.class) : '';

@@ -55,7 +55,7 @@ class Uploader extends EventEmitter {
     if (r.status === 200 && r.json && r.json.med) this.emit('med', r.json.med);                    // medics: open alerts ride along with every upload
     if (r.status === 200 && r.json && Array.isArray(r.json.team_invites)) this.emit('team-invites', r.json.team_invites);
     if (r.status === 200 && r.json && Array.isArray(r.json.team_requests)) this.emit('team-requests', r.json.team_requests);
-    if (r.status === 200) { if (r.json.prefs) { this.prefs = r.json.prefs; this.emit('prefs', this.prefs); } this.backoff = 0; return r.json; }
+    if (r.status === 200) { if (typeof r.json.online_only === 'boolean') this.emit('online-only', r.json.online_only); if (r.json.prefs) { this.prefs = r.json.prefs; this.emit('prefs', this.prefs); } this.backoff = 0; return r.json; }
     const err = new Error(r.json.error || ('HTTP ' + r.status)); err.status = r.status; err.json = r.json;
     if (r.status === 401 || r.status === 426) err.fatal = true;            // 426 = this version is too old for the site
     if (r.status === 429) err.retryAfter = Number(r.headers['retry-after']) || 10;

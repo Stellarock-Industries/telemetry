@@ -20,7 +20,7 @@ app.enableSandbox();
 let win = null, settings, game, uploader, updater;
 let voiceHost = '';                 // the LiveKit host the site handed us for the room we are in; the only server the UI may talk to
 const ptt = new Ptt();
-const status = { game: { game: 'waiting', text: 'Waiting for Star Citizen…' }, site: { ok: false, text: 'Not linked yet' }, prefs: null, user: '' };
+const status = { game: { game: 'waiting', text: 'Waiting for Star Citizen…' }, site: { ok: false, text: 'Not linked yet' }, prefs: null, online_only: false, user: '' };
 let lastState = {}, events = [];
 
 // Bundled schema (read-only) and the user's own schema folder (writable). The user's wins.
@@ -55,7 +55,7 @@ async function linkNow() {
   }
   try {
     const r = await uploader.hello(); linkTries = 0;
-    status.user = r.user; status.prefs = r.prefs; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status);
+    status.user = r.user; status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status);
   } catch (e) {
     if (e.fatal) { status.site = { ok: false, fatal: true, text: e.status === 401 ? 'Rejected by the site. The token was revoked or is wrong. Create a new one.' : e.message }; send('status', status); return; }
     status.site = { ok: false, text: 'Cannot reach the site (' + (e.message || 'network') + '). Retrying' }; send('status', status);
@@ -80,6 +80,7 @@ function startServices() {
   game.on('events', (e) => { events = [...e.map((x) => ({ ...x, t: Date.now() })), ...events].slice(0, 30); uploader.pushEvents(e); });
   uploader.on('status', (s) => { status.site = s; send('status', status); });
   uploader.on('prefs', (p) => { status.prefs = p; send('status', status); });
+  uploader.on('online-only', (v) => { if (status.online_only !== v) { status.online_only = v; send('status', status); } });
   uploader.on('site-url', (u) => {                       // the site says its address is now different (domain move): follow it
     const n = normalizeSiteUrl(u), cur = normalizeSiteUrl(settings.data.siteUrl);
     if (n && cur && n !== cur && n.startsWith('https://')) { settings.set({ siteUrl: n }); send('site-url', n); }
@@ -106,6 +107,7 @@ function startServices() {
           const next = JSON.stringify(r.me);
           status.me = r.me; status.user = r.me.name;
           if (r.prefs) status.prefs = r.prefs;
+          if (typeof r.online_only === 'boolean') status.online_only = r.online_only;
           if (prev !== next) send('status', status);
         }
       }).catch(() => {});
@@ -171,7 +173,7 @@ function registerIpc() {
     try { return { ok: true, dir, status: gameCfg.setActionsEnabled(dir, !!enabled, settings.data.cfgVariant) }; } catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('site:test', async () => {
-    try { uploader.clearFatal(); const r = await uploader.hello(); status.user = r.user; status.prefs = r.prefs; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status); return { ok: true, user: r.user, prefs: r.prefs }; }
+    try { uploader.clearFatal(); const r = await uploader.hello(); status.user = r.user; status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status); return { ok: true, user: r.user, prefs: r.prefs, online_only: status.online_only }; }
     catch (e) { return { ok: false, error: e.message }; }
   });
   const chatCall = (fn) => async (_e, ...a) => { try { return Object.assign({ ok: true }, await fn(...a)); } catch (e) { return { ok: false, error: /unknown type/i.test(e.message) ? 'Your website is running an older version without chat. Ask a leader to update the site.' : e.message }; } };
@@ -231,8 +233,9 @@ function registerIpc() {
       const r = await uploader.hello();
       if (r && r.me && r.me.name) { status.me = r.me; status.user = r.me.name; }
       if (r && r.prefs) status.prefs = r.prefs;
+      if (r && typeof r.online_only === 'boolean') status.online_only = r.online_only;
       send('status', status);
-      return { ok: true, me: status.me || null, prefs: status.prefs || null };
+      return { ok: true, me: status.me || null, prefs: status.prefs || null, online_only: status.online_only };
     } catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('roster:get', async () => { try { const r = await uploader.roster(); return { ok: true, members: r.members || [], ships: r.ships || [], myKey: r.my_key || null, web: r.web || [], divisions: r.divisions || [], teams: r.teams || [] }; } catch (e) { return { ok: false, error: /unknown type/i.test(e.message) ? 'Your website is running an older version that cannot list online members yet. Ask a leader to update the site (src/telemetry.php and public/api/telemetry/index.php).' : e.message }; } });
@@ -243,7 +246,7 @@ function registerIpc() {
   ipcMain.handle('phone:streamdeck', phoneCall(() => ({ streamdeck: remote.streamDeckToken(), phone: remote.view() })));
   ipcMain.handle('phone:revoke', phoneCall((id) => ({ phone: remote.revoke(String(id || '')) })));
   ipcMain.handle('prefs:save', async (_e, prefs) => {
-    try { const r = await uploader.setPrefs(prefs); status.prefs = r.prefs; send('status', status); return { ok: true, prefs: r.prefs }; } catch (e) { return { ok: false, error: e.message }; }
+    try { const r = await uploader.setPrefs(prefs); status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; send('status', status); return { ok: true, prefs: r.prefs, online_only: status.online_only }; } catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('schema:download', async () => { try { const n = await schemaFetch.download(userSchemaDir()); restartGame(); return { ok: true, files: n }; } catch (e) { return { ok: false, error: e.message }; } });
   ipcMain.handle('schema:open', () => { require('fs').mkdirSync(userSchemaDir(), { recursive: true }); return shell.openPath(userSchemaDir()); });
