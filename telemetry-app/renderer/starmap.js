@@ -257,12 +257,13 @@
   function parseMemberLoc(v) {
     if (!v) return { sysId: '', bodyId: '', sublocation: '', raw: '' };
     const raw = (v.location || (v.crew && v.crew.location) || '').trim();
+    const jur = (v.jurisdiction || (v.crew && v.crew.jurisdiction) || '').trim();
     const parts = raw ? raw.split(/\s*[›>\/]\s*/).filter(Boolean) : [];
     const sysName = (v.system || parts[0] || '').trim();
     const planetName = (v.planet || parts[1] || '').trim();
     const sub = (v.sublocation || (parts.length > 2 ? parts.slice(2).join(' / ') : (parts.length === 1 ? parts[0] : ''))).trim();
 
-    let match = findSystemAndBody([sysName, planetName, sub, raw].filter(Boolean).join(' '));
+    let match = findSystemAndBody([sysName, planetName, sub, raw, jur].filter(Boolean).join(' '));
     if (!match.sysId && sysName) {
       const sl = sysName.toLowerCase();
       if (SYSTEMS[sl]) match.sysId = sl;
@@ -277,11 +278,12 @@
 
   function getActiveCrew() {
     const members = (liveState.orgRoster && Array.isArray(liveState.orgRoster.members)) ? liveState.orgRoster.members : [];
+    const onlineOnly = liveState.onlineOnlyMode || !!(liveState.orgRoster && liveState.orgRoster.online_only);
     const list = [];
     const seenMe = new Set();
 
     members.forEach((m) => {
-      if (!m || !m.online_game) return;
+      if (!m) return;
       const v = m.view || {};
       const parsed = parseMemberLoc(v);
       const shipName = v.ship ? (v.ship.name || v.ship.class || 'In ship') : (v.crew && v.crew.loco ? 'On foot' : 'Area unavailable');
@@ -291,7 +293,7 @@
         system: parsed.sysId,
         body: parsed.bodyId,
         sublocation: parsed.sublocation,
-        ship: parsed.sysId ? shipName : (liveState.onlineOnlyMode ? 'Online' : 'Area unavailable'),
+        ship: parsed.sysId ? shipName : (onlineOnly ? 'Online' : 'Area unavailable'),
         me: !!m.me,
         unknown: !parsed.sysId,
       });
