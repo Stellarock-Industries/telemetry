@@ -442,6 +442,18 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     u.on('serial-required', (m) => { serialEvent = m; });
     await assert.rejects(() => u.hello(), (e) => e.fatal === true && e.serialRequired === true);
     assert.strictEqual(serialEvent, 'Serial regenerated');
+
+    let lastStatus = null;
+    const uSusp = new Uploader({
+      getConfig: () => ({ siteUrl: 'https://x.example', token: 'sctd1.1.' + 'a'.repeat(48), mode: 'shared', serialKey: 'STRK-1111-2222-3333-4444' }),
+      post: async () => ({ status: 401, json: { error: 'Your account has been suspended.' }, headers: {} }),
+    });
+    uSusp.on('status', (s) => { lastStatus = s; });
+    uSusp.setGameUp(false);
+    uSusp.wentOffline = false;
+    await uSusp.tick();
+    assert.strictEqual(lastStatus && lastStatus.fatal, true);
+    assert.strictEqual(lastStatus && lastStatus.text, 'Your account has been suspended.');
   });
 
   await t('countermeasures: reads string and numeric COUNTERMEASURE_TYPE_DECOY/NOISE', () => {

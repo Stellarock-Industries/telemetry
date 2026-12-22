@@ -8,7 +8,7 @@ const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am fly
 let prefs = null, prefsDirty = false, lastPrefsJson = '', onlineOnlyMode = false, lastGame = { game: 'waiting' };
 
 let orgTimer = null, hasOrgAccess = true, activeMainTab = 'live', activeOrgSub = 'roster', lastPlayerObj = null;
-const VIEW_TITLES = { live: 'LIVE TELEMETRY', dash: 'DASHBOARD', org: 'ORG OPERATIONS', controls: 'CONTROLS', raw: 'RAW TELEMETRY', events: 'EVENTS', setup: 'SETUP' };
+const VIEW_TITLES = { live: 'LIVE TELEMETRY', dash: 'DASHBOARD', starmap: 'FLEET ATLAS', org: 'ORG OPERATIONS', controls: 'CONTROLS', raw: 'RAW TELEMETRY', events: 'EVENTS', setup: 'SETUP' };
 
 function startOrgPolling() {
   clearInterval(orgTimer);
@@ -21,17 +21,18 @@ function startOrgPolling() {
 function switchMainTab(tabId) {
   activeMainTab = tabId;
   document.querySelectorAll('.rail .tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === tabId));
-  ['live', 'dash', 'controls', 'org', 'raw', 'events', 'setup'].forEach((id) => { if ($(id)) $(id).hidden = tabId !== id; });
+  ['live', 'dash', 'starmap', 'controls', 'org', 'raw', 'events', 'setup'].forEach((id) => { if ($(id)) $(id).hidden = tabId !== id; });
   if ($('view-title')) $('view-title').textContent = VIEW_TITLES[tabId] || tabId.toUpperCase();
   if ($('dash-custom')) $('dash-custom').hidden = tabId !== 'dash';
   rawOpenTab(tabId === 'raw');
+  if (window.StarmapUI) window.StarmapUI.setOpen(tabId === 'starmap');
   if (tabId === 'controls') ctlOpen();
   if (tabId === 'org') {
     activateOrgSub(activeOrgSub);
   } else {
     chatOpen = false;
     if (window.VoiceTab && window.VoiceTab.setOpen) window.VoiceTab.setOpen(false);
-    if (tabId === 'dash' || tabId === 'live') {
+    if (tabId === 'dash' || tabId === 'live' || tabId === 'starmap') {
       if (tabId === 'dash' && window.DashUI && window.DashUI.render) window.DashUI.render();
       startOrgPolling();
     } else {
@@ -238,6 +239,7 @@ async function loadOrg() {
   if (!r.ok) { msg.hidden = false; msg.textContent = 'Could not load the org list: ' + r.error + (/https|token/i.test(r.error) ? '. Check Setup.' : ''); return; }
   msg.hidden = true; orgLast = r;
   if (window.DashUI && window.DashUI.setOrgRoster) window.DashUI.setOrgRoster(r, hasOrgAccess);
+  if (window.StarmapUI) window.StarmapUI.update({ orgRoster: r, hasOrgAccess });
   fillSel($('orgDiv'), 'All divisions', (r.divisions || []).map((d) => (typeof d === 'string' ? d : d.name))); fillSel($('orgTeam'), 'All teams', (r.teams || []).map((t) => (typeof t === 'string' ? t : t.name)));
   $('org-filters').hidden = !(r.divisions || []).length && !(r.teams || []).length;
   renderOrg(r);
@@ -294,6 +296,7 @@ function renderStatus(s) {
     updateMedLocationHint();
   }
   renderMe(s.me); lastGame = s.game;
+  if (window.StarmapUI) window.StarmapUI.update({ prefs, onlineOnlyMode });
   const msg = s.game.game === 'schema'
     ? 'The game schema files are missing. Open Setup → “Download schema” (or put api.proto and types.proto in the schema folder).'
     : s.game.game === 'auth'
@@ -322,6 +325,7 @@ function renderDash({ state, events, player, flight, connected }) {
   if ($('flightDot')) $('flightDot').hidden = !(flight && flight.isPilot);
   if (window.FlightUI) window.FlightUI.render($('flight-root'), { state, events, player, flight, connected, orgRoster: orgLast });
   if (window.DashUI) window.DashUI.render({ state, events, player, flight, orgRoster: orgLast, hasOrgAccess });
+  if (window.StarmapUI) window.StarmapUI.update({ player, connected, orgRoster: orgLast, hasOrgAccess });
   // events tab
   const list = (events || []).map((e) => ({ time: new Date(e.t).toLocaleTimeString(), kind: e.kind, detail: e.detail }));
   const box = $('events-list'); box.textContent = ''; if (list.length) box.appendChild(T.eventList(list)); $('events-empty').hidden = list.length > 0;
@@ -1205,3 +1209,4 @@ function ctlRender() {
 $('ctl-filter').addEventListener('input', ctlRender); $('ctl-refresh').addEventListener('click', ctlLoad);
 $('ctl-cfg-on').addEventListener('click', async () => { const r = await window.sct.cfgActionsSet(true); say('ctl-cfg-msg', r.ok ? 'Enabled. Restart Star Citizen for it to take effect.' : r.error, r.ok); ctlCfgRefresh(); });
 $('ctl-cfg-off').addEventListener('click', async () => { const r = await window.sct.cfgActionsSet(false); say('ctl-cfg-msg', r.ok ? 'Disabled.' : r.error, r.ok); ctlCfgRefresh(); });
+if (window.StarmapUI && $('starmap')) window.StarmapUI.init($('starmap'));

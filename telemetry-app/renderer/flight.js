@@ -222,12 +222,27 @@
   }
 
   function makeGauge(label, val, unit, toneClass) {
-    var col = !ok(val) ? '#56657a' : val < 30 ? '#ff4d5e' : val < 55 ? '#e2a43b' : '#00e5a8';
     var icon = /health/i.test(label) ? 'health' : /oxygen/i.test(label) ? 'oxygen' : /thirst|hydrat/i.test(label) ? 'thirst' : 'hunger';
+    var col = !ok(val) ? '#56657a' : val < 30 ? '#ff4d5e' : val < 55 ? '#e2a43b' : '#00e5a8';
     if (icon === 'oxygen' && ok(val) && val >= 55) col = '#38bdf8';
-    if (icon === 'thirst' && ok(val) && val >= 55) col = '#e2a43b';
-    if (icon === 'health' && ok(val) && val >= 55) col = '#ff4d6d';
-    return makeIconDialTile(label, val, 100, unit || '%', icon, col, toneClass || (ok(val) ? (val < 30 ? 'tone-bad' : val < 55 ? 'tone-warn' : '') : ''));
+    if (icon === 'thirst' && ok(val) && val >= 55) col = '#38bdf8';
+    if (icon === 'hunger' && ok(val) && val >= 55) col = '#e2a43b';
+    if (icon === 'hunger' && ok(val) && val >= 30 && val < 55) col = '#f59e0b';
+
+    var tone = toneClass || (ok(val) ? (val < 30 ? 'tone-bad' : val < 55 ? 'tone-warn' : '') : '');
+    if (typeof window.sctVitalFillSvg === 'function') {
+      var tile = el('div', 'sc-tile ' + tone);
+      var head = el('div', 'sc-tile-head');
+      head.textContent = label;
+      tile.appendChild(head);
+      tile.appendChild(window.sctVitalFillSvg(icon, val, 100, col));
+      var valRow = el('div', 'sc-dial-val');
+      valRow.appendChild(document.createTextNode(ok(val) ? fmt(val, 0) : '–'));
+      valRow.appendChild(el('span', 'sc-dial-unit', unit || '%'));
+      tile.appendChild(valRow);
+      return tile;
+    }
+    return makeIconDialTile(label, val, 100, unit || '%', icon, col, tone);
   }
 
   function makeGravityTile(grav) {
@@ -793,19 +808,51 @@
 
     var envCard = makeCard('ENVIRONMENT', 'locenv');
     var envGrid = el('div', 'sc-env-grid');
-    envGrid.appendChild(makeGravityTile(env.gravity));
-    envGrid.appendChild(makeAtmoTile(env.breathable));
-    var pressHpa = ok(env.pressure) ? env.pressure * 1013.25 : undefined;
-    envGrid.appendChild(makeIconDialTile('PRESSURE', pressHpa, 2000, 'hPa', 'pressure', '#e2a43b', 'tone-warn'));
-    var extT = ok(env.outside_temp) ? env.outside_temp : undefined;
-    var extNorm = ok(extT) ? Math.max(5, Math.min(100, ((extT + 100) / 200) * 100)) : undefined;
-    var extCol = !ok(extT) ? '#56657a' : extT > 50 ? '#ff4d5e' : extT < 0 ? '#4da6ff' : '#e2a43b';
-    var extTile = makeIconDialTile('OUTSIDE TEMP', extNorm, 100, '', 'thermo', extCol, extT > 50 ? 'tone-bad' : extT < 0 ? 'tone-cool' : 'tone-warn');
-    // Show actual °C value on the Outside Temp tile
-    extTile.lastChild.textContent = '';
-    extTile.lastChild.appendChild(document.createTextNode(ok(extT) ? fmt(extT, 1) : '–'));
-    extTile.lastChild.appendChild(el('span', 'sc-dial-unit', '°C'));
-    envGrid.appendChild(extTile);
+    if (typeof window.sctEnvIconSvg === 'function') {
+      var makeEnvTile = function (label, iconType, rawVal, col, tone, valText, unitText) {
+        var tile = el('div', 'sc-tile ' + (tone || ''));
+        var head = el('div', 'sc-tile-head');
+        head.textContent = label;
+        tile.appendChild(head);
+        tile.appendChild(window.sctEnvIconSvg(iconType, rawVal, col));
+        var valRow = el('div', 'sc-dial-val');
+        valRow.appendChild(document.createTextNode(valText));
+        if (unitText) valRow.appendChild(el('span', 'sc-dial-unit', unitText));
+        tile.appendChild(valRow);
+        return tile;
+      };
+      var gVal = ok(env.gravity) ? env.gravity : undefined;
+      var gCol = !ok(gVal) ? '#56657a' : gVal > 2.5 ? '#ff4d5e' : gVal > 1.4 ? '#e2a43b' : gVal < 0.6 ? '#38bdf8' : '#4da6ff';
+      envGrid.appendChild(makeEnvTile('GRAVITY', 'gravity', gVal, gCol, gVal > 2.5 ? 'tone-bad' : gVal > 1.4 ? 'tone-warn' : 'tone-cool', ok(gVal) ? fmt(gVal, 2) : '–', 'G'));
+
+      var aOk = env.breathable === true, aBad = env.breathable === false;
+      var aCol = aBad ? '#ff4d5e' : aOk ? '#00e5a8' : '#56657a';
+      var aTile = makeEnvTile('ATMOSPHERE', 'atmo', env.breathable, aCol, aBad ? 'tone-bad' : '', env.breathable === undefined ? 'Unknown' : (aOk ? 'Breathable' : 'Hazardous'), '');
+      aTile.lastChild.style.color = aCol;
+      envGrid.appendChild(aTile);
+
+      var pressHpa = ok(env.pressure) ? env.pressure * 1013.25 : undefined;
+      var pCol = !ok(pressHpa) ? '#56657a' : pressHpa < 200 ? '#ff4d5e' : (pressHpa < 600 || pressHpa > 1500) ? '#e2a43b' : '#00e5a8';
+      envGrid.appendChild(makeEnvTile('PRESSURE', 'pressure', pressHpa, pCol, pressHpa < 200 ? 'tone-bad' : (pressHpa < 600 || pressHpa > 1500) ? 'tone-warn' : '', ok(pressHpa) ? fmt(pressHpa, 0) : '–', 'hPa'));
+
+      var extT = ok(env.outside_temp) ? env.outside_temp : undefined;
+      var extCol = !ok(extT) ? '#56657a' : (extT > 60 || extT < -60) ? '#ff4d5e' : extT > 35 ? '#e2a43b' : extT < 0 ? '#38bdf8' : '#00e5a8';
+      var extTone = !ok(extT) ? '' : (extT > 60 || extT < -60) ? 'tone-bad' : extT > 35 ? 'tone-warn' : extT < 0 ? 'tone-cool' : '';
+      envGrid.appendChild(makeEnvTile('OUTSIDE TEMP', 'temp', extT, extCol, extTone, ok(extT) ? fmt(extT, 1) : '–', '°C'));
+    } else {
+      envGrid.appendChild(makeGravityTile(env.gravity));
+      envGrid.appendChild(makeAtmoTile(env.breathable));
+      var pressHpaFallback = ok(env.pressure) ? env.pressure * 1013.25 : undefined;
+      envGrid.appendChild(makeIconDialTile('PRESSURE', pressHpaFallback, 2000, 'hPa', 'pressure', '#e2a43b', 'tone-warn'));
+      var extTFallback = ok(env.outside_temp) ? env.outside_temp : undefined;
+      var extNorm = ok(extTFallback) ? Math.max(5, Math.min(100, ((extTFallback + 100) / 200) * 100)) : undefined;
+      var extColF = !ok(extTFallback) ? '#56657a' : extTFallback > 50 ? '#ff4d5e' : extTFallback < 0 ? '#4da6ff' : '#e2a43b';
+      var extTile = makeIconDialTile('OUTSIDE TEMP', extNorm, 100, '', 'thermo', extColF, extTFallback > 50 ? 'tone-bad' : extTFallback < 0 ? 'tone-cool' : 'tone-warn');
+      extTile.lastChild.textContent = '';
+      extTile.lastChild.appendChild(document.createTextNode(ok(extTFallback) ? fmt(extTFallback, 1) : '–'));
+      extTile.lastChild.appendChild(el('span', 'sc-dial-unit', '°C'));
+      envGrid.appendChild(extTile);
+    }
     envCard.body.appendChild(envGrid);
     midCol.appendChild(envCard.card);
 

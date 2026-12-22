@@ -7,6 +7,7 @@
 <title>Stellarock Telemetry (Beta)</title>
 <link rel="stylesheet" href="tel-ui.css">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="starmap.css">
 </head>
 <body>
 <div class="app-shell">
@@ -23,6 +24,10 @@
       <button class="tab" data-tab="dash" role="tab" title="Customizable Dashboard">
         <svg viewBox="0 0 24 24" class="rail-ico" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="3" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/></svg>
         <span class="rail-lbl">Dash</span>
+      </button>
+      <button class="tab" data-tab="starmap" role="tab" title="Fleet Atlas — Interactive Starmap">
+        <svg viewBox="0 0 24 24" class="rail-ico" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><ellipse cx="12" cy="12" rx="9.5" ry="4.2" transform="rotate(-24 12 12)" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="18.2" cy="9.2" r="1.5"/></svg>
+        <span class="rail-lbl">Starmap</span>
       </button>
       <button class="tab" data-tab="org" role="tab" title="Org (Roster, Teams, Chat, Voice, Medical)">
         <svg viewBox="0 0 24 24" class="rail-ico" aria-hidden="true"><path d="M16 11c1.7 0 3-1.3 3-3s-1.3-3-3-3-3 1.3-3 3 1.3 3 3 3zm-8 0c1.7 0 3-1.3 3-3S9.7 5 8 5 5 6.3 5 8s1.3 3 3 3zm0 2c-2.3 0-7 1.2-7 3.5V19h14v-2.5C15 14.2 10.3 13 8 13zm8 0c-.3 0-.6 0-1 .1 1.2.8 2 2 2 3.4V19h6v-2.5c0-2.3-4.7-3.5-7-3.5z"/></svg>
@@ -101,6 +106,9 @@
         <div id="dash-empty" class="notice" hidden></div>
         <div id="dash-root"></div>
       </main>
+
+      <!-- STARMAP (Fleet Atlas: Stanton, Nyx, Pyro) -->
+      <main id="starmap" class="view starmap-view" hidden></main>
 
       <!-- ORG (Roster, Teams, Chat, Voice, Medical) -->
       <main id="org" class="view" hidden>
@@ -407,7 +415,7 @@
       <img class="logo" src="logo.png" alt="Stellarock" width="36" height="36">
       <div>
         <h2 id="serialGateTitle">Serial key required</h2>
-        <p class="muted small">Enter your org serial key from the admin panel to unlock Stellarock Telemetry.</p>
+        <p class="muted small">Enter your org serial key, You can get this from Org Leadership.</p>
       </div>
     </div>
     <label for="serialSiteUrl">Website address</label>
@@ -424,6 +432,7 @@
 <script src="execHangar.js"></script>
 <script src="dash.js"></script>
 <script src="flight.js"></script>
+<script src="starmap.js"></script>
 <script src="renderer.js"></script>
 <script src="voice.js"></script>
 </body>

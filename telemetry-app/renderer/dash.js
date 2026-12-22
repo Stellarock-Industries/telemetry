@@ -46,6 +46,244 @@
     }
     return arr;
   }
+  var vitalClipSeq = 0;
+  function makeVitalFillSvg(iconType, numVal, maxV, col) {
+    var ratio = numVal !== null && numVal !== undefined && isFinite(numVal)
+      ? Math.max(0, Math.min(1, numVal / (maxV || 100)))
+      : 0;
+    var cid = 'sc-vclip-' + (++vitalClipSeq);
+    var s = svg('svg', { viewBox: '0 0 100 88', role: 'img', 'aria-label': iconType }, 'sc-dial-svg sc-vital-svg');
+    var defs = svg('defs', {});
+    var cp = svg('clipPath', { id: cid });
+
+    var topY = 18, botY = 78;
+    if (iconType === 'hunger') { topY = 20; botY = 74; }
+    else if (iconType === 'thirst') { topY = 16; botY = 78; }
+    else if (iconType === 'oxygen') { topY = 21; botY = 78; }
+    else if (iconType === 'health') { topY = 18; botY = 78; }
+
+    var fillH = (botY - topY) * ratio;
+    var fillY = botY - fillH;
+    cp.appendChild(svg('rect', { x: 0, y: fillY.toFixed(2), width: 100, height: (fillH + 2).toFixed(2) }));
+    defs.appendChild(cp);
+    s.appendChild(defs);
+
+    var fillG = svg('g', { 'clip-path': 'url(#' + cid + ')' });
+    var bgFill = '#131c28';
+    var rimStroke = '#2d3d52';
+
+    if (iconType === 'hunger') {
+      var topBun = 'M23 39 C23 19, 77 19, 77 39 Z';
+      var lettuce = 'M20 42 Q27 38, 34 42 T48 42 T62 42 T80 42 L79 47 L21 47 Z';
+      var botBun = 'M24 60 H76 V65 C76 71, 69 74, 50 74 C31 74, 24 71, 24 65 Z';
+
+      s.appendChild(svg('path', { d: topBun, fill: bgFill, stroke: rimStroke, 'stroke-width': 2 }));
+      s.appendChild(svg('path', { d: lettuce, fill: bgFill, stroke: rimStroke, 'stroke-width': 1.8 }));
+      s.appendChild(svg('rect', { x: 21, y: 48, width: 58, height: 10, rx: 5, fill: bgFill, stroke: rimStroke, 'stroke-width': 2 }));
+      s.appendChild(svg('path', { d: botBun, fill: bgFill, stroke: rimStroke, 'stroke-width': 2 }));
+
+      if (ratio > 0.005) {
+        fillG.appendChild(svg('path', { d: topBun, fill: col }));
+        fillG.appendChild(svg('ellipse', { cx: 39, cy: 29, rx: 2.2, ry: 1.3, fill: '#0b1017', 'fill-opacity': 0.45, transform: 'rotate(-15 39 29)' }));
+        fillG.appendChild(svg('ellipse', { cx: 50, cy: 25, rx: 2.2, ry: 1.3, fill: '#0b1017', 'fill-opacity': 0.45 }));
+        fillG.appendChild(svg('ellipse', { cx: 61, cy: 29, rx: 2.2, ry: 1.3, fill: '#0b1017', 'fill-opacity': 0.45, transform: 'rotate(15 61 29)' }));
+        fillG.appendChild(svg('path', { d: lettuce, fill: col, 'fill-opacity': 0.68 }));
+        fillG.appendChild(svg('rect', { x: 21, y: 48, width: 58, height: 10, rx: 5, fill: col, 'fill-opacity': 0.85 }));
+        fillG.appendChild(svg('path', { d: botBun, fill: col }));
+        if (ratio < 0.99) {
+          fillG.appendChild(svg('line', { x1: 18, y1: fillY.toFixed(2), x2: 82, y2: fillY.toFixed(2), stroke: '#ffffff', 'stroke-width': 1.5, 'stroke-opacity': 0.55 }));
+        }
+        s.appendChild(fillG);
+      }
+      s.appendChild(svg('path', { d: topBun, fill: 'none', stroke: rimStroke, 'stroke-width': 1.6 }));
+      s.appendChild(svg('rect', { x: 21, y: 48, width: 58, height: 10, rx: 5, fill: 'none', stroke: rimStroke, 'stroke-width': 1.6 }));
+      s.appendChild(svg('path', { d: botBun, fill: 'none', stroke: rimStroke, 'stroke-width': 1.6 }));
+    } else if (iconType === 'thirst') {
+      var bottle = 'M42 16 H58 V22 L67 31 V73 C67 76, 64 78, 60 78 H40 C36 78, 33 76, 33 73 V31 L42 22 Z';
+      s.appendChild(svg('rect', { x: 40, y: 8, width: 20, height: 8, rx: 2, fill: '#1e2b3c', stroke: rimStroke, 'stroke-width': 1.8 }));
+      s.appendChild(svg('path', { d: bottle, fill: bgFill, stroke: rimStroke, 'stroke-width': 2.2 }));
+
+      if (ratio > 0.005) {
+        fillG.appendChild(svg('path', { d: bottle, fill: col, 'fill-opacity': 0.88 }));
+        fillG.appendChild(svg('circle', { cx: 43, cy: 63, r: 2.1, fill: '#ffffff', 'fill-opacity': 0.35 }));
+        fillG.appendChild(svg('circle', { cx: 56, cy: 52, r: 1.5, fill: '#ffffff', 'fill-opacity': 0.35 }));
+        if (ratio < 0.99) {
+          fillG.appendChild(svg('line', { x1: 33, y1: fillY.toFixed(2), x2: 67, y2: fillY.toFixed(2), stroke: '#ffffff', 'stroke-width': 1.8, 'stroke-opacity': 0.65 }));
+        }
+        s.appendChild(fillG);
+      }
+      s.appendChild(svg('path', { d: bottle, fill: 'none', stroke: rimStroke, 'stroke-width': 2 }));
+      s.appendChild(svg('path', { d: 'M59 42 H64 M59 52 H64 M59 62 H64', stroke: '#ffffff', 'stroke-width': 1.4, 'stroke-opacity': 0.3, 'stroke-linecap': 'round' }));
+    } else if (iconType === 'oxygen') {
+      var tank = 'M33 34 C33 24, 40 21, 50 21 C60 21, 67 24, 67 34 V73 C67 76.5, 63 78, 50 78 C37 78, 33 76.5, 33 73 Z';
+      s.appendChild(svg('rect', { x: 41, y: 8, width: 18, height: 4, rx: 2, fill: '#3b4d63' }));
+      s.appendChild(svg('rect', { x: 47, y: 12, width: 6, height: 6, fill: '#2d3d52' }));
+      s.appendChild(svg('rect', { x: 43, y: 17, width: 14, height: 5, rx: 1.5, fill: '#3b4d63' }));
+      s.appendChild(svg('path', { d: tank, fill: bgFill, stroke: rimStroke, 'stroke-width': 2.2 }));
+
+      if (ratio > 0.005) {
+        fillG.appendChild(svg('path', { d: tank, fill: col, 'fill-opacity': 0.88 }));
+        fillG.appendChild(svg('rect', { x: 37, y: 29, width: 3.5, height: 42, rx: 1.7, fill: '#ffffff', 'fill-opacity': 0.2 }));
+        if (ratio < 0.99) {
+          fillG.appendChild(svg('line', { x1: 33, y1: fillY.toFixed(2), x2: 67, y2: fillY.toFixed(2), stroke: '#ffffff', 'stroke-width': 1.8, 'stroke-opacity': 0.65 }));
+        }
+        s.appendChild(fillG);
+      }
+      s.appendChild(svg('path', { d: tank, fill: 'none', stroke: rimStroke, 'stroke-width': 2 }));
+      var oTxt = svg('text', { x: 45, y: 58, 'text-anchor': 'middle', fill: '#ffffff', stroke: '#0b1017', 'stroke-width': 2.5, 'paint-order': 'stroke', 'font-size': '19', 'font-weight': '800', 'font-family': 'sans-serif' });
+      oTxt.textContent = 'O';
+      var oSub = svg('text', { x: 57, y: 62, 'text-anchor': 'middle', fill: '#ffffff', stroke: '#0b1017', 'stroke-width': 2, 'paint-order': 'stroke', 'font-size': '12', 'font-weight': '800', 'font-family': 'sans-serif' });
+      oSub.textContent = '2';
+      s.appendChild(oTxt);
+      s.appendChild(oSub);
+    } else {
+      var cross = 'M41 18 H59 C60.5 18 61 18.5 61 20 V37 H78 C79.5 37 80 37.5 80 39 V57 C80 58.5 79.5 59 78 59 H61 V76 C61 77.5 60.5 78 59 78 H41 C39.5 78 39 77.5 39 76 V59 H22 C20.5 59 20 58.5 20 57 V39 C20 37.5 20.5 37 22 37 H39 V20 C39 18.5 39.5 18 41 18 Z';
+      s.appendChild(svg('path', { d: cross, fill: bgFill, stroke: rimStroke, 'stroke-width': 2.2 }));
+      if (ratio > 0.005) {
+        fillG.appendChild(svg('path', { d: cross, fill: col, 'fill-opacity': 0.9 }));
+        if (ratio < 0.99) {
+          fillG.appendChild(svg('line', { x1: 20, y1: fillY.toFixed(2), x2: 80, y2: fillY.toFixed(2), stroke: '#ffffff', 'stroke-width': 1.8, 'stroke-opacity': 0.65 }));
+        }
+        s.appendChild(fillG);
+      }
+      s.appendChild(svg('path', { d: cross, fill: 'none', stroke: rimStroke, 'stroke-width': 2 }));
+      s.appendChild(svg('path', { d: 'M27 48 H39 L44 41 L49 55 L54 44 L58 48 H73', fill: 'none', stroke: '#ffffff', 'stroke-width': 2, 'stroke-opacity': 0.85, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    }
+    return s;
+  }
+  window.sctVitalFillSvg = makeVitalFillSvg;
+
+  function makeEnvIconSvg(iconType, val, col) {
+    var s = svg('svg', { viewBox: '0 0 100 88', role: 'img', 'aria-label': iconType }, 'sc-dial-svg sc-env-svg');
+    var bgFill = '#131c28';
+    var rimStroke = '#2d3d52';
+
+    if (iconType === 'gravity') {
+      var hasG = ok(val);
+      var gRatio = hasG ? Math.max(0.05, Math.min(1, val / 2.0)) : 0;
+      var cid = 'sc-vclip-' + (++vitalClipSeq);
+      var defs = svg('defs', {});
+      var cp = svg('clipPath', { id: cid });
+      var topY = 16, botY = 60;
+      var fillH = (botY - topY) * gRatio;
+      var fillY = botY - fillH;
+      cp.appendChild(svg('rect', { x: 0, y: fillY.toFixed(2), width: 100, height: (fillH + 2).toFixed(2) }));
+      defs.appendChild(cp);
+      s.appendChild(defs);
+
+      // Planet sphere + tilted orbital ring
+      s.appendChild(svg('circle', { cx: 50, cy: 38, r: 20, fill: bgFill, stroke: rimStroke, 'stroke-width': 2.2 }));
+      if (gRatio > 0.005) {
+        var fillG = svg('g', { 'clip-path': 'url(#' + cid + ')' });
+        fillG.appendChild(svg('circle', { cx: 50, cy: 38, r: 20, fill: col, 'fill-opacity': 0.88 }));
+        if (gRatio < 0.99) {
+          fillG.appendChild(svg('line', { x1: 28, y1: fillY.toFixed(2), x2: 72, y2: fillY.toFixed(2), stroke: '#ffffff', 'stroke-width': 1.6, 'stroke-opacity': 0.6 }));
+        }
+        s.appendChild(fillG);
+      }
+      s.appendChild(svg('circle', { cx: 50, cy: 38, r: 20, fill: 'none', stroke: rimStroke, 'stroke-width': 2 }));
+      s.appendChild(svg('ellipse', { cx: 50, cy: 38, rx: 30, ry: 7.5, fill: 'none', stroke: col, 'stroke-width': 1.8, 'stroke-opacity': hasG ? 0.75 : 0.35, transform: 'rotate(-16 50 38)' }));
+      // Downward gravity pull arrow & ground line
+      s.appendChild(svg('path', { d: 'M50 58 V74 M43 68 L50 75 L57 68', fill: 'none', stroke: col, 'stroke-width': 2.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+      s.appendChild(svg('line', { x1: 28, y1: 79, x2: 72, y2: 79, stroke: rimStroke, 'stroke-width': 2, 'stroke-linecap': 'round' }));
+    } else if (iconType === 'pressure') {
+      // Barometer dial with live rotating needle
+      var pRatio = ok(val) ? Math.max(0, Math.min(1, val / 2000)) : 0;
+      var cx = 50, cy = 48, r = 30;
+      var pPolar = function (deg) { var rad = deg * Math.PI / 180; return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)]; };
+      var pArc = function (d1, d2) {
+        var a = pPolar(d1), b = pPolar(d2);
+        return 'M' + a[0].toFixed(2) + ' ' + a[1].toFixed(2) + ' A' + r + ' ' + r + ' 0 ' + (d2 - d1 > 180 ? 1 : 0) + ' 1 ' + b[0].toFixed(2) + ' ' + b[1].toFixed(2);
+      };
+      var arcLen = 2 * Math.PI * r * (240 / 360);
+      s.appendChild(svg('circle', { cx: cx, cy: cy, r: 34, fill: bgFill, stroke: rimStroke, 'stroke-width': 2 }));
+      s.appendChild(svg('path', { d: pArc(150, 390), fill: 'none', stroke: '#1e2938', 'stroke-width': 6, 'stroke-linecap': 'round' }));
+      if (pRatio > 0.005) {
+        s.appendChild(svg('path', {
+          d: pArc(150, 390), fill: 'none', stroke: col, 'stroke-width': 6, 'stroke-linecap': 'round',
+          'stroke-dasharray': arcLen.toFixed(2), 'stroke-dashoffset': (arcLen * (1 - pRatio)).toFixed(2),
+        }));
+      }
+      // Scale ticks
+      for (var t = 0; t <= 4; t++) {
+        var td = (150 + t * 60) * Math.PI / 180;
+        s.appendChild(svg('line', {
+          x1: (cx + 22 * Math.cos(td)).toFixed(1), y1: (cy + 22 * Math.sin(td)).toFixed(1),
+          x2: (cx + 26 * Math.cos(td)).toFixed(1), y2: (cy + 26 * Math.sin(td)).toFixed(1),
+          stroke: '#64748b', 'stroke-width': 1.5, 'stroke-linecap': 'round',
+        }));
+      }
+      // Needle
+      var nAng = (150 + pRatio * 240) * Math.PI / 180;
+      s.appendChild(svg('line', {
+        x1: cx, y1: cy,
+        x2: (cx + 21 * Math.cos(nAng)).toFixed(2), y2: (cy + 21 * Math.sin(nAng)).toFixed(2),
+        stroke: '#ffffff', 'stroke-width': 2.4, 'stroke-linecap': 'round',
+      }));
+      s.appendChild(svg('circle', { cx: cx, cy: cy, r: 4, fill: col }));
+      var pLbl = svg('text', { x: 50, y: 73, 'text-anchor': 'middle', fill: '#8ea2bc', 'font-size': '8.5', 'font-weight': '700', 'font-family': 'monospace' });
+      pLbl.textContent = 'ATM';
+      s.appendChild(pLbl);
+    } else if (iconType === 'temp') {
+      // Thermometer filling from -100C to +100C
+      var tRatio = ok(val) ? Math.max(0.08, Math.min(1, (val + 100) / 200)) : 0.35;
+      s.appendChild(svg('rect', { x: 43, y: 10, width: 14, height: 52, rx: 7, fill: bgFill, stroke: rimStroke, 'stroke-width': 2 }));
+      s.appendChild(svg('circle', { cx: 50, cy: 66, r: 12, fill: bgFill, stroke: rimStroke, 'stroke-width': 2 }));
+      s.appendChild(svg('circle', { cx: 50, cy: 66, r: 8.5, fill: col }));
+      var tFillH = 42 * tRatio;
+      s.appendChild(svg('rect', { x: 47, y: (58 - tFillH).toFixed(2), width: 6, height: (tFillH + 6).toFixed(2), rx: 3, fill: col }));
+      // Tick marks along thermometer
+      [20, 30, 40, 50].forEach(function (ty) {
+        s.appendChild(svg('line', { x1: 59, y1: ty, x2: 64, y2: ty, stroke: '#64748b', 'stroke-width': 1.5, 'stroke-linecap': 'round' }));
+      });
+    } else {
+      // Atmosphere lungs icon (breathable = glowing/breathing, hazardous = warning)
+      var isOk = val === true;
+      var isBad = val === false;
+      var lCls = isOk ? 'sc-lungs-ok' : isBad ? 'sc-lungs-bad' : '';
+      var g = svg('g', {}, lCls);
+      g.appendChild(svg('path', { d: 'M50 14 V34 M50 28 L41 35 M50 28 L59 35', fill: 'none', stroke: col, 'stroke-width': 3.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+      g.appendChild(svg('path', {
+        d: 'M43 30 C30 30, 20 42, 20 58 C20 67, 25 72, 32 72 C39 72, 43 67, 43 58 Z M57 30 C70 30, 80 42, 80 58 C80 67, 75 72, 68 72 C61 72, 57 67, 57 58 Z',
+        fill: col, 'fill-opacity': isOk || isBad ? 0.85 : 0.25, stroke: col, 'stroke-width': 2,
+      }));
+      if (isBad) {
+        g.appendChild(svg('line', { x1: 24, y1: 20, x2: 76, y2: 72, stroke: '#ff4d5e', 'stroke-width': 3.5, 'stroke-linecap': 'round' }));
+      }
+      s.appendChild(g);
+    }
+    return s;
+  }
+  window.sctEnvIconSvg = makeEnvIconSvg;
+
+  function makeHeartbeatPill(bpm) {
+    var hasBpm = ok(bpm) && bpm > 0;
+    var zoneCol = !hasBpm ? '#56657a' : bpm > 140 ? '#ff4d5e' : bpm > 100 ? '#e2a43b' : '#ff4d6d';
+    var pill = el('div', 'gg-mini-pill gg-hb-pill');
+    var ico = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, 'gg-hb-ico' + (hasBpm ? ' is-beating' : ''));
+    ico.style.color = zoneCol;
+    if (hasBpm) {
+      var period = 60 / Math.max(30, Math.min(220, bpm));
+      ico.style.animationDuration = period.toFixed(3) + 's';
+      ico.style.animationDelay = '-' + (((performance.now() / 1000) % period)).toFixed(3) + 's';
+    }
+    ico.appendChild(svg('path', {
+      d: 'M12 20.5s-8-4.9-8-11A4.5 4.5 0 0 1 12 6.8 4.5 4.5 0 0 1 20 9.5c0 6.1-8 11-8 11z',
+      fill: 'currentColor',
+    }));
+    ico.appendChild(svg('path', {
+      d: 'M6.5 11.5h2.7l1.3-2.5 2 5 1.3-2.5h3.7',
+      fill: 'none', stroke: '#090d13', 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    }));
+    pill.appendChild(ico);
+
+    var valWrap = el('span', 'gg-hb-read');
+    valWrap.appendChild(el('span', 'cp-seg-val', hasBpm ? fmt(bpm, 0) : '–'));
+    valWrap.appendChild(el('span', 'gg-hb-unit', 'BPM'));
+    pill.appendChild(valWrap);
+    return pill;
+  }
+
   function makeArcDialSvg(numVal, maxV, col, unit, rawText) {
     var ratio = numVal !== null ? Math.max(0, Math.min(1, numVal / (maxV || 100))) : 0;
     var polar = function (deg) { var r = deg * Math.PI / 180; return [50 + 34 * Math.cos(r), 50 + 34 * Math.sin(r)]; };
@@ -527,46 +765,83 @@
         box.appendChild(makeProgressRow('HUNGER', ok(vit.hunger) ? vit.hunger : null, 100, '%', '#e2a43b'));
         box.appendChild(makeProgressRow('THIRST', ok(vit.thirst) ? vit.thirst : null, 100, '%', '#00e5a8'));
         var vPillsB = el('div', 'gg-mini-pills');
-        [['BPM', ok(vit.heart_rate) ? fmt(vit.heart_rate, 0) : '–'], ['TEMP', ok(vit.body_temp) ? fmt(vit.body_temp, 1) + '°C' : '–']].forEach(function (p) {
-          var c = el('div', 'gg-mini-pill'); c.appendChild(el('span', 'cp-env-k', p[0])); c.appendChild(el('span', 'cp-seg-val', p[1])); vPillsB.appendChild(c);
-        });
+        vPillsB.appendChild(makeHeartbeatPill(vit.heart_rate));
+        var tempPillB = el('div', 'gg-mini-pill');
+        tempPillB.appendChild(el('span', 'cp-env-k', 'TEMP'));
+        tempPillB.appendChild(el('span', 'cp-seg-val', ok(vit.body_temp) ? fmt(vit.body_temp, 1) + ' °C' : '–'));
+        vPillsB.appendChild(tempPillB);
         box.appendChild(vPillsB);
       } else {
         var vGrid = el('div', 'gg-dial-grid');
+        var hpColD = !ok(vit.health) ? '#56657a' : vit.health < 30 ? '#ff4d5e' : vit.health < 55 ? '#e2a43b' : '#00e5a8';
+        var o2ColD = !ok(vit.oxygen) ? '#56657a' : vit.oxygen < 30 ? '#ff4d5e' : vit.oxygen < 55 ? '#e2a43b' : '#38bdf8';
+        var fdColD = !ok(vit.hunger) ? '#56657a' : vit.hunger < 30 ? '#ff4d5e' : vit.hunger < 55 ? '#f59e0b' : '#e2a43b';
+        var wtColD = !ok(vit.thirst) ? '#56657a' : vit.thirst < 30 ? '#ff4d5e' : vit.thirst < 55 ? '#e2a43b' : '#38bdf8';
         [
-          ['HEALTH', ok(vit.health) ? vit.health : null, ok(vit.health) && vit.health < 35 ? '#ff4d5e' : '#00e5a8', '%'],
-          ['OXYGEN', ok(vit.oxygen) ? vit.oxygen : null, '#4da6ff', '%'],
-          ['HUNGER', ok(vit.hunger) ? vit.hunger : null, '#e2a43b', '%'],
-          ['THIRST', ok(vit.thirst) ? vit.thirst : null, '#00e5a8', '%'],
+          ['HEALTH', 'health', ok(vit.health) ? vit.health : null, hpColD],
+          ['OXYGEN', 'oxygen', ok(vit.oxygen) ? vit.oxygen : null, o2ColD],
+          ['HUNGER', 'hunger', ok(vit.hunger) ? vit.hunger : null, fdColD],
+          ['THIRST', 'thirst', ok(vit.thirst) ? vit.thirst : null, wtColD],
         ].forEach(function (d) {
           var cell = el('div', 'gg-dial-cell');
-          cell.appendChild(makeArcDialSvg(d[1], 100, d[2], d[3]));
-          cell.appendChild(el('span', 'gg-dial-lbl', d[0]));
+          cell.appendChild(makeVitalFillSvg(d[1], d[2], 100, d[3]));
+          var metaRow = el('div', 'gg-dial-meta');
+          metaRow.appendChild(el('span', 'gg-dial-val', d[2] !== null ? fmt(d[2], 0) + '%' : '–'));
+          metaRow.appendChild(el('span', 'gg-dial-lbl', d[0]));
+          cell.appendChild(metaRow);
           vGrid.appendChild(cell);
         });
         box.appendChild(vGrid);
         var vPills = el('div', 'gg-mini-pills');
-        [['HEART', ok(vit.heart_rate) ? fmt(vit.heart_rate, 0) + ' BPM' : '–'], ['TEMP', ok(vit.body_temp) ? fmt(vit.body_temp, 1) + ' °C' : '–']].forEach(function (p) {
-          var c = el('div', 'gg-mini-pill'); c.appendChild(el('span', 'cp-env-k', p[0])); c.appendChild(el('span', 'cp-seg-val', p[1])); vPills.appendChild(c);
-        });
+        vPills.appendChild(makeHeartbeatPill(vit.heart_rate));
+        var tempPill = el('div', 'gg-mini-pill');
+        tempPill.appendChild(el('span', 'cp-env-k', 'TEMP'));
+        tempPill.appendChild(el('span', 'cp-seg-val', ok(vit.body_temp) ? fmt(vit.body_temp, 1) + '°C' : '–'));
+        vPills.appendChild(tempPill);
         box.appendChild(vPills);
       }
     } else if (widgetId === 'env') {
-      var eGrid = el('div', 'gg-stat-grid-2');
-      [
-        ['GRAVITY', ok(env.gravity) ? fmt(env.gravity, 2) + ' G' : '–'],
-        ['PRESSURE', ok(env.pressure) ? fmt(env.pressure * 1013.25, 0) + ' hPa' : '–'],
-        ['EXT. TEMP', ok(env.outside_temp) ? fmt(env.outside_temp, 1) + ' °C' : '–'],
-        ['RADIATION', ok(vit.radiation) ? fmt(vit.radiation, 2) : '0.00'],
-      ].forEach(function (r) {
-        var b = el('div', 'cp-stat-box');
-        b.appendChild(el('div', 'cp-stat-k', r[0]));
-        b.appendChild(el('div', 'cp-stat-v', r[1]));
-        eGrid.appendChild(b);
-      });
-      box.appendChild(eGrid);
-      box.appendChild(makeProgressRow('RADIATION', ok(vit.radiation) ? vit.radiation : 0, 1.5, 'R/s', ok(vit.radiation) && vit.radiation > 0.5 ? '#ff4d5e' : '#e2a43b'));
-      box.appendChild(el('div', 'cp-atmo-pill' + (env.breathable === false ? ' bad' : ''), env.breathable === undefined ? 'ATMO: UNKNOWN' : (env.breathable ? 'ATMO: BREATHABLE' : 'ATMO: HAZARDOUS')));
+      if (wStyle === 'list') {
+        [
+          ['GRAVITY', ok(env.gravity) ? fmt(env.gravity, 2) + ' G' : '–'],
+          ['PRESSURE', ok(env.pressure) ? fmt(env.pressure * 1013.25, 0) + ' hPa' : '–'],
+          ['EXT. TEMP', ok(env.outside_temp) ? fmt(env.outside_temp, 1) + ' °C' : '–'],
+          ['RADIATION', ok(vit.radiation) ? fmt(vit.radiation, 2) + ' R/s' : '0.00 R/s'],
+          ['ATMOSPHERE', env.breathable === undefined ? 'Unknown' : (env.breathable ? 'Breathable' : 'Hazardous')],
+        ].forEach(function (r) {
+          var row = el('div', 'cp-wpn-row');
+          row.appendChild(el('span', 'cp-env-k', r[0]));
+          row.appendChild(el('span', 'cp-seg-val', r[1]));
+          box.appendChild(row);
+        });
+      } else {
+        var gVal = ok(env.gravity) ? env.gravity : null;
+        var gCol = !ok(gVal) ? '#56657a' : gVal > 2.5 ? '#ff4d5e' : gVal > 1.4 ? '#e2a43b' : gVal < 0.6 ? '#38bdf8' : '#4da6ff';
+        var pHpa = ok(env.pressure) ? env.pressure * 1013.25 : null;
+        var pCol = !ok(pHpa) ? '#56657a' : pHpa < 200 ? '#ff4d5e' : (pHpa < 600 || pHpa > 1500) ? '#e2a43b' : '#00e5a8';
+        var tVal = ok(env.outside_temp) ? env.outside_temp : null;
+        var tCol = !ok(tVal) ? '#56657a' : (tVal > 60 || tVal < -60) ? '#ff4d5e' : tVal > 35 ? '#e2a43b' : tVal < 0 ? '#38bdf8' : '#00e5a8';
+        var aCol = env.breathable === false ? '#ff4d5e' : env.breathable === true ? '#00e5a8' : '#56657a';
+        var aTxt = env.breathable === undefined ? '–' : (env.breathable ? 'OK' : 'HAZARD');
+
+        var eDialGrid = el('div', 'gg-dial-grid');
+        [
+          ['GRAVITY', 'gravity', gVal, gCol, gVal !== null ? fmt(gVal, 2) + 'G' : '–'],
+          ['PRESSURE', 'pressure', pHpa, pCol, pHpa !== null ? fmt(pHpa, 0) + ' hPa' : '–'],
+          ['EXT TEMP', 'temp', tVal, tCol, tVal !== null ? fmt(tVal, 1) + '°C' : '–'],
+          ['ATMO', 'atmo', env.breathable, aCol, aTxt],
+        ].forEach(function (d) {
+          var cell = el('div', 'gg-dial-cell');
+          cell.appendChild(makeEnvIconSvg(d[1], d[2], d[3]));
+          var metaRow = el('div', 'gg-dial-meta');
+          metaRow.appendChild(el('span', 'gg-dial-val', d[4]));
+          metaRow.appendChild(el('span', 'gg-dial-lbl', d[0]));
+          cell.appendChild(metaRow);
+          eDialGrid.appendChild(cell);
+        });
+        box.appendChild(eDialGrid);
+        box.appendChild(makeProgressRow('RADIATION', ok(vit.radiation) ? vit.radiation : 0, 1.5, 'R/s', ok(vit.radiation) && vit.radiation > 0.5 ? '#ff4d5e' : '#e2a43b'));
+      }
     } else if (widgetId === 'vehicle') {
       var scr = el('div', 'cp-ship-screen');
       scr.appendChild(el('div', 'cp-ship-title', sh.name || sh.class_name || 'NO VEHICLE'));
@@ -1125,6 +1400,7 @@
       field('Widget', selInp(WIDGET_CATALOG.map(function (w) { return [w.id, w.title]; }), item.widgetId, function (v) { item.widgetId = v; item.widgetStyle = ''; }));
       var W_STYLES = {
         vitals: [['dials', 'Mini Dials'], ['bars', 'Progress Bars'], ['list', 'Compact List']],
+        env: [['dials', 'Environment Gauges'], ['list', 'Compact List']],
         vehicle: [['dials', 'Hull & Shield Dials'], ['list', 'Compact List']],
         quantum: [['dials', 'Spool & Cal Dials'], ['list', 'Compact List']],
         boost: [['dials', 'Output & Reserve Dials'], ['list', 'Compact List']],

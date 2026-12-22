@@ -139,7 +139,7 @@ class Uploader extends EventEmitter {
     finally { this.busy = false; }
   }
   fail(e) {
-    if (e.fatal) { this.fatal = e; this.emit('status', { ok: false, fatal: true, text: e.status === 401 ? (e.json && e.json.server_time ? e.message : 'Rejected by the site. The token was revoked or is wrong. Create a new one.') : e.message }); return; }
+    if (e.fatal) { this.fatal = e; this.emit('status', { ok: false, fatal: true, text: e.status === 401 ? ((e.json && e.json.server_time) || /suspended/i.test(e.message) ? e.message : 'Rejected by the site. The token was revoked or is wrong. Create a new one.') : e.message }); return; }
     this.backoff = e.retryAfter ? e.retryAfter * 1000 : Math.min(30000, this.backoff ? this.backoff * 2 : 2000);
     this.nextAt = Date.now() + this.backoff;
     this.emit('status', { ok: false, text: 'Upload failed (' + (e.message || 'network') + '). Retrying in ' + Math.round(this.backoff / 1000) + ' s' });

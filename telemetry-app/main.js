@@ -57,7 +57,7 @@ async function linkNow() {
     const r = await uploader.hello(); linkTries = 0;
     status.user = r.user; status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status);
   } catch (e) {
-    if (e.fatal) { status.site = { ok: false, fatal: true, text: e.status === 401 ? 'Rejected by the site. The token was revoked or is wrong. Create a new one.' : e.message }; send('status', status); return; }
+    if (e.fatal) { status.site = { ok: false, fatal: true, text: e.status === 401 && !/suspended/i.test(e.message) ? 'Rejected by the site. The token was revoked or is wrong. Create a new one.' : e.message }; send('status', status); return; }
     status.site = { ok: false, text: 'Cannot reach the site (' + (e.message || 'network') + '). Retrying' }; send('status', status);
     linkTimer = setTimeout(linkNow, Math.min(300000, 10000 * 2 ** Math.min(linkTries++, 5)));
   }
