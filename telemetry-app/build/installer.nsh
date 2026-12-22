@@ -9,10 +9,9 @@ Var SerialSiteUrl
 Var SerialKeyVal
 
 !macro customPageAfterChangeDir
-  Page custom SerialKeyPageCreate SerialKeyPageLeave
-!macroend
-
-Function SerialKeyPageCreate
+  !ifndef BUILD_UNINSTALLER
+    Page custom SerialKeyPageCreate SerialKeyPageLeave
+    Function SerialKeyPageCreate
   ${If} ${Silent}
     Abort
   ${EndIf}
@@ -95,3 +94,5 @@ Function SerialKeyPageLeave
     Abort
   ${EndIf}
 FunctionEnd
+  !endif
+!macroend
