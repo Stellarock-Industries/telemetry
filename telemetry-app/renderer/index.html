@@ -319,6 +319,10 @@
           <label class="check"><input type="radio" name="mode" value="full"> Upload everything to my private page <span class="muted">(others only see what is ticked below)</span></label>
           <label class="check"><input type="radio" name="mode" value="shared"> Upload only what I share with the org <span class="muted">(vitals, wallet, flight data never leave this PC unless ticked)</span></label>
           <div id="prefs" class="prefs"></div>
+          <div class="consent-box" id="consentBox">
+            <label class="check"><input type="checkbox" id="agreeOrg"> I agree that I am sharing my telemetry data internally with the org.</label>
+            <label class="check"><input type="checkbox" id="agreePooled"> I agree to have my data pooled in the org website to share, This data is not stored its only shared while its active.</label>
+          </div>
           <div class="row"><button id="savePrefs" class="btn">Save sharing</button><span id="prefMsg" class="msg"></span></div>
         </section>
 
@@ -392,6 +396,23 @@
         </section>
       </main>
     </div>
+  </div>
+</div>
+
+<div id="serialGate" class="serial-gate" role="dialog" aria-modal="true" aria-labelledby="serialGateTitle" hidden>
+  <div class="serial-card panel">
+    <div class="serial-head">
+      <img class="logo" src="logo.png" alt="Stellarock" width="36" height="36">
+      <div>
+        <h2 id="serialGateTitle">Serial key required</h2>
+        <p class="muted small">Enter your org serial key from the admin panel to unlock Stellarock Telemetry.</p>
+      </div>
+    </div>
+    <label for="serialSiteUrl">Website address</label>
+    <input id="serialSiteUrl" type="url" value="https://stellarock.org" placeholder="https://stellarock.org" autocomplete="off" spellcheck="false">
+    <label for="serialKeyInput">Serial key</label>
+    <input id="serialKeyInput" type="text" placeholder="STRK-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" maxlength="64">
+    <div class="row"><button id="serialActivate" class="btn primary" type="button">Activate</button><span id="serialMsg" class="msg"></span></div>
   </div>
 </div>
 

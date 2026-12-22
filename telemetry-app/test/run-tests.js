@@ -401,5 +401,47 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  await t('settings: sharing defaults off, consent flag, and serial key storage', () => {
+    const os = require('os');
+    const { Settings } = require('../src/settings');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sct-serial-'));
+    try {
+      const s = new Settings(dir, null);
+      assert.strictEqual(s.view().mode, 'shared');
+      assert.strictEqual(s.view().shareConsent, false);
+      assert.strictEqual(s.view().hasSerialKey, false);
+      s.setSerialKey('strk-abcd-efgh-ijkl-mnop');
+      assert.strictEqual(s.hasSerialKey(), true);
+      assert.strictEqual(s.getSerialKey(), 'STRK-ABCD-EFGH-IJKL-MNOP');
+      s.set({ shareConsent: true });
+      assert.strictEqual(s.view().shareConsent, true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  await t('uploader: verifySerial and serial-required 403 handling', async () => {
+    const { Uploader, verifySerial } = require('../src/uploader');
+    const okRes = await verifySerial('https://x.example', 'STRK-1111-2222-3333-4444', async () => ({ status: 200, json: { ok: true }, headers: {} }));
+    assert.strictEqual(okRes.ok, true);
+    const badRes = await verifySerial('https://x.example', 'STRK-BAD', async () => ({ status: 403, json: { ok: false, error: 'Invalid serial key.' }, headers: {} }));
+    assert.strictEqual(badRes.ok, false);
+    assert.strictEqual(badRes.error, 'Invalid serial key.');
+
+    let serialEvent = null;
+    const u = new Uploader({
+      getConfig: () => ({ siteUrl: 'https://x.example', token: 'sctd1.1.' + 'a'.repeat(48), mode: 'shared', serialKey: 'OLD' }),
+      post: async (_o, _h, body) => {
+        const parsed = JSON.parse(body);
+        assert.strictEqual(parsed.client, 'desktop');
+        assert.strictEqual(parsed.serial_key, 'OLD');
+        return { status: 403, json: { error: 'Serial regenerated', serial_required: true }, headers: {} };
+      }
+    });
+    u.on('serial-required', (m) => { serialEvent = m; });
+    await assert.rejects(() => u.hello(), (e) => e.fatal === true && e.serialRequired === true);
+    assert.strictEqual(serialEvent, 'Serial regenerated');
+  });
   console.log(failed ? '\n' + failed + ' FAILED' : '\nALL PASSED'); process.exit(failed ? 1 : 0);
 })();

@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 // The page gets a small, fixed set of functions - never ipcRenderer itself or Node.
 const invoke = (ch) => (...a) => ipcRenderer.invoke(ch, ...a);
 contextBridge.exposeInMainWorld('sct', {
-  info: invoke('app:info'), saveSettings: invoke('settings:save'), setScale: invoke('ui:scale'), setDisplay: invoke('ui:display'), setToken: invoke('token:set'), testSite: invoke('site:test'), savePrefs: invoke('prefs:save'), roster: invoke('roster:get'), chatChannels: invoke('chat:channels'), chatFetch: invoke('chat:fetch'), chatSend: invoke('chat:send'), medStatus: invoke('med:status'), medRequest: invoke('med:request'), medAct: invoke('med:act'), onMed: (cb) => ipcRenderer.on('med', (_e, p) => cb(p)),
+  info: invoke('app:info'), saveSettings: invoke('settings:save'), verifySerial: invoke('serial:verify'), setScale: invoke('ui:scale'), setDisplay: invoke('ui:display'), setToken: invoke('token:set'), testSite: invoke('site:test'), savePrefs: invoke('prefs:save'), roster: invoke('roster:get'), chatChannels: invoke('chat:channels'), chatFetch: invoke('chat:fetch'), chatSend: invoke('chat:send'), medStatus: invoke('med:status'), medRequest: invoke('med:request'), medAct: invoke('med:act'), onMed: (cb) => ipcRenderer.on('med', (_e, p) => cb(p)),
   teamList: invoke('team:list'), teamCreate: invoke('team:create'), teamInvite: invoke('team:invite'), teamAccept: invoke('team:accept'), teamDecline: invoke('team:decline'), teamRequest: invoke('team:request'), teamApprove: invoke('team:approve'), teamDeny: invoke('team:deny'), teamRemove: invoke('team:remove'), teamLeave: invoke('team:leave'), onTeamInvites: (cb) => ipcRenderer.on('team-invites', (_e, p) => cb(p)), onTeamRequests: (cb) => ipcRenderer.on('team-requests', (_e, p) => cb(p)), meRefresh: invoke('me:refresh'),
   downloadSchema: invoke('schema:download'), openSchemaFolder: invoke('schema:open'), reloadSchema: invoke('schema:reload'),
   pickGameDir: invoke('cfg:pick'), useGameDir: invoke('cfg:use'), openGuide: invoke('open:guide'), cfgStatus: invoke('cfg:status'), cfgSet: invoke('cfg:set'), openExternal: invoke('open:external'), openGuide: invoke('guide:open'),
@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('sct', {
   envStatus: invoke('env:status'), envSet: invoke('env:set'), envRemove: invoke('env:remove'),
   voiceRooms: invoke('voice:rooms'), voiceJoin: invoke('voice:join'), voiceLeave: invoke('voice:leave'), voiceMessages: invoke('voice:messages'), voiceSend: invoke('voice:send'), voiceManage: invoke('voice:manage'), voiceAuto: invoke('voice:auto'), pttSet: invoke('ptt:set'), onPtt: (cb) => ipcRenderer.on('ptt', (_e, p) => cb(p)),
   onSiteUrl: (cb) => ipcRenderer.on('site-url', (_e, p) => cb(p)),
+  onSerialRequired: (cb) => ipcRenderer.on('serial-required', (_e, p) => cb(p)),
   onUpdate: (cb) => ipcRenderer.on('update', (_e, p) => cb(p)),
   onState: (cb) => ipcRenderer.on('state', (_e, p) => cb(p)), onStatus: (cb) => ipcRenderer.on('status', (_e, p) => cb(p)),
 });

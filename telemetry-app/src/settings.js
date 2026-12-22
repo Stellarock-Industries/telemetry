@@ -13,10 +13,10 @@ function clampUiScale(v) {
 const ETA_UNITS = new Set(['auto', 'sec', 'min']);
 const DIST_UNITS = new Set(['auto', 'm', 'km', 'gm', 'mkm']);
 
-const DEFAULTS = { siteUrl: '', mode: 'full', gameDir: '', cfgVariant: 'dotted', uiScale: 1, quantumEtaUnit: 'auto', quantumDistUnit: 'auto', tokenEnc: '', passEnc: '' };
+const DEFAULTS = { siteUrl: '', mode: 'shared', gameDir: '', cfgVariant: 'dotted', uiScale: 1, quantumEtaUnit: 'auto', quantumDistUnit: 'auto', tokenEnc: '', passEnc: '', serialKeyEnc: '', shareConsent: false };
 /** JSON settings in the user-data folder. The device token is stored encrypted with the OS keystore (Electron safeStorage / Windows DPAPI). */
 class Settings {
-  constructor(dir, safeStorage) { this.file = path.join(dir, 'settings.json'); this.safe = safeStorage; this.data = { ...DEFAULTS }; this.memToken = ''; this.memPass = ''; this.load(); }
+  constructor(dir, safeStorage) { this.file = path.join(dir, 'settings.json'); this.safe = safeStorage; this.data = { ...DEFAULTS }; this.memToken = ''; this.memPass = ''; this.memSerial = ''; this.load(); }
   load() {
     try {
       const j = JSON.parse(fs.readFileSync(this.file, 'utf8'));
@@ -51,6 +51,18 @@ class Settings {
     this.save(); return this.encryptionAvailable || !p;
   }
   hasPassphrase() { return !!this.getPassphrase(); }
+  getSerialKey() {
+    if (this.memSerial) return this.memSerial;
+    if (this.data.serialKeyEnc && this.encryptionAvailable) { try { return this.safe.decryptString(Buffer.from(this.data.serialKeyEnc, 'base64')); } catch { return ''; } }
+    return '';
+  }
+  setSerialKey(k) {
+    const v = typeof k === 'string' ? k.trim().toUpperCase() : '';
+    this.memSerial = v; this.data.serialKeyEnc = '';
+    if (v && this.encryptionAvailable) { this.data.serialKeyEnc = this.safe.encryptString(v).toString('base64'); this.memSerial = ''; }
+    this.save(); return this.encryptionAvailable || !v;
+  }
+  hasSerialKey() { return !!this.getSerialKey(); }
   set(patch) {
     if (typeof patch.siteUrl === 'string') this.data.siteUrl = patch.siteUrl.trim();
     if (patch.mode === 'full' || patch.mode === 'shared') this.data.mode = patch.mode;
@@ -59,8 +71,9 @@ class Settings {
     if (patch.uiScale !== undefined) this.data.uiScale = clampUiScale(patch.uiScale);
     if (ETA_UNITS.has(patch.quantumEtaUnit)) this.data.quantumEtaUnit = patch.quantumEtaUnit;
     if (DIST_UNITS.has(patch.quantumDistUnit)) this.data.quantumDistUnit = patch.quantumDistUnit;
+    if (typeof patch.shareConsent === 'boolean') this.data.shareConsent = patch.shareConsent;
     this.save();
   }
-  view() { return { siteUrl: this.data.siteUrl, mode: this.data.mode, gameDir: this.data.gameDir, cfgVariant: this.data.cfgVariant, uiScale: this.data.uiScale, quantumEtaUnit: this.data.quantumEtaUnit, quantumDistUnit: this.data.quantumDistUnit, hasToken: this.hasToken(), hasPassphrase: this.hasPassphrase(), encryptionAvailable: this.encryptionAvailable }; }
+  view() { return { siteUrl: this.data.siteUrl, mode: this.data.mode, gameDir: this.data.gameDir, cfgVariant: this.data.cfgVariant, uiScale: this.data.uiScale, quantumEtaUnit: this.data.quantumEtaUnit, quantumDistUnit: this.data.quantumDistUnit, hasToken: this.hasToken(), hasPassphrase: this.hasPassphrase(), hasSerialKey: this.hasSerialKey(), shareConsent: !!this.data.shareConsent, encryptionAvailable: this.encryptionAvailable }; }
 }
 module.exports = { Settings, clampUiScale, MIN_UI_SCALE, MAX_UI_SCALE };

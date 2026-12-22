@@ -988,3 +988,20 @@ body { background: #080b10; height: 100vh; overflow: hidden; }
 @container (min-width: 24rem) { .cp-foot-actions { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container (min-width: 44rem) { .cp-foot-actions { grid-template-columns: repeat(6, minmax(0, 1fr)); } }
 
+/* Serial key activation gate & sharing agreement prompt */
+.serial-gate[hidden] { display: none !important; }
+.serial-gate {
+  position: fixed; inset: 0; z-index: 9999;
+  background: rgba(7, 10, 14, 0.96);
+  display: flex; align-items: center; justify-content: center; padding: 1.5rem;
+}
+.serial-card { width: 100%; max-width: 28rem; }
+.serial-head { display: flex; align-items: center; gap: .85rem; margin-bottom: 1rem; }
+.serial-head h2 { margin: 0 0 .2rem; }
+.serial-head p { margin: 0; }
+.consent-box {
+  margin: .85rem 0; padding: .75rem .9rem;
+  border: 1px solid var(--line); border-radius: 8px; background: rgba(255, 255, 255, 0.02);
+}
+.consent-box .check:last-child { margin-bottom: 0; }
+

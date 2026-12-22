@@ -3,7 +3,7 @@ const { app, BrowserWindow, ipcMain, safeStorage, dialog, session, shell, Tray, 
 const path = require('path');
 const { Settings } = require('./src/settings');
 const { GameClient } = require('./src/gameClient');
-const { Uploader } = require('./src/uploader');
+const { Uploader, verifySerial } = require('./src/uploader');
 const { normalizeSiteUrl, parseToken } = require('./src/signing');
 const gameCfg = require('./src/gameCfg');
 const schemaFetch = require('./src/schemaFetch');
@@ -74,13 +74,19 @@ function startRemote() {
 }
 function startServices() {
   game = new GameClient({ schemaDir: schemaDir(), passphrase: settings.getPassphrase() });
-  uploader = new Uploader({ getConfig: () => ({ siteUrl: settings.data.siteUrl, token: settings.getToken(), mode: settings.data.mode }), appVersion: app.getVersion() });
+  uploader = new Uploader({ getConfig: () => ({ siteUrl: settings.data.siteUrl, token: settings.getToken(), mode: settings.data.mode, serialKey: settings.getSerialKey() }), appVersion: app.getVersion() });
   game.on('status', (s) => { status.game = s; uploader.setGameUp(s.game === 'connected'); send('status', status); remote && remote.notify(); });
   game.on('state', (s) => { lastState = s; uploader.setState(s); remote && remote.notify(); });
   game.on('events', (e) => { events = [...e.map((x) => ({ ...x, t: Date.now() })), ...events].slice(0, 30); uploader.pushEvents(e); });
   uploader.on('status', (s) => { status.site = s; send('status', status); });
   uploader.on('prefs', (p) => { status.prefs = p; send('status', status); });
   uploader.on('online-only', (v) => { if (status.online_only !== v) { status.online_only = v; send('status', status); } });
+  uploader.on('serial-required', (msg) => {
+    settings.setSerialKey('');
+    try { game && game.stop(); } catch { /* */ }
+    try { uploader && uploader.stop(); } catch { /* */ }
+    send('serial-required', { error: msg || 'Serial key is required.' });
+  });
   uploader.on('site-url', (u) => {                       // the site says its address is now different (domain move): follow it
     const n = normalizeSiteUrl(u), cur = normalizeSiteUrl(settings.data.siteUrl);
     if (n && cur && n !== cur && n.startsWith('https://')) { settings.set({ siteUrl: n }); send('site-url', n); }
@@ -96,11 +102,11 @@ function startServices() {
   const pkgRepo = (() => { try { return require('./package.json').repository; } catch { return ''; } })();
   updater = new Updater({ currentVersion: app.getVersion(), autoUpdater: au, auto, repo: pkgRepo });
   updater.on('change', (s) => send('update', s)); updater.init();
-  const housekeeping = () => { updater.check(); if (!status.site.ok || !status.site.fatal) linkNow(); };   // hello also tells us the newest version
+  const housekeeping = () => { updater.check(); if (settings.hasSerialKey() && (!status.site.ok || !status.site.fatal)) linkNow(); };   // hello also tells us the newest version
   setTimeout(housekeeping, 8000); setInterval(housekeeping, 60 * 60 * 1000);   // GitHub is checked every hour
   // Auto-refresh rank/permissions/teams from the site every 45s so rank changes apply immediately without restart.
   setInterval(() => {
-    if (status.site.ok && !status.site.fatal && settings.data.siteUrl && settings.getToken()) {
+    if (settings.hasSerialKey() && status.site.ok && !status.site.fatal && settings.data.siteUrl && settings.getToken()) {
       uploader.hello().then((r) => {
         if (r && r.me && r.me.name) {
           const prev = JSON.stringify(status.me || null);
@@ -113,8 +119,8 @@ function startServices() {
       }).catch(() => {});
     }
   }, 45000);
-  // Link automatically on every launch: the saved token is read from secure storage and tested against the site, no re-saving needed.
-  linkNow(); uploader.start(); game.start();
+  // Link automatically on every launch when activated with a serial key.
+  if (settings.hasSerialKey()) { linkNow(); uploader.start(); game.start(); }
   setInterval(() => send('state', { state: lastState, events, player: extractPlayerInfo(game && game.raw), flight: extractFlightInfo(game && game.raw), connected: status.game.game === 'connected' }), 250);   // UI refresh rate, independent of the 50 ms stream
 }
 function restartGame() { game.stop(); game.schemaDir = schemaDir(); game.start(); }
@@ -128,11 +134,24 @@ function registerIpc() {
   ipcMain.handle('env:set', async () => { const r = await gameEnv.set(); return { ...r, status: await gameEnv.status() }; });
   ipcMain.handle('env:remove', async () => { const r = await gameEnv.remove(); return { ...r, status: await gameEnv.status() }; });
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), schemaDir: schemaDir(), settings: settings.view(), status }));
+  ipcMain.handle('serial:verify', async (_e, siteUrl, serialKey) => {
+    const origin = normalizeSiteUrl(siteUrl || settings.data.siteUrl || '');
+    if (!origin) return { ok: false, error: 'Website address must start with https://' };
+    const cleanKey = String(serialKey || '').trim().toUpperCase();
+    try {
+      const r = await verifySerial(origin, cleanKey);
+      if (!r.ok) return r;
+      settings.set({ siteUrl: origin });
+      settings.setSerialKey(cleanKey);
+      uploader.clearFatal(); uploader.start(); game.start(); linkNow();
+      return { ok: true, settings: settings.view() };
+    } catch (e) { return { ok: false, error: e.message || 'Could not reach the site.' }; }
+  });
   ipcMain.handle('settings:save', async (_e, patch) => {
     if (patch.siteUrl !== undefined && patch.siteUrl !== '' && !normalizeSiteUrl(patch.siteUrl)) return { ok: false, error: 'The site address must start with https://' };
     settings.set(patch);
     if (patch.uiScale !== undefined && win && !win.isDestroyed()) win.webContents.setZoomFactor(settings.data.uiScale);
-    uploader.clearFatal(); uploader.prefs = null; setTimeout(linkNow, 200); return { ok: true, settings: settings.view() };
+    uploader.clearFatal(); uploader.prefs = null; if (settings.hasSerialKey()) setTimeout(linkNow, 200); return { ok: true, settings: settings.view() };
   });
   ipcMain.handle('ui:scale', (_e, scale) => {
     settings.set({ uiScale: scale });
@@ -245,7 +264,10 @@ function registerIpc() {
   ipcMain.handle('phone:pair', phoneCall(async () => ({ pair: await remote.pairStart(), phone: remote.view() })));
   ipcMain.handle('phone:streamdeck', phoneCall(() => ({ streamdeck: remote.streamDeckToken(), phone: remote.view() })));
   ipcMain.handle('phone:revoke', phoneCall((id) => ({ phone: remote.revoke(String(id || '')) })));
-  ipcMain.handle('prefs:save', async (_e, prefs) => {
+  ipcMain.handle('prefs:save', async (_e, prefs, consent) => {
+    const anyOn = prefs && typeof prefs === 'object' && Object.values(prefs).some(Boolean);
+    if (consent !== undefined) settings.set({ shareConsent: !!consent });
+    if (anyOn && !settings.data.shareConsent) return { ok: false, error: 'Please agree to both sharing statements before enabling sharing.' };
     try { const r = await uploader.setPrefs(prefs); status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; send('status', status); return { ok: true, prefs: r.prefs, online_only: status.online_only }; } catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('schema:download', async () => { try { const n = await schemaFetch.download(userSchemaDir()); restartGame(); return { ok: true, files: n }; } catch (e) { return { ok: false, error: e.message }; } });

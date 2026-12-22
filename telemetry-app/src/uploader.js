@@ -6,11 +6,12 @@ const { sign, newNonce, parseToken, normalizeSiteUrl } = require('./signing');
 const { filterForUpload } = require('./privacy');
 
 const PATH = '/api/telemetry/';
+const SERIAL_PATH = '/api/telemetry/serial/';
 
 /** Plain HTTPS POST with a hard timeout and response cap. TLS certificates are always verified. */
-function httpPost(origin, headers, body, timeoutMs = 8000) {
+function httpPost(origin, headers, body, timeoutMs = 8000, pathOverride = PATH) {
   return new Promise((resolve, reject) => {
-    const u = new URL(origin + PATH);
+    const u = new URL(origin + pathOverride);
     const lib = u.protocol === 'https:' ? https : http;
     const req = lib.request({ method: 'POST', hostname: u.hostname, port: u.port || undefined, path: u.pathname, headers: { ...headers, 'Content-Length': Buffer.byteLength(body), 'User-Agent': 'StellarockTelemetry' }, timeout: timeoutMs }, (res) => {
       const chunks = []; let n = 0;
@@ -21,6 +22,17 @@ function httpPost(origin, headers, body, timeoutMs = 8000) {
     req.on('error', reject);
     req.end(body);
   });
+}
+
+async function verifySerial(origin, serialKey, post = httpPost) {
+  const cleanOrigin = normalizeSiteUrl(origin);
+  if (!cleanOrigin) return { ok: false, error: 'Site address must be https://…' };
+  const key = String(serialKey || '').trim().toUpperCase();
+  if (!key) return { ok: false, error: 'Enter a serial key.' };
+  const raw = JSON.stringify({ serial_key: key });
+  const r = await post(cleanOrigin, { 'Content-Type': 'application/json' }, raw, 8000, SERIAL_PATH);
+  if (r.status === 200 && r.json && r.json.ok) return { ok: true };
+  return { ok: false, error: (r.json && r.json.error) || ('HTTP ' + r.status) };
 }
 
 class Uploader extends EventEmitter {
@@ -43,7 +55,8 @@ class Uploader extends EventEmitter {
     const cfg = this.getConfig(); const origin = normalizeSiteUrl(cfg.siteUrl); const tok = parseToken(cfg.token);
     if (!origin) throw Object.assign(new Error('Site address must be https://…'), { fatal: true });
     if (!tok) throw Object.assign(new Error('Device token is missing or malformed.'), { fatal: true });
-    const raw = JSON.stringify(body), ts = String(Math.floor(Date.now() / 1000)), nonce = newNonce();
+    const payload = cfg.serialKey !== undefined ? { ...body, client: 'desktop', serial_key: cfg.serialKey || '' } : body;
+    const raw = JSON.stringify(payload), ts = String(Math.floor(Date.now() / 1000)), nonce = newNonce();
     const sig = sign(tok.secret, 'POST', PATH, ts, nonce, raw);
     return this.post(origin, { 'Content-Type': 'application/json', 'X-SC-Device': tok.deviceId, 'X-SC-Timestamp': ts, 'X-SC-Nonce': nonce, 'X-SC-Signature': sig }, raw);
   }
@@ -57,6 +70,7 @@ class Uploader extends EventEmitter {
     if (r.status === 200 && r.json && Array.isArray(r.json.team_requests)) this.emit('team-requests', r.json.team_requests);
     if (r.status === 200) { if (typeof r.json.online_only === 'boolean') this.emit('online-only', r.json.online_only); if (r.json.prefs) { this.prefs = r.json.prefs; this.emit('prefs', this.prefs); } this.backoff = 0; return r.json; }
     const err = new Error(r.json.error || ('HTTP ' + r.status)); err.status = r.status; err.json = r.json;
+    if (r.status === 403 && r.json && r.json.serial_required) { err.fatal = true; err.serialRequired = true; this.emit('serial-required', err.message); }
     if (r.status === 401 || r.status === 426) err.fatal = true;            // 426 = this version is too old for the site
     if (r.status === 429) err.retryAfter = Number(r.headers['retry-after']) || 10;
     throw err;
@@ -131,4 +145,4 @@ class Uploader extends EventEmitter {
     this.emit('status', { ok: false, text: 'Upload failed (' + (e.message || 'network') + '). Retrying in ' + Math.round(this.backoff / 1000) + ' s' });
   }
 }
-module.exports = { Uploader, httpPost, PATH };
+module.exports = { Uploader, httpPost, verifySerial, PATH, SERIAL_PATH };

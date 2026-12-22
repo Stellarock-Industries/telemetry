@@ -375,9 +375,30 @@ function applySettings(s) {
   sctDisplay.distUnit = s.quantumDistUnit || 'auto';
   if ($('quantumEtaUnit')) $('quantumEtaUnit').value = sctDisplay.etaUnit;
   if ($('quantumDistUnit')) $('quantumDistUnit').value = sctDisplay.distUnit;
+  if ($('agreeOrg')) $('agreeOrg').checked = !!s.shareConsent;
+  if ($('agreePooled')) $('agreePooled').checked = !!s.shareConsent;
+  if ($('serialSiteUrl')) $('serialSiteUrl').value = s.siteUrl || $('siteUrl').value || 'https://stellarock.org';
+  if ($('serialGate')) $('serialGate').hidden = !!s.hasSerialKey;
   $('passState').textContent = s.hasPassphrase ? 'A passphrase is saved on this PC.' : 'No passphrase saved yet. The game will not send telemetry without it.';
   $('tokenState').textContent = s.hasToken ? 'A token is saved on this PC.' : 'No token saved yet.'; if (!s.encryptionAvailable) $('tokenState').textContent += ' Secure storage is unavailable here, so the token is kept only in memory.';
 }
+async function activateSerial() {
+  const url = ($('serialSiteUrl') ? $('serialSiteUrl').value : $('siteUrl').value).trim();
+  const key = ($('serialKeyInput') ? $('serialKeyInput').value : '').trim();
+  say('serialMsg', 'Verifying…', true);
+  const r = await window.sct.verifySerial(url, key);
+  if (!r.ok) return say('serialMsg', r.error || 'Invalid serial key.', false);
+  if ($('serialKeyInput')) $('serialKeyInput').value = '';
+  say('serialMsg', '', true);
+  if (r.settings) applySettings(r.settings);
+}
+if ($('serialActivate')) $('serialActivate').addEventListener('click', activateSerial);
+if ($('serialKeyInput')) $('serialKeyInput').addEventListener('keydown', (e) => { if (e.key === 'Enter') activateSerial(); });
+if (window.sct.onSerialRequired) window.sct.onSerialRequired((d) => {
+  if ($('serialGate')) $('serialGate').hidden = false;
+  if ($('serialSiteUrl')) $('serialSiteUrl').value = $('siteUrl').value || 'https://stellarock.org';
+  say('serialMsg', (d && d.error) || 'Serial key required. Please enter the new key.', false);
+});
 $('saveLink').addEventListener('click', async () => {
   const url = $('siteUrl').value.trim(), tok = $('token').value.trim(); const mode = (document.querySelector('input[name=mode]:checked') || {}).value;
   let r = await window.sct.saveSettings({ siteUrl: url, mode }); if (!r.ok) return say('linkMsg', r.error, false);
@@ -385,10 +406,22 @@ $('saveLink').addEventListener('click', async () => {
   r = await window.sct.testSite(); if (!r.ok) return say('linkMsg', r.error, false);
   prefsDirty = false; prefs = r.prefs; if (typeof r.online_only === 'boolean') onlineOnlyMode = r.online_only; renderPrefs(); say('linkMsg', 'Linked as ' + r.user, true); applySettings((await window.sct.info()).settings);
 });
-document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', () => window.sct.saveSettings({ mode: r.value })));
+document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', () => {
+  const consent = !!($('agreeOrg') && $('agreeOrg').checked && $('agreePooled') && $('agreePooled').checked);
+  if (r.value === 'full' && !consent) {
+    const shared = document.querySelector('input[name=mode][value=shared]');
+    if (shared) shared.checked = true;
+    say('prefMsg', 'Please agree to both sharing statements before enabling full upload.', false);
+    return;
+  }
+  window.sct.saveSettings({ mode: r.value });
+}));
 $('savePrefs').addEventListener('click', async () => {
   const p = {}; document.querySelectorAll('#prefs input').forEach((c) => { p[c.dataset.key] = c.checked; });
-  const r = await window.sct.savePrefs(p); if (r.ok) { prefsDirty = false; prefs = r.prefs; if (typeof r.online_only === 'boolean') onlineOnlyMode = r.online_only; renderPrefs(); updateMedLocationHint(); say('prefMsg', 'Saved', true); } else say('prefMsg', r.error, false);
+  const anyOn = Object.values(p).some(Boolean);
+  const consent = !!($('agreeOrg') && $('agreeOrg').checked && $('agreePooled') && $('agreePooled').checked);
+  if (anyOn && !consent) return say('prefMsg', 'Please agree to both sharing statements before enabling sharing.', false);
+  const r = await window.sct.savePrefs(p, consent); if (r.ok) { prefsDirty = false; prefs = r.prefs; if (typeof r.online_only === 'boolean') onlineOnlyMode = r.online_only; renderPrefs(); updateMedLocationHint(); say('prefMsg', 'Saved', true); } else say('prefMsg', r.error, false);
 });
 $('dlSchema').addEventListener('click', async () => { say('schemaMsg', 'Downloading…', true); const r = await window.sct.downloadSchema(); say('schemaMsg', r.ok ? 'Schema installed (' + r.files + ' files).' : 'Download failed: ' + r.error + '. Copy the .proto files into the schema folder instead.', r.ok); });
 $('openGuide').addEventListener('click', async () => { const x = await window.sct.openGuide(); say('guideMsg', x.ok ? '' : x.error, false); });
