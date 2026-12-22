@@ -1,12 +1,14 @@
-!include "nsDialogs.nsh"
-!include "LogicLib.nsh"
+!ifndef BUILD_UNINSTALLER
+  !include "nsDialogs.nsh"
+  !include "LogicLib.nsh"
 
-Var SerialDialog
-Var SerialSiteEdit
-Var SerialKeyEdit
-Var SerialStatusLabel
-Var SerialSiteUrl
-Var SerialKeyVal
+  Var SerialDialog
+  Var SerialSiteEdit
+  Var SerialKeyEdit
+  Var SerialStatusLabel
+  Var SerialSiteUrl
+  Var SerialKeyVal
+!endif
 
 !macro customPageAfterChangeDir
   !ifndef BUILD_UNINSTALLER
