@@ -443,5 +443,26 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     await assert.rejects(() => u.hello(), (e) => e.fatal === true && e.serialRequired === true);
     assert.strictEqual(serialEvent, 'Serial regenerated');
   });
+
+  await t('countermeasures: reads string and numeric COUNTERMEASURE_TYPE_DECOY/NOISE', () => {
+    const { mapFrame } = require('../src/mapper');
+    const { extractFlightInfo } = require('../src/flightInfo');
+    const frame = {
+      actor: { state: { crew_role: 'ACTOR_CREW_ROLE_PILOT' } },
+      vehicle: { state: { name: 'Gladius' } },
+      weapons: {
+        preset_name: '1',
+        countermeasures: [
+          { type: 'COUNTERMEASURE_TYPE_UNSPECIFIED', amount: 99 },
+          { type: 'COUNTERMEASURE_TYPE_DECOY', amount: 48 },
+          { type: 2, amount: 5 },
+        ],
+      },
+    };
+    const mapped = mapFrame(frame);
+    assert.deepStrictEqual(mapped.weapons.countermeasures, { decoy: 48, noise: 5 });
+    const fl = extractFlightInfo(frame);
+    assert.deepStrictEqual(fl.weapons.countermeasures, { decoy: 48, noise: 5 });
+  });
   console.log(failed ? '\n' + failed + ' FAILED' : '\nALL PASSED'); process.exit(failed ? 1 : 0);
 })();

@@ -87,7 +87,11 @@ function mapWeapons(w, turret) {
     put(out, 'preset', w.preset_name || undefined);
     out.items = (Array.isArray(w.weapons) ? w.weapons : []).slice(0, 24).map((x) => ({ name: String(x.name || 'Weapon'), powered: !!x.is_powered, ready: !!x.ready_to_fire }));
     const cm = {};
-    for (const c of Array.isArray(w.countermeasures) ? w.countermeasures : []) { const n = enumName(c.type, 'COUNTERMEASURE_TYPE_'); if (n) cm[n.toLowerCase()] = num(c.amount) ?? 0; }
+    const cmMap = { 1: 'decoy', 2: 'noise' };
+    for (const c of Array.isArray(w.countermeasures) ? w.countermeasures : []) {
+      const k = typeof c.type === 'number' ? cmMap[c.type] : (enumName(c.type, 'COUNTERMEASURE_TYPE_') || '').toLowerCase();
+      if (k) cm[k] = (cm[k] || 0) + (num(c.amount) ?? 0);
+    }
     out.countermeasures = nonEmpty(cm);
     if (!out.items.length) delete out.items;
   }

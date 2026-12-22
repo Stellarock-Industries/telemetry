@@ -128,9 +128,10 @@ function extractFlightInfo(frame) {
     const w = frame.weapons;
     const ws = isObj(w.settings) ? w.settings : {};
     const cm = {};
+    const cmMap = { 1: 'decoy', 2: 'noise' };
     for (const c of Array.isArray(w.countermeasures) ? w.countermeasures : []) {
-      const n = enumName(c && c.type, 'COUNTERMEASURE_TYPE_');
-      if (n) cm[n.toLowerCase()] = num(c.amount) ?? 0;
+      const k = typeof c.type === 'number' ? cmMap[c.type] : (enumName(c && c.type, 'COUNTERMEASURE_TYPE_') || '').toLowerCase();
+      if (k) cm[k] = (cm[k] || 0) + (num(c && c.amount) ?? 0);
     }
     out.weapons = {
       presetName: cleanStr(w.preset_name),

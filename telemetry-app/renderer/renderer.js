@@ -1137,10 +1137,17 @@ function rawNode(k, v, path, f) {
   kids.forEach((n) => d.appendChild(n)); return d;
 }
 function rawRender() {
-  const d = rawData, empty = $('raw-empty'), tree = $('raw-tree');
+  const d = rawData, empty = $('raw-empty'), tree = $('raw-tree'), ev = $('raw-events');
+  const renderRawEvents = (list) => {
+    ev.textContent = '';
+    if (!list.length) ev.appendChild(el('p', 'muted', 'No events yet. They appear when you spawn, respawn, get downed, die or sit down / stand up.'));
+    for (const e of list.slice(0, 50)) ev.appendChild(el('div', 'logrow', new Date(e.t).toLocaleTimeString() + '  ' + e.type + '  (frame ' + e.seq + ')'));
+  };
   if (!d || !d.connected || !d.frame) {
     empty.hidden = false; empty.textContent = lastGame.game === 'auth' ? (lastGame.text || 'Enter the game telemetry passphrase in Setup.') : 'No telemetry yet. Start Star Citizen with Game Telemetry turned on and the passphrase saved in Setup.';
-    tree.textContent = ''; $('raw-hz').textContent = '– Hz'; $('raw-hz').className = 'pill'; return;
+    tree.textContent = ''; $('raw-hz').textContent = '– Hz'; $('raw-hz').className = 'pill';
+    renderRawEvents((d && d.events) || []);
+    return;
   }
   empty.hidden = true; const fr = d.frame, h = fr.header || {};
   const seq = Number(h.sequence) || 0; if (seq !== rawLast.seq) rawLast = { seq, at: Date.now() };
@@ -1156,9 +1163,7 @@ function rawRender() {
     const n = rawNode(k, v, 'frame.' + k, f); if (n) frag.appendChild(n);
   }
   tree.textContent = ''; tree.appendChild(frag);
-  const ev = $('raw-events'); ev.textContent = '';
-  if (!d.events.length) ev.appendChild(el('p', 'muted', 'No events yet. They appear when you spawn, respawn, get downed, die or sit down / stand up.'));
-  for (const e of d.events.slice(0, 50)) ev.appendChild(el('div', 'logrow', new Date(e.t).toLocaleTimeString() + '  ' + e.type + '  (frame ' + e.seq + ')'));
+  renderRawEvents(d.events || []);
 }
 $('raw-filter').addEventListener('input', rawRender); $('raw-pause').addEventListener('change', () => { if (!$('raw-pause').checked) rawPoll(); });
 $('raw-expand').addEventListener('click', () => { document.querySelectorAll('#raw-tree details').forEach((x) => { x.open = true; if (x.dataset.path) rawOpenPaths.add(x.dataset.path); }); });

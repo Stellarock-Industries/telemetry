@@ -31,7 +31,136 @@
   var palFilter = '';
   var cachedActions = [];
   var shipVoiceBusy = false;
+  var sparkHistory = new Map();
   var lastRenderArgs = { state: null, player: null, flight: null, events: [], orgRoster: null, hasOrgAccess: true };
+
+  var TONE_COLORS = { cyan: '#00e5a8', amber: '#e2a43b', red: '#ff4d5e', cool: '#4da6ff' };
+  function toneColor(tone) { return TONE_COLORS[tone] || TONE_COLORS.cyan; }
+  function recordSpark(uid, val) {
+    if (!uid || !ok(val)) return sparkHistory.get(uid) || [];
+    var arr = sparkHistory.get(uid) || [];
+    if (!arr.length || arr[arr.length - 1] !== val || arr.length < 2) {
+      arr.push(val);
+      if (arr.length > 24) arr.shift();
+      sparkHistory.set(uid, arr);
+    }
+    return arr;
+  }
+  function makeArcDialSvg(numVal, maxV, col, unit, rawText) {
+    var ratio = numVal !== null ? Math.max(0, Math.min(1, numVal / (maxV || 100))) : 0;
+    var polar = function (deg) { var r = deg * Math.PI / 180; return [50 + 34 * Math.cos(r), 50 + 34 * Math.sin(r)]; };
+    var arc = function (fDeg, tDeg) { var a = polar(fDeg), b = polar(tDeg); return 'M' + a[0].toFixed(2) + ' ' + a[1].toFixed(2) + ' A34 34 0 ' + (tDeg - fDeg > 180 ? 1 : 0) + ' 1 ' + b[0].toFixed(2) + ' ' + b[1].toFixed(2); };
+    var arcLen = 2 * Math.PI * 34 * (270 / 360);
+    var s = svg('svg', { viewBox: '0 0 100 84' }, 'sc-dial-svg');
+    s.appendChild(svg('path', { d: arc(135, 405), fill: 'none', stroke: '#1e2938', 'stroke-width': 8, 'stroke-linecap': 'round' }));
+    if (ratio > 0.005) s.appendChild(svg('path', { d: arc(135, 405), fill: 'none', stroke: col, 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-dasharray': arcLen.toFixed(2), 'stroke-dashoffset': (arcLen * (1 - ratio)).toFixed(2) }));
+    var valTxt = svg('text', { x: 50, y: 53, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': '16', 'font-weight': '700', 'font-family': 'monospace' });
+    valTxt.textContent = numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) : (rawText !== undefined ? String(rawText).slice(0, 8) : '–');
+    s.appendChild(valTxt);
+    if (unit) {
+      var uTxt = svg('text', { x: 50, y: 69, 'text-anchor': 'middle', fill: '#8ea2bc', 'font-size': '9', 'font-family': 'monospace' });
+      uTxt.textContent = unit;
+      s.appendChild(uTxt);
+    }
+    return s;
+  }
+  function makeRingGaugeSvg(numVal, maxV, col, unit, rawText) {
+    var ratio = numVal !== null ? Math.max(0, Math.min(1, numVal / (maxV || 100))) : 0;
+    var r = 36, c = 2 * Math.PI * r;
+    var s = svg('svg', { viewBox: '0 0 100 100' }, 'sc-dial-svg');
+    s.appendChild(svg('circle', { cx: 50, cy: 50, r: r, fill: 'none', stroke: '#182230', 'stroke-width': 8 }));
+    s.appendChild(svg('circle', { cx: 50, cy: 50, r: 28, fill: 'none', stroke: '#1f2d40', 'stroke-width': 1.5, 'stroke-dasharray': '2 4' }));
+    if (ratio > 0.005) s.appendChild(svg('circle', { cx: 50, cy: 50, r: r, fill: 'none', stroke: col, 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-dasharray': c.toFixed(2), 'stroke-dashoffset': (c * (1 - ratio)).toFixed(2), transform: 'rotate(-90 50 50)' }));
+    var valTxt = svg('text', { x: 50, y: unit ? 52 : 55, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': '16', 'font-weight': '700', 'font-family': 'monospace' });
+    valTxt.textContent = numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) : (rawText !== undefined ? String(rawText).slice(0, 8) : '–');
+    s.appendChild(valTxt);
+    if (unit) {
+      var uTxt = svg('text', { x: 50, y: 65, 'text-anchor': 'middle', fill: '#8ea2bc', 'font-size': '9', 'font-family': 'monospace' });
+      uTxt.textContent = unit;
+      s.appendChild(uTxt);
+    }
+    return s;
+  }
+  function makeSemiGaugeSvg(numVal, maxV, col, unit, rawText) {
+    var ratio = numVal !== null ? Math.max(0, Math.min(1, numVal / (maxV || 100))) : 0;
+    var r = 38, cx = 50, cy = 58;
+    var polar = function (deg) { var rad = deg * Math.PI / 180; return [cx + r * Math.cos(rad), cy + r * Math.sin(rad)]; };
+    var p0 = polar(180), p1 = polar(360);
+    var arcD = 'M' + p0[0].toFixed(2) + ' ' + p0[1].toFixed(2) + ' A' + r + ' ' + r + ' 0 0 1 ' + p1[0].toFixed(2) + ' ' + p1[1].toFixed(2);
+    var semiLen = Math.PI * r;
+    var s = svg('svg', { viewBox: '0 0 100 74' }, 'sc-dial-svg');
+    s.appendChild(svg('path', { d: arcD, fill: 'none', stroke: '#1e2938', 'stroke-width': 8, 'stroke-linecap': 'round' }));
+    if (ratio > 0.005) s.appendChild(svg('path', { d: arcD, fill: 'none', stroke: col, 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-dasharray': semiLen.toFixed(2), 'stroke-dashoffset': (semiLen * (1 - ratio)).toFixed(2) }));
+    var ang = (180 + ratio * 180) * Math.PI / 180;
+    var nx = cx + 29 * Math.cos(ang), ny = cy + 29 * Math.sin(ang);
+    s.appendChild(svg('line', { x1: cx, y1: cy, x2: nx.toFixed(2), y2: ny.toFixed(2), stroke: '#ffffff', 'stroke-width': 2.2, 'stroke-linecap': 'round' }));
+    s.appendChild(svg('circle', { cx: cx, cy: cy, r: 3.5, fill: col }));
+    var valTxt = svg('text', { x: 50, y: 71, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': '12', 'font-weight': '700', 'font-family': 'monospace' });
+    valTxt.textContent = (numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) : (rawText !== undefined ? String(rawText).slice(0, 8) : '–')) + (unit ? ' ' + unit : '');
+    s.appendChild(valTxt);
+    return s;
+  }
+  function makeProgressRow(label, numVal, maxV, unit, col) {
+    var pct = numVal !== null ? Math.max(0, Math.min(100, (numVal / (maxV || 100)) * 100)) : 0;
+    var wrap = el('div', 'gg-prog-wrap');
+    var top = el('div', 'cp-seg-top');
+    top.appendChild(el('span', 'cp-seg-lbl', label));
+    top.appendChild(el('span', 'cp-seg-val', numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) + (unit ? ' ' + unit : '') : '–'));
+    var track = el('div', 'gg-prog-track');
+    var fill = el('div', 'gg-prog-fill');
+    fill.style.width = pct.toFixed(1) + '%';
+    fill.style.background = col;
+    track.appendChild(fill);
+    wrap.appendChild(top); wrap.appendChild(track);
+    return wrap;
+  }
+  function makeSegBar(label, numVal, maxV, unit, tone) {
+    var pct = numVal !== null ? Math.max(0, Math.min(100, (numVal / (maxV || 100)) * 100)) : 0;
+    var row = el('div', 'cp-seg-row');
+    var top = el('div', 'cp-seg-top');
+    top.appendChild(el('span', 'cp-seg-lbl', label));
+    top.appendChild(el('span', 'cp-seg-val', numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) + (unit ? ' ' + unit : '') : '–'));
+    var segs = el('div', 'cp-segs');
+    var filled = Math.round(pct / 5);
+    for (var si = 0; si < 20; si++) segs.appendChild(el('div', 'cp-seg' + (si < filled ? (tone === 'red' ? ' red' : tone === 'amber' ? ' gold' : ' on') : '')));
+    row.appendChild(top); row.appendChild(segs);
+    return row;
+  }
+  function makeVerticalMeter(numVal, maxV, unit, col) {
+    var pct = numVal !== null ? Math.max(0, Math.min(100, (numVal / (maxV || 100)) * 100)) : 0;
+    var wrap = el('div', 'gg-vert-wrap');
+    var track = el('div', 'gg-vert-track');
+    var fill = el('div', 'gg-vert-fill');
+    fill.style.height = pct.toFixed(1) + '%';
+    fill.style.background = col;
+    track.appendChild(fill);
+    wrap.appendChild(track);
+    wrap.appendChild(el('div', 'cp-seg-val', numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) + (unit ? ' ' + unit : '') : '–'));
+    return wrap;
+  }
+  function makeSparkline(uid, numVal, maxV, unit, col, rawText) {
+    var pts = recordSpark(uid, numVal);
+    var wrap = el('div', 'gg-spark-wrap');
+    var top = el('div', 'cp-seg-top');
+    top.appendChild(el('span', 'cp-seg-lbl', unit || 'TREND'));
+    top.appendChild(el('span', 'cp-seg-val', numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) + (unit ? ' ' + unit : '') : (rawText !== undefined ? String(rawText) : '–')));
+    var s = svg('svg', { viewBox: '0 0 120 44', preserveAspectRatio: 'none' }, 'gg-spark-svg');
+    if (pts.length >= 2) {
+      var min = Math.min.apply(null, pts), max = Math.max.apply(null, pts);
+      if (max - min < 1e-6) { min = 0; max = Math.max(maxV || 100, max || 1); }
+      var coords = pts.map(function (v, idx) {
+        var x = (idx / (pts.length - 1)) * 116 + 2;
+        var y = 40 - ((v - min) / (max - min)) * 34;
+        return x.toFixed(1) + ',' + y.toFixed(1);
+      });
+      s.appendChild(svg('polyline', { points: '2,42 ' + coords.join(' ') + ' 118,42', fill: col, 'fill-opacity': '0.14', stroke: 'none' }));
+      s.appendChild(svg('polyline', { points: coords.join(' '), fill: 'none', stroke: col, 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+    } else {
+      s.appendChild(svg('line', { x1: 2, y1: 22, x2: 118, y2: 22, stroke: '#1f2d40', 'stroke-width': '1.5', 'stroke-dasharray': '3 3' }));
+    }
+    wrap.appendChild(top); wrap.appendChild(s);
+    return wrap;
+  }
 
   function pushUndo() {
     undoStack.push(JSON.stringify(layout));
@@ -109,6 +238,8 @@
     ['Server: Shard', 'player.server.shard_name', '', 100, 'readout'],
     ['Contract: Title', 'player.contract.title', '', 100, 'readout'],
     ['Contract: Objective', 'player.contract.objective', '', 100, 'readout'],
+    ['Weapons: Decoy', 'weapons.countermeasures.decoy', '', 50, 'readout'],
+    ['Weapons: Noise', 'weapons.countermeasures.noise', '', 50, 'readout'],
   ];
 
   function resolveEndpoint(path, args) {
@@ -350,11 +481,12 @@
     if (nextVal) nextVal.textContent = window.ExecHangar.formatDuration(st.nextLightMs);
   }
 
-  function renderWidgetBody(widgetId, args) {
+  function renderWidgetBody(widgetId, args, widgetStyle) {
     var st = args.state || {}, pl = args.player || {}, fl = args.flight || {};
     var actor = st.actor || {}, vit = actor.vitals || {}, env = actor.env || {};
     var sh = fl.ship || {}, f = sh.flight || {};
     var box = el('div', 'cp-body');
+    var wStyle = widgetStyle || '';
 
     if (widgetId === 'player') {
       var rows = [
@@ -374,47 +506,101 @@
         box.appendChild(row);
       });
     } else if (widgetId === 'vitals') {
-      [
-        ['HEALTH', vit.health, '%'],
-        ['OXYGEN', vit.oxygen, '%'],
-        ['HUNGER', vit.hunger, '%'],
-        ['THIRST', vit.thirst, '%'],
-        ['HEART RATE', vit.heart_rate, ' BPM'],
-        ['BODY TEMP', vit.body_temp, ' °C'],
-      ].forEach(function (r) {
-        var row = el('div', 'cp-wpn-row');
-        row.appendChild(el('span', 'cp-env-k', r[0]));
-        row.appendChild(el('span', 'cp-seg-val', ok(r[1]) ? fmt(r[1], r[0] === 'BODY TEMP' ? 1 : 0) + r[2] : '–'));
-        box.appendChild(row);
-      });
+      if (wStyle === 'list') {
+        [
+          ['HEALTH', vit.health, '%'],
+          ['OXYGEN', vit.oxygen, '%'],
+          ['HUNGER', vit.hunger, '%'],
+          ['THIRST', vit.thirst, '%'],
+          ['HEART RATE', vit.heart_rate, ' BPM'],
+          ['BODY TEMP', vit.body_temp, ' °C'],
+        ].forEach(function (r) {
+          var row = el('div', 'cp-wpn-row');
+          row.appendChild(el('span', 'cp-env-k', r[0]));
+          row.appendChild(el('span', 'cp-seg-val', ok(r[1]) ? fmt(r[1], r[0] === 'BODY TEMP' ? 1 : 0) + r[2] : '–'));
+          box.appendChild(row);
+        });
+      } else if (wStyle === 'bars') {
+        var hpCol = ok(vit.health) && vit.health < 35 ? '#ff4d5e' : '#00e5a8';
+        box.appendChild(makeProgressRow('HEALTH', ok(vit.health) ? vit.health : null, 100, '%', hpCol));
+        box.appendChild(makeProgressRow('OXYGEN', ok(vit.oxygen) ? vit.oxygen : null, 100, '%', '#4da6ff'));
+        box.appendChild(makeProgressRow('HUNGER', ok(vit.hunger) ? vit.hunger : null, 100, '%', '#e2a43b'));
+        box.appendChild(makeProgressRow('THIRST', ok(vit.thirst) ? vit.thirst : null, 100, '%', '#00e5a8'));
+        var vPillsB = el('div', 'gg-mini-pills');
+        [['BPM', ok(vit.heart_rate) ? fmt(vit.heart_rate, 0) : '–'], ['TEMP', ok(vit.body_temp) ? fmt(vit.body_temp, 1) + '°C' : '–']].forEach(function (p) {
+          var c = el('div', 'gg-mini-pill'); c.appendChild(el('span', 'cp-env-k', p[0])); c.appendChild(el('span', 'cp-seg-val', p[1])); vPillsB.appendChild(c);
+        });
+        box.appendChild(vPillsB);
+      } else {
+        var vGrid = el('div', 'gg-dial-grid');
+        [
+          ['HEALTH', ok(vit.health) ? vit.health : null, ok(vit.health) && vit.health < 35 ? '#ff4d5e' : '#00e5a8', '%'],
+          ['OXYGEN', ok(vit.oxygen) ? vit.oxygen : null, '#4da6ff', '%'],
+          ['HUNGER', ok(vit.hunger) ? vit.hunger : null, '#e2a43b', '%'],
+          ['THIRST', ok(vit.thirst) ? vit.thirst : null, '#00e5a8', '%'],
+        ].forEach(function (d) {
+          var cell = el('div', 'gg-dial-cell');
+          cell.appendChild(makeArcDialSvg(d[1], 100, d[2], d[3]));
+          cell.appendChild(el('span', 'gg-dial-lbl', d[0]));
+          vGrid.appendChild(cell);
+        });
+        box.appendChild(vGrid);
+        var vPills = el('div', 'gg-mini-pills');
+        [['HEART', ok(vit.heart_rate) ? fmt(vit.heart_rate, 0) + ' BPM' : '–'], ['TEMP', ok(vit.body_temp) ? fmt(vit.body_temp, 1) + ' °C' : '–']].forEach(function (p) {
+          var c = el('div', 'gg-mini-pill'); c.appendChild(el('span', 'cp-env-k', p[0])); c.appendChild(el('span', 'cp-seg-val', p[1])); vPills.appendChild(c);
+        });
+        box.appendChild(vPills);
+      }
     } else if (widgetId === 'env') {
+      var eGrid = el('div', 'gg-stat-grid-2');
       [
         ['GRAVITY', ok(env.gravity) ? fmt(env.gravity, 2) + ' G' : '–'],
         ['PRESSURE', ok(env.pressure) ? fmt(env.pressure * 1013.25, 0) + ' hPa' : '–'],
         ['EXT. TEMP', ok(env.outside_temp) ? fmt(env.outside_temp, 1) + ' °C' : '–'],
         ['RADIATION', ok(vit.radiation) ? fmt(vit.radiation, 2) : '0.00'],
       ].forEach(function (r) {
-        var row = el('div', 'cp-wpn-row');
-        row.appendChild(el('span', 'cp-env-k', r[0]));
-        row.appendChild(el('span', 'cp-wpn-name', r[1]));
-        box.appendChild(row);
+        var b = el('div', 'cp-stat-box');
+        b.appendChild(el('div', 'cp-stat-k', r[0]));
+        b.appendChild(el('div', 'cp-stat-v', r[1]));
+        eGrid.appendChild(b);
       });
+      box.appendChild(eGrid);
+      box.appendChild(makeProgressRow('RADIATION', ok(vit.radiation) ? vit.radiation : 0, 1.5, 'R/s', ok(vit.radiation) && vit.radiation > 0.5 ? '#ff4d5e' : '#e2a43b'));
       box.appendChild(el('div', 'cp-atmo-pill' + (env.breathable === false ? ' bad' : ''), env.breathable === undefined ? 'ATMO: UNKNOWN' : (env.breathable ? 'ATMO: BREATHABLE' : 'ATMO: HAZARDOUS')));
     } else if (widgetId === 'vehicle') {
       var scr = el('div', 'cp-ship-screen');
       scr.appendChild(el('div', 'cp-ship-title', sh.name || sh.class_name || 'NO VEHICLE'));
-      scr.appendChild(el('div', 'cp-ship-sub', [ok(sh.hull) ? 'HULL ' + fmt(sh.hull, 0) + '%' : '', ok(sh.shields) ? 'SHLD ' + fmt(sh.shields, 0) + '%' : ''].filter(Boolean).join(' · ') || 'On foot / no ship'));
+      scr.appendChild(el('div', 'cp-ship-sub', sh.manufacturer || sh.type || (ok(sh.hull) ? 'Active telemetry' : 'On foot / no ship')));
       box.appendChild(scr);
-      [
-        ['SPEED', ok(f.speed) ? fmt(f.speed, 0) + ' m/s' : '–'],
-        ['H2 FUEL', ok(f.fuelH2) ? fmt(f.fuelH2, 0) + '%' : '–'],
-        ['Q FUEL', ok(f.fuelQT) ? fmt(f.fuelQT, 0) + '%' : '–'],
-      ].forEach(function (r) {
-        var row = el('div', 'cp-wpn-row');
-        row.appendChild(el('span', 'cp-env-k', r[0]));
-        row.appendChild(el('span', 'cp-seg-val', r[1]));
-        box.appendChild(row);
-      });
+      if (wStyle === 'list') {
+        [
+          ['HULL', ok(sh.hull) ? fmt(sh.hull, 0) + '%' : '–'],
+          ['SHIELDS', ok(sh.shields) ? fmt(sh.shields, 0) + '%' : '–'],
+          ['SPEED', ok(f.speed) ? fmt(f.speed, 0) + ' m/s' : '–'],
+          ['H2 FUEL', ok(f.fuelH2) ? fmt(f.fuelH2, 0) + '%' : '–'],
+          ['Q FUEL', ok(f.fuelQT) ? fmt(f.fuelQT, 0) + '%' : '–'],
+        ].forEach(function (r) {
+          var row = el('div', 'cp-wpn-row');
+          row.appendChild(el('span', 'cp-env-k', r[0]));
+          row.appendChild(el('span', 'cp-seg-val', r[1]));
+          box.appendChild(row);
+        });
+      } else {
+        var shDials = el('div', 'gg-dial-grid');
+        var hullCell = el('div', 'gg-dial-cell');
+        hullCell.appendChild(makeArcDialSvg(ok(sh.hull) ? sh.hull : null, 100, ok(sh.hull) && sh.hull < 40 ? '#ff4d5e' : '#00e5a8', '%'));
+        hullCell.appendChild(el('span', 'gg-dial-lbl', 'HULL'));
+        var shdCell = el('div', 'gg-dial-cell');
+        shdCell.appendChild(makeArcDialSvg(ok(sh.shields) ? sh.shields : null, 100, '#4da6ff', '%'));
+        shdCell.appendChild(el('span', 'gg-dial-lbl', 'SHIELDS'));
+        shDials.appendChild(hullCell); shDials.appendChild(shdCell);
+        box.appendChild(shDials);
+        var shPills = el('div', 'gg-stat-grid-3');
+        [['SPEED', ok(f.speed) ? fmt(f.speed, 0) + ' m/s' : '–'], ['H2', ok(f.fuelH2) ? fmt(f.fuelH2, 0) + '%' : '–'], ['QT', ok(f.fuelQT) ? fmt(f.fuelQT, 0) + '%' : '–']].forEach(function (p) {
+          var c = el('div', 'cp-stat-box'); c.appendChild(el('div', 'cp-stat-k', p[0])); c.appendChild(el('div', 'cp-stat-v', p[1])); shPills.appendChild(c);
+        });
+        box.appendChild(shPills);
+      }
       var vRoster = lastRenderArgs.orgRoster;
       var vShips = (vRoster && vRoster.ships) || [];
       var myShip = vShips.find(function (s) { return s.with_me; });
@@ -521,11 +707,32 @@
       } else {
         rosterMembers.slice(0, 6).forEach(function (m) {
           var v = m.view || {};
-          var row = el('div', 'cp-wpn-row');
+          var row = el('div', 'cp-wpn-row gg-org-row');
+          var info = el('div', 'gg-org-info');
           var shipTxt = v.ship && (v.ship.name || v.ship.class) ? ' · ' + (v.ship.name || v.ship.class) : '';
-          row.appendChild(el('span', 'cp-wpn-name', m.name + shipTxt));
-          var hp = v.vitals && ok(v.vitals.health) ? fmt(v.vitals.health, 0) + '%' : 'Online';
-          row.appendChild(el('span', 'cp-seg-val', hp));
+          info.appendChild(el('span', 'cp-wpn-name', m.name + shipTxt));
+          if (v.location) {
+            var locParts = String(v.location).split(/\s*(?:›|>)\s*/).filter(Boolean);
+            var shortLoc = locParts[2] || locParts[1] || locParts[0] || String(v.location);
+            var locEl = el('span', 'gg-org-loc', shortLoc);
+            locEl.title = String(v.location);
+            info.appendChild(locEl);
+          }
+          row.appendChild(info);
+          var hpVal = v.vitals && ok(v.vitals.health) ? Math.max(0, Math.min(100, v.vitals.health)) : null;
+          if (hpVal !== null) {
+            var hpWrap = el('div', 'gg-org-hp');
+            var track = el('div', 'gg-org-bar');
+            var fill = el('div', 'gg-org-bar-fill');
+            fill.style.width = hpVal.toFixed(0) + '%';
+            fill.style.background = hpVal < 30 ? '#ff4d5e' : hpVal < 60 ? '#e2a43b' : '#00e5a8';
+            track.appendChild(fill);
+            hpWrap.appendChild(track);
+            hpWrap.appendChild(el('span', 'cp-seg-val' + (hpVal < 30 ? ' bad' : ''), fmt(hpVal, 0) + '%'));
+            row.appendChild(hpWrap);
+          } else {
+            row.appendChild(el('span', 'cp-seg-val', 'Online'));
+          }
           box.appendChild(row);
         });
       }
@@ -598,39 +805,108 @@
       });
     } else if (widgetId === 'boost') {
       var b = f.boost || {};
-      [['OUTPUT', ok(b.output) ? fmt(b.output, 0) + '%' : '–'], ['RESERVES', ok(b.reserves) ? fmt(b.reserves, 0) + '%' : '–'], ['ENGAGED', b.engaged ? 'YES' : 'NO'], ['CRITICAL', b.critical ? 'YES' : 'NO']].forEach(function (r) {
-        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
-      });
+      if (wStyle === 'list') {
+        [['OUTPUT', ok(b.output) ? fmt(b.output, 0) + '%' : '–'], ['RESERVES', ok(b.reserves) ? fmt(b.reserves, 0) + '%' : '–'], ['ENGAGED', b.engaged ? 'YES' : 'NO'], ['CRITICAL', b.critical ? 'YES' : 'NO']].forEach(function (r) {
+          var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
+        });
+      } else {
+        var bGrid = el('div', 'gg-dial-grid');
+        var outCell = el('div', 'gg-dial-cell');
+        outCell.appendChild(makeArcDialSvg(ok(b.output) ? b.output : null, 100, b.engaged ? '#e2a43b' : '#4da6ff', '%'));
+        outCell.appendChild(el('span', 'gg-dial-lbl', 'OUTPUT'));
+        var resCell = el('div', 'gg-dial-cell');
+        resCell.appendChild(makeArcDialSvg(ok(b.reserves) ? b.reserves : null, 100, b.critical ? '#ff4d5e' : '#00e5a8', '%'));
+        resCell.appendChild(el('span', 'gg-dial-lbl', 'RESERVES'));
+        bGrid.appendChild(outCell); bGrid.appendChild(resCell);
+        box.appendChild(bGrid);
+        var bPills = el('div', 'gg-mini-pills');
+        var eng = el('div', 'gg-mini-pill'); eng.appendChild(el('span', 'cp-env-k', 'ENGAGED')); eng.appendChild(el('span', 'gg-badge' + (b.engaged ? ' warn' : ''), b.engaged ? 'ACTIVE' : 'IDLE'));
+        var crt = el('div', 'gg-mini-pill'); crt.appendChild(el('span', 'cp-env-k', 'STATUS')); crt.appendChild(el('span', 'gg-badge' + (b.critical ? ' bad' : ' ok'), b.critical ? 'CRITICAL' : 'NOMINAL'));
+        bPills.appendChild(eng); bPills.appendChild(crt);
+        box.appendChild(bPills);
+      }
     } else if (widgetId === 'fuel') {
-      [['H2 FUEL', ok(f.fuelH2) ? fmt(f.fuelH2, 0) + '%' : '–'], ['QUANTUM FUEL', ok(f.fuelQT) ? fmt(f.fuelQT, 0) + '%' : '–']].forEach(function (r) {
-        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
-      });
+      if (wStyle === 'list') {
+        [['H2 FUEL', ok(f.fuelH2) ? fmt(f.fuelH2, 0) + '%' : '–'], ['QUANTUM FUEL', ok(f.fuelQT) ? fmt(f.fuelQT, 0) + '%' : '–']].forEach(function (r) {
+          var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
+        });
+      } else if (wStyle === 'dials') {
+        var fGrid = el('div', 'gg-dial-grid');
+        var h2c = el('div', 'gg-dial-cell'); h2c.appendChild(makeArcDialSvg(ok(f.fuelH2) ? f.fuelH2 : null, 100, ok(f.fuelH2) && f.fuelH2 < 20 ? '#ff4d5e' : '#00e5a8', '%')); h2c.appendChild(el('span', 'gg-dial-lbl', 'H2 FUEL'));
+        var qtc = el('div', 'gg-dial-cell'); qtc.appendChild(makeArcDialSvg(ok(f.fuelQT) ? f.fuelQT : null, 100, ok(f.fuelQT) && f.fuelQT < 20 ? '#ff4d5e' : '#4da6ff', '%')); qtc.appendChild(el('span', 'gg-dial-lbl', 'QT FUEL'));
+        fGrid.appendChild(h2c); fGrid.appendChild(qtc); box.appendChild(fGrid);
+      } else {
+        box.appendChild(makeSegBar('H2 FUEL', ok(f.fuelH2) ? f.fuelH2 : null, 100, '%', ok(f.fuelH2) && f.fuelH2 < 20 ? 'red' : 'cyan'));
+        box.appendChild(makeSegBar('QUANTUM FUEL', ok(f.fuelQT) ? f.fuelQT : null, 100, '%', ok(f.fuelQT) && f.fuelQT < 20 ? 'red' : 'amber'));
+      }
     } else if (widgetId === 'instruments') {
-      [['HDG', ok(f.heading) ? fmt(f.heading, 1) + '°' : '–'], ['SPEED', ok(f.speed) ? fmt(f.speed, 0) + ' m/s' : '–'], ['ALT', ok(f.altitude) ? fmt(f.altitude, 0) + ' m' : '–'], ['R-ALT', ok(f.radarAltitude) ? fmt(f.radarAltitude, 0) + ' m' : '–'], ['VSI', ok(f.vspeed) ? fmt(f.vspeed, 1) + ' m/s' : '–'], ['G-FORCE', ok(f.gCurrent) ? fmt(f.gCurrent, 1) + ' G' : '–']].forEach(function (r) {
-        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
-      });
+      if (wStyle === 'list') {
+        [['HDG', ok(f.heading) ? fmt(f.heading, 1) + '°' : '–'], ['SPEED', ok(f.speed) ? fmt(f.speed, 0) + ' m/s' : '–'], ['ALT', ok(f.altitude) ? fmt(f.altitude, 0) + ' m' : '–'], ['R-ALT', ok(f.radarAltitude) ? fmt(f.radarAltitude, 0) + ' m' : '–'], ['VSI', ok(f.vspeed) ? fmt(f.vspeed, 1) + ' m/s' : '–'], ['G-FORCE', ok(f.gCurrent) ? fmt(f.gCurrent, 1) + ' G' : '–']].forEach(function (r) {
+          var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
+        });
+      } else {
+        var iDials = el('div', 'gg-dial-grid');
+        var spCell = el('div', 'gg-dial-cell'); spCell.appendChild(makeSemiGaugeSvg(ok(f.speed) ? f.speed : null, 1500, '#00e5a8', 'm/s')); spCell.appendChild(el('span', 'gg-dial-lbl', 'SPEED'));
+        var gfCell = el('div', 'gg-dial-cell'); gfCell.appendChild(makeSemiGaugeSvg(ok(f.gCurrent) ? Math.abs(f.gCurrent) : null, 12, ok(f.gCurrent) && Math.abs(f.gCurrent) > 6 ? '#ff4d5e' : '#e2a43b', 'G')); gfCell.appendChild(el('span', 'gg-dial-lbl', 'G-FORCE'));
+        iDials.appendChild(spCell); iDials.appendChild(gfCell);
+        box.appendChild(iDials);
+        var iStats = el('div', 'gg-stat-grid-2');
+        [['HDG', ok(f.heading) ? fmt(f.heading, 1) + '°' : '–'], ['ALT', ok(f.altitude) ? fmt(f.altitude, 0) + ' m' : '–'], ['R-ALT', ok(f.radarAltitude) ? fmt(f.radarAltitude, 0) + ' m' : '–'], ['VSI', ok(f.vspeed) ? fmt(f.vspeed, 1) + ' m/s' : '–']].forEach(function (r) {
+          var c = el('div', 'cp-stat-box'); c.appendChild(el('div', 'cp-stat-k', r[0])); c.appendChild(el('div', 'cp-stat-v', r[1])); iStats.appendChild(c);
+        });
+        box.appendChild(iStats);
+      }
     } else if (widgetId === 'quantum') {
       var qt = sh.quantum || {};
       var qEta = window.sctDisplay && window.sctDisplay.fmtEta ? window.sctDisplay.fmtEta(qt.etaSeconds) : (ok(qt.etaSeconds) ? Math.floor(qt.etaSeconds / 60) + ':' + String(Math.ceil(qt.etaSeconds) % 60).padStart(2, '0') : '–');
       var qDist = window.sctDisplay && window.sctDisplay.fmtDist ? window.sctDisplay.fmtDist(qt.remainingDistanceM) : (ok(qt.remainingDistanceM) ? (qt.remainingDistanceM >= 1e9 ? fmt(qt.remainingDistanceM / 1e9, 2) + ' Mkm' : qt.remainingDistanceM >= 1000 ? fmt(qt.remainingDistanceM / 1000, 1) + ' km' : fmt(qt.remainingDistanceM, 0) + ' m') : '–');
-      [['STATE', qt.state || 'OFF'], ['DESTINATION', qt.destination || '–'], ['SPOOL', ok(qt.spool) ? fmt(qt.spool, 0) + '%' : '–'], ['CALIBRATION', ok(qt.calibration) ? fmt(qt.calibration, 0) + '%' : '–'], ['DISTANCE', qDist], ['ETA', qEta]].forEach(function (r) {
-        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
-      });
+      if (wStyle === 'list') {
+        [['STATE', qt.state || 'OFF'], ['DESTINATION', qt.destination || '–'], ['SPOOL', ok(qt.spool) ? fmt(qt.spool, 0) + '%' : '–'], ['CALIBRATION', ok(qt.calibration) ? fmt(qt.calibration, 0) + '%' : '–'], ['DISTANCE', qDist], ['ETA', qEta]].forEach(function (r) {
+          var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
+        });
+      } else {
+        var qHead = el('div', 'gg-status-row');
+        qHead.appendChild(el('span', 'gg-qt-dest', qt.destination || 'No destination'));
+        var qSt = String(qt.state || 'OFF').toUpperCase();
+        var qCls = qSt === 'TRAVELING' || qSt === 'ACTIVE' || qSt === 'READY' ? ' ok' : qSt === 'OFF' || qSt === 'IDLE' ? '' : ' warn';
+        qHead.appendChild(el('span', 'gg-badge' + qCls, qSt));
+        box.appendChild(qHead);
+        var qDials = el('div', 'gg-dial-grid');
+        var spC = el('div', 'gg-dial-cell'); spC.appendChild(makeArcDialSvg(ok(qt.spool) ? qt.spool : null, 100, '#4da6ff', '%')); spC.appendChild(el('span', 'gg-dial-lbl', 'SPOOL'));
+        var calC = el('div', 'gg-dial-cell'); calC.appendChild(makeArcDialSvg(ok(qt.calibration) ? qt.calibration : null, 100, '#00e5a8', '%')); calC.appendChild(el('span', 'gg-dial-lbl', 'CALIBRATION'));
+        qDials.appendChild(spC); qDials.appendChild(calC);
+        box.appendChild(qDials);
+        var qStats = el('div', 'gg-stat-grid-2');
+        [['DISTANCE', qDist], ['ETA', qEta]].forEach(function (r) {
+          var c = el('div', 'cp-stat-box'); c.appendChild(el('div', 'cp-stat-k', r[0])); c.appendChild(el('div', 'cp-stat-v', r[1])); qStats.appendChild(c);
+        });
+        box.appendChild(qStats);
+      }
     } else if (widgetId === 'force_feedback') {
       var ff = st.ff || {};
-      [['Pitch Res', ff.ang_x_res], ['Roll Res', ff.ang_y_res], ['Yaw Res', ff.ang_z_res], ['Gunfire', ff.gunfire], ['Stick Shaker', ff.stick_shaker]].forEach(function (r) {
-        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', ok(r[1]) ? fmt(r[1], 2) : '0.00')); box.appendChild(row);
+      [['PITCH RES', ff.ang_x_res], ['ROLL RES', ff.ang_y_res], ['YAW RES', ff.ang_z_res], ['GUNFIRE', ff.gunfire], ['SHAKER', ff.stick_shaker]].forEach(function (r) {
+        box.appendChild(makeProgressRow(r[0], ok(r[1]) ? r[1] : 0, 1, '', '#4da6ff'));
       });
     } else if (widgetId === 'weapons') {
-      var wpn = st.weapons || {}, cm = sh.countermeasures || {};
-      [['PRESET', wpn.preset !== undefined ? String(wpn.preset) : '0'], ['DECOY', ok(cm.decoys) ? fmt(cm.decoys, 0) : '–'], ['NOISE', ok(cm.noise) ? fmt(cm.noise, 0) : '–']].forEach(function (r) {
-        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-seg-val', r[1])); box.appendChild(row);
+      var wpn = st.weapons || {}, flWpn = (fl && fl.weapons) || {}, cm = flWpn.countermeasures || wpn.countermeasures || sh.countermeasures || {};
+      var decoyVal = ok(cm.decoy) ? cm.decoy : (ok(cm.decoys) ? cm.decoys : null);
+      var noiseVal = ok(cm.noise) ? cm.noise : null;
+      var wGrid = el('div', 'gg-stat-grid-3');
+      [['PRESET', (flWpn.presetName || (wpn.preset !== undefined ? String(wpn.preset) : '0'))], ['DECOY', decoyVal !== null ? fmt(decoyVal, 0) : '–'], ['NOISE', noiseVal !== null ? fmt(noiseVal, 0) : '–']].forEach(function (r) {
+        var c = el('div', 'cp-stat-box'); c.appendChild(el('div', 'cp-stat-k', r[0])); c.appendChild(el('div', 'cp-stat-v', r[1])); wGrid.appendChild(c);
       });
+      box.appendChild(wGrid);
     } else if (widgetId === 'server') {
       var srv = pl.server || {}, ct = pl.contract || null;
-      [['SERVER FPS', ok(srv.fps) ? fmt(srv.fps, 1) + ' FPS' : '–'], ['SHARD', srv.shard_name || srv.shard_id || '–'], ['CONTRACT', ct ? ct.title + ' (' + ct.completed + '/' + ct.total + ')' : 'None']].forEach(function (r) {
-        var row = el('div', 'cp-wpn-row'); row.appendChild(el('span', 'cp-env-k', r[0])); row.appendChild(el('span', 'cp-wpn-name', r[1])); box.appendChild(row);
-      });
+      var fpsVal = ok(srv.fps) ? srv.fps : null;
+      var fpsCol = fpsVal === null ? '#4da6ff' : fpsVal >= 20 ? '#00e5a8' : fpsVal >= 12 ? '#e2a43b' : '#ff4d5e';
+      box.appendChild(makeProgressRow('SERVER FPS', fpsVal, 30, 'FPS', fpsCol));
+      var srvRow = el('div', 'cp-wpn-row'); srvRow.appendChild(el('span', 'cp-env-k', 'SHARD')); srvRow.appendChild(el('span', 'cp-wpn-name', srv.shard_name || srv.shard_id || '–')); box.appendChild(srvRow);
+      if (ct) {
+        box.appendChild(makeProgressRow(ct.title || 'CONTRACT', ct.completed || 0, Math.max(1, ct.total || 1), '/' + (ct.total || 1), '#00e5a8'));
+      } else {
+        var ctRow = el('div', 'cp-wpn-row'); ctRow.appendChild(el('span', 'cp-env-k', 'CONTRACT')); ctRow.appendChild(el('span', 'cp-wpn-name', 'None')); box.appendChild(ctRow);
+      }
     }
     return box;
   }
@@ -830,14 +1106,34 @@
     } else if (item.kind === 'readout') {
       field('Label', textInp(item.label, function (v) { item.label = v; }));
       field('Endpoint Path', textInp(item.path, function (v) { item.path = v; }));
-      field('Display Style', selInp([['dial', 'Arc Dial'], ['bar', 'Segmented Bar'], ['readout', 'Digital Readout']], item.style, function (v) { item.style = v; }));
+      field('Display Style', selInp([
+        ['dial', 'Arc Dial'],
+        ['ring', 'Ring Gauge'],
+        ['semi', 'Needle Gauge'],
+        ['bar', 'Segmented Bar'],
+        ['progress', 'Smooth Bar'],
+        ['vertical', 'Vertical Meter'],
+        ['spark', 'Trend Sparkline'],
+        ['readout', 'Digital Readout'],
+      ], item.style, function (v) { item.style = v; }));
       field('Unit', textInp(item.unit, function (v) { item.unit = v; }));
       var maxI = el('input'); maxI.type = 'number'; maxI.value = String(item.max || 100);
       maxI.addEventListener('input', function () { item.max = Number(maxI.value) || 100; saveLayout(); draw(false); });
       field('Max Value', maxI);
       field('Color Tone', selInp([['cyan', 'Cyan'], ['amber', 'Amber'], ['red', 'Red'], ['cool', 'Blue']], item.tone, function (v) { item.tone = v; }));
     } else {
-      field('Widget', selInp(WIDGET_CATALOG.map(function (w) { return [w.id, w.title]; }), item.widgetId, function (v) { item.widgetId = v; }));
+      field('Widget', selInp(WIDGET_CATALOG.map(function (w) { return [w.id, w.title]; }), item.widgetId, function (v) { item.widgetId = v; item.widgetStyle = ''; }));
+      var W_STYLES = {
+        vitals: [['dials', 'Mini Dials'], ['bars', 'Progress Bars'], ['list', 'Compact List']],
+        vehicle: [['dials', 'Hull & Shield Dials'], ['list', 'Compact List']],
+        quantum: [['dials', 'Spool & Cal Dials'], ['list', 'Compact List']],
+        boost: [['dials', 'Output & Reserve Dials'], ['list', 'Compact List']],
+        fuel: [['bars', 'Segmented Bars'], ['dials', 'Fuel Dials'], ['list', 'Compact List']],
+        instruments: [['dials', 'Speed & G Gauges'], ['list', 'Compact List']],
+      };
+      if (W_STYLES[item.widgetId]) {
+        field('Display Style', selInp(W_STYLES[item.widgetId], item.widgetStyle || W_STYLES[item.widgetId][0][0], function (v) { item.widgetStyle = v; }));
+      }
     }
 
     var geo = el('div', 'gg-insp-2col');
@@ -1071,36 +1367,27 @@
       } else if (item.kind === 'readout') {
         var rawVal = resolveEndpoint(item.path, lastRenderArgs);
         var numVal = typeof rawVal === 'number' && isFinite(rawVal) ? rawVal : null;
-        var toneCol = item.tone === 'amber' ? '#e2a43b' : item.tone === 'red' ? '#ff4d5e' : item.tone === 'cool' ? '#4da6ff' : '#00e5a8';
+        var toneCol = toneColor(item.tone);
         var rCard = el('section', 'cp-card');
         var rHead = el('div', 'cp-head');
         rHead.appendChild(el('span', 'cp-title', item.label || item.path));
         rCard.appendChild(rHead);
         var rBody = el('div', 'cp-body');
+        var maxV = item.max || 100;
         if (item.style === 'dial') {
-          var maxV = item.max || 100;
-          var ratio = numVal !== null ? Math.max(0, Math.min(1, numVal / maxV)) : 0;
-          var polar = function (deg) { var r = deg * Math.PI / 180; return [50 + 34 * Math.cos(r), 50 + 34 * Math.sin(r)]; };
-          var arc = function (fDeg, tDeg) { var a = polar(fDeg), b = polar(tDeg); return 'M' + a[0].toFixed(2) + ' ' + a[1].toFixed(2) + ' A34 34 0 ' + (tDeg - fDeg > 180 ? 1 : 0) + ' 1 ' + b[0].toFixed(2) + ' ' + b[1].toFixed(2); };
-          var arcLen = 2 * Math.PI * 34 * (270 / 360);
-          var s = svg('svg', { viewBox: '0 0 100 84' }, 'sc-dial-svg');
-          s.appendChild(svg('path', { d: arc(135, 405), fill: 'none', stroke: '#1e2938', 'stroke-width': 8, 'stroke-linecap': 'round' }));
-          if (ratio > 0.005) s.appendChild(svg('path', { d: arc(135, 405), fill: 'none', stroke: toneCol, 'stroke-width': 8, 'stroke-linecap': 'round', 'stroke-dasharray': arcLen.toFixed(2), 'stroke-dashoffset': (arcLen * (1 - ratio)).toFixed(2) }));
-          var valTxt = svg('text', { x: 50, y: 54, 'text-anchor': 'middle', fill: '#ffffff', 'font-size': '16', 'font-weight': '700', 'font-family': 'monospace' });
-          valTxt.textContent = numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) : (rawVal !== undefined ? String(rawVal).slice(0, 8) : '–');
-          s.appendChild(valTxt);
-          rBody.appendChild(s);
-          if (item.unit) rBody.appendChild(el('div', 'cp-stat-k', item.unit));
+          rBody.appendChild(makeArcDialSvg(numVal, maxV, toneCol, item.unit, rawVal));
+        } else if (item.style === 'ring') {
+          rBody.appendChild(makeRingGaugeSvg(numVal, maxV, toneCol, item.unit, rawVal));
+        } else if (item.style === 'semi') {
+          rBody.appendChild(makeSemiGaugeSvg(numVal, maxV, toneCol, item.unit, rawVal));
         } else if (item.style === 'bar') {
-          var maxB = item.max || 100;
-          var pctB = numVal !== null ? Math.max(0, Math.min(100, (numVal / maxB) * 100)) : 0;
-          var topR = el('div', 'cp-seg-top');
-          topR.appendChild(el('span', 'cp-seg-lbl', item.unit || ''));
-          topR.appendChild(el('span', 'cp-seg-val', numVal !== null ? fmt(numVal, numVal % 1 ? 1 : 0) + (item.unit ? ' ' + item.unit : '') : '–'));
-          var segs = el('div', 'cp-segs');
-          var filled = Math.round(pctB / 5);
-          for (var si = 0; si < 20; si++) segs.appendChild(el('div', 'cp-seg' + (si < filled ? (item.tone === 'red' ? ' red' : item.tone === 'amber' ? ' gold' : ' on') : '')));
-          rBody.appendChild(topR); rBody.appendChild(segs);
+          rBody.appendChild(makeSegBar(item.unit || '', numVal, maxV, item.unit, item.tone));
+        } else if (item.style === 'progress') {
+          rBody.appendChild(makeProgressRow(item.unit || item.label || '', numVal, maxV, item.unit, toneCol));
+        } else if (item.style === 'vertical') {
+          rBody.appendChild(makeVerticalMeter(numVal, maxV, item.unit, toneCol));
+        } else if (item.style === 'spark') {
+          rBody.appendChild(makeSparkline(item.uid, numVal, maxV, item.unit, toneCol, rawVal));
         } else {
           var dBox = el('div', 'cp-stat-box');
           var dVal;
@@ -1118,7 +1405,7 @@
         var head = el('div', 'cp-head');
         head.appendChild(el('span', 'cp-title', meta.title));
         card.appendChild(head);
-        card.appendChild(renderWidgetBody(item.widgetId, lastRenderArgs));
+        card.appendChild(renderWidgetBody(item.widgetId, lastRenderArgs, item.widgetStyle));
         wrap.appendChild(card);
       }
 

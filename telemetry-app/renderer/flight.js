@@ -713,9 +713,11 @@
       wCard.body.appendChild(el('div', 'muted small', 'No active weapons'));
     }
     var cmGrid = el('div', 'cp-cm-grid');
-    var cm = ship.countermeasures || {};
-    var dBox = el('div', 'cp-cm-box'); dBox.appendChild(el('div', 'cp-stat-k', 'DECOY')); dBox.appendChild(el('div', 'cp-cm-val', ok(cm.decoys) ? fmt(cm.decoys, 0) : '–'));
-    var nBox = el('div', 'cp-cm-box'); nBox.appendChild(el('div', 'cp-stat-k', 'NOISE')); nBox.appendChild(el('div', 'cp-cm-val', ok(cm.noise) ? fmt(cm.noise, 0) : '–'));
+    var cm = wpn.countermeasures || (st.weapons && st.weapons.countermeasures) || ship.countermeasures || {};
+    var decoyVal = ok(cm.decoy) ? cm.decoy : (ok(cm.decoys) ? cm.decoys : null);
+    var noiseVal = ok(cm.noise) ? cm.noise : null;
+    var dBox = el('div', 'cp-cm-box'); dBox.appendChild(el('div', 'cp-stat-k', 'DECOY')); dBox.appendChild(el('div', 'cp-cm-val', decoyVal !== null ? fmt(decoyVal, 0) : '–'));
+    var nBox = el('div', 'cp-cm-box'); nBox.appendChild(el('div', 'cp-stat-k', 'NOISE')); nBox.appendChild(el('div', 'cp-cm-val', noiseVal !== null ? fmt(noiseVal, 0) : '–'));
     cmGrid.appendChild(dBox); cmGrid.appendChild(nBox);
     wCard.body.appendChild(cmGrid);
     c4.appendChild(wCard.card);
