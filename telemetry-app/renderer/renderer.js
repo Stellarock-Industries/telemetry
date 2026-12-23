@@ -4,7 +4,7 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = text; return e; };
 const num = (v, d = 1) => (typeof v === 'number' ? (Math.round(v * 10 ** d) / 10 ** d).toLocaleString() : String(v));
 const label = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
-const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance', share_location: 'Location (system, planet, station)' };
+const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance', share_location: 'Location (system, planet, station)', auto_med_alert: 'Auto medical alert (off by default)' };
 let prefs = null, prefsDirty = false, lastPrefsJson = '', onlineOnlyMode = false, lastGame = { game: 'waiting' };
 
 let orgTimer = null, hasOrgAccess = true, activeMainTab = 'live', activeOrgSub = 'roster', lastPlayerObj = null;
@@ -120,30 +120,17 @@ function memberCard(m, mine, onlineOnly) {
 
   const hp = v.vitals && T.hpBar(v.vitals.health); if (hp) c.appendChild(hp);
 
-  // Location block (System / Star-Planet / Location)
+  // Location block (compact single-line summary, full path in tooltip)
   const li = memberLocation(v);
   const lbox = el('div', 'org-loc' + (li.loc ? '' : ' org-loc-empty'));
   const lrow = el('div', 'org-loc-row');
   lrow.appendChild(orgPinIcon());
-  lrow.appendChild(el('span', 'org-loc-t', li.loc ? (li.jur || 'Location') : 'Location not shared'));
+  const locText = li.loc ? [li.system, li.planet, li.sublocation].filter(Boolean).join(' · ') || li.jur || 'Location' : 'Location not shared';
+  const locSpan = el('span', 'org-loc-t', locText);
+  if (li.loc) locSpan.title = [li.jur, locText].filter(Boolean).join(' — ');
+  lrow.appendChild(locSpan);
   if (li.arm !== null) lrow.appendChild(el('span', 'org-arm ' + (li.arm ? 'ok' : 'bad'), li.arm ? 'Armistice' : 'Open'));
   lbox.appendChild(lrow);
-  if (li.loc) {
-    const flds = el('div', 'org-loc-fields');
-    [
-      ['System', li.system || '–'],
-      ['Star / Planet', li.planet || '–'],
-      ['Location', li.sublocation || '–'],
-    ].forEach(([k, val]) => {
-      const r = el('div', 'org-loc-line');
-      r.appendChild(el('span', 'org-loc-k', k));
-      const vEl = el('span', 'org-loc-v', val);
-      vEl.title = val;
-      r.appendChild(vEl);
-      flds.appendChild(r);
-    });
-    lbox.appendChild(flds);
-  }
   c.appendChild(lbox);
 
   // Pills (stance, role, ship, uec)
@@ -154,15 +141,35 @@ function memberCard(m, mine, onlineOnly) {
   else if (!v.ship && !v.crew) c.appendChild(el('div', 'muted-s', 'Ship and seat not shared'));
 
   if (v.vitals) {
-    const g = T.dialGrid(T.vitalDials(v.vitals, true), true); if (g) c.appendChild(g);
-    const x = el('div', 'mini-stats'), vv = v.vitals, fl = v.flight && v.flight.flight;
-    const bit = (icon, text, title) => { const b = el('span', 'mini-stat'); b.appendChild(T.ico(icon)); b.appendChild(document.createTextNode(text)); if (title) b.title = title; x.appendChild(b); };
-    if (typeof vv.heart_rate === 'number' && isFinite(vv.heart_rate)) bit('heart', T.num(vv.heart_rate, 0) + ' bpm', 'Heart rate');
-    if (typeof vv.body_temp === 'number' && isFinite(vv.body_temp)) bit('thermo', T.num(vv.body_temp, 1) + ' °C', 'Body temperature');
-    if (typeof vv.intox === 'number' && vv.intox > 0) bit('cocktail', vv.intox >= 3 ? 'Overdosed' : vv.intox >= 2 ? 'Intoxicated' : 'Mild');
-    if (typeof vv.radiation === 'number' && vv.radiation > 0.05) bit('radiation', T.num(vv.radiation, 2), 'Radiation');
-    if (fl && typeof fl.speed === 'number' && isFinite(fl.speed)) bit('pilot', T.num(fl.speed, 0) + ' m/s', 'Speed');
-    if (x.children.length) c.appendChild(x);
+    const vv = v.vitals, fl = v.flight && v.flight.flight;
+    const vitRow = el('div', 'org-vit-grid');
+    const makeIcon = window.DashUI && window.DashUI.makeVitalIcon;
+    const vitCol = (type, n) => {
+      if (n == null || !isFinite(n)) return '#56657a';
+      if (type === 'health') return n < 30 ? '#ff4d5e' : n < 60 ? '#e2a43b' : '#00e5a8';
+      if (type === 'hunger') return n < 30 ? '#ff4d5e' : n < 55 ? '#f59e0b' : '#e2a43b';
+      return n < 30 ? '#ff4d5e' : n < 55 ? '#e2a43b' : '#38bdf8';
+    };
+    const addVit = (type, label, val) => {
+      if (typeof val !== 'number' || !isFinite(val)) return;
+      const pct = Math.round(val) + '%';
+      const box = el('div', 'org-vit-item');
+      box.title = label + ': ' + pct;
+      if (makeIcon) box.appendChild(makeIcon(type, val, 100, vitCol(type, val)));
+      box.appendChild(el('span', 'org-vit-pct', pct));
+      vitRow.appendChild(box);
+    };
+    addVit('health', 'Health', vv.health);
+    addVit('oxygen', 'Oxygen', vv.oxygen);
+    addVit('hunger', 'Hunger', vv.hunger);
+    addVit('thirst', 'Thirst', vv.thirst);
+    if (vitRow.children.length) c.appendChild(vitRow);
+
+    const sub = el('div', 'org-subvitals');
+    if (typeof vv.heart_rate === 'number' && isFinite(vv.heart_rate)) sub.appendChild(el('span', '', '♥ ' + Math.round(vv.heart_rate) + ' bpm'));
+    if (typeof vv.body_temp === 'number' && isFinite(vv.body_temp)) sub.appendChild(el('span', '', T.num(vv.body_temp, 1) + ' °C'));
+    if (fl && typeof fl.speed === 'number' && isFinite(fl.speed)) sub.appendChild(el('span', '', T.num(fl.speed, 0) + ' m/s'));
+    if (sub.children.length) c.appendChild(sub);
   }
   return c;
 }
@@ -217,7 +224,14 @@ function renderOrg(r) {
     right.appendChild(el('span', 'org-crew-cnt', s.ids.length + ' crew'));
     if (s.with_me) right.appendChild(el('span', 'badge', 'Your ship'));
     h.appendChild(right); c.appendChild(h);
-    const crew = el('div', 'crew'); s.ids.forEach((id) => { const m = byId[id]; if (!m) return; const cr = m.view.crew || {}; crew.appendChild(T.crewRow(m.name + (m.me ? ' (you)' : ''), cr.seat_role)); });
+    const crew = el('div', 'crew'), crewTip = [];
+    s.ids.forEach((id) => {
+      const m = byId[id]; if (!m) return;
+      const cr = m.view.crew || {}, label = m.name + (m.me ? ' (you)' : '');
+      crew.appendChild(T.crewRow(label, cr.seat_role));
+      crewTip.push(label + (cr.seat_role ? ' — ' + cr.seat_role : ''));
+    });
+    if (crewTip.length) c.title = 'Crew inside:\n' + crewTip.join('\n');
     if (crew.children.length) c.appendChild(crew);
     if (s.with_me && autoMin > 0 && s.ids.length >= autoMin && window.VoiceTab) {
       const btn = el('button', 'btn small-btn ship-voice-btn', 'Join ship voice'); btn.type = 'button';
@@ -284,6 +298,11 @@ function renderStatus(s) {
   const g = $('pill-game'); g.textContent = s.game.game === 'connected' ? '• 127.0.0.1:2942' : ('Game: ' + (s.game.game === 'schema' ? 'schema missing' : s.game.game === 'auth' ? 'passphrase needed' : 'waiting')); g.className = 'pill ' + (s.game.game === 'connected' ? 'ok' : s.game.game === 'schema' || s.game.game === 'auth' ? 'bad' : '');
   g.title = s.game.text || '';
   const w = $('pill-site'); w.textContent = 'Site: ' + (s.site.text || ''); w.className = 'pill ' + (s.site.ok ? 'ok' : s.site.fatal ? 'bad' : ''); w.title = s.site.text || '';
+  const nextSeasonal = s.seasonal_themes !== false;
+  if (nextSeasonal !== seasonalAllowedByOrg) {
+    seasonalAllowedByOrg = nextSeasonal;
+    applySeasonalTheme();
+  }
   const nextOnlineOnly = !!s.online_only;
   const onlineOnlyChanged = nextOnlineOnly !== onlineOnlyMode;
   onlineOnlyMode = nextOnlineOnly;
@@ -363,6 +382,31 @@ const sctDisplay = window.sctDisplay = {
     return fmt(m, 0) + ' m';
   },
 };
+function activeSeason(now = new Date()) {
+  const m = now.getMonth() + 1, d = now.getDate();
+  if ((m === 12 && d >= 1) || (m === 1 && d <= 5)) return { id: 'luminalia', label: 'Luminalia' };
+  if (m === 5 && d >= 15 && d <= 31) return { id: 'invictus', label: 'Invictus' };
+  if (m === 7 && d >= 1 && d <= 21) return { id: 'foundation', label: 'Foundation' };
+  if ((m === 10 && d >= 20) || (m === 11 && d <= 2)) return { id: 'vara', label: 'Day of the Vara' };
+  return null;
+}
+let seasonalAllowedByOrg = true, seasonalUserPref = true;
+function applySeasonalTheme(enabled) {
+  if (typeof enabled === 'boolean') seasonalUserPref = enabled;
+  const season = activeSeason();
+  const on = seasonalAllowedByOrg && seasonalUserPref;
+  if (season && on) document.documentElement.setAttribute('data-season', season.id);
+  else document.documentElement.removeAttribute('data-season');
+  if ($('seasonalThemeToggle')) {
+    $('seasonalThemeToggle').checked = seasonalUserPref;
+    $('seasonalThemeToggle').disabled = !seasonalAllowedByOrg;
+  }
+  if ($('seasonalThemeName')) {
+    $('seasonalThemeName').textContent = !seasonalAllowedByOrg
+      ? '(disabled by org admin)'
+      : (season ? '(' + season.label + ' active)' : '(none active right now)');
+  }
+}
 function applyUiScale(scale) {
   const pct = Math.round(Math.min(150, Math.max(75, Number(scale || 1) * 100)));
   if ($('uiScale')) $('uiScale').value = String(pct);
@@ -375,6 +419,7 @@ async function setUiScale(factor) {
 function applySettings(s) {
   $('siteUrl').value = s.siteUrl; document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === s.mode; });
   applyUiScale(s.uiScale);
+  applySeasonalTheme(s.seasonalTheme);
   sctDisplay.etaUnit = s.quantumEtaUnit || 'auto';
   sctDisplay.distUnit = s.quantumDistUnit || 'auto';
   if ($('quantumEtaUnit')) $('quantumEtaUnit').value = sctDisplay.etaUnit;
@@ -447,6 +492,11 @@ $('quantumDistUnit').addEventListener('change', async () => {
   sctDisplay.distUnit = $('quantumDistUnit').value;
   await window.sct.setDisplay({ quantumDistUnit: sctDisplay.distUnit });
 });
+if ($('seasonalThemeToggle')) $('seasonalThemeToggle').addEventListener('change', async () => {
+  const on = $('seasonalThemeToggle').checked;
+  applySeasonalTheme(on);
+  await window.sct.setDisplay({ seasonalTheme: on });
+});
 window.addEventListener('keydown', (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
   if (e.key === '=' || e.key === '+') { e.preventDefault(); setUiScale((Number($('uiScale').value) + 5) / 100); }
@@ -458,7 +508,7 @@ window.addEventListener('keydown', (e) => {
 function renderUpdate(u) {
   const bar = $('update-bar'), btn = $('update-btn'), t = $('update-text'); btn.hidden = true; btn.onclick = null;
   let text = '', show = true;
-  if (u.state === 'ready') { text = 'Update v' + u.latest + ' is ready.'; btn.textContent = 'Restart & update'; btn.hidden = false; btn.onclick = () => window.sct.updateInstall(); }
+  if (u.state === 'ready') { text = 'Update v' + u.latest + ' is ready. Restarting to update…'; btn.textContent = 'Restart & update'; btn.hidden = false; btn.onclick = () => window.sct.updateInstall(); }
   else if (u.state === 'downloading') text = 'Downloading update v' + u.latest + '… ' + u.percent + '%';
   else if (u.state === 'available') { text = 'A new version (v' + u.latest + ') is available.'; btn.textContent = 'Download'; btn.hidden = false; btn.onclick = () => window.sct.updateDownload(); }
   else show = false;
@@ -548,16 +598,24 @@ function updateMedLocationHint() {
   else if (loc) elLoc.textContent = 'Location sharing is ON · Will attach: ' + loc;
   else elLoc.textContent = 'Location sharing is ON · Waiting for in-game location.';
 }
+function playMedSound(src) {
+  try {
+    const a = new Audio(src);
+    a.volume = 0.6;
+    a.play().catch(() => {});
+  } catch {}
+}
 function medDraw(d) {
   if (!d) return;
   const open = (d.alerts || []);
   if (d.medic !== undefined) medIsMedic = !!d.medic; else if (d.alerts) medIsMedic = true;
   const cnt = $('medCount'), waiting = open.filter((a) => a.status === 'open').length; cnt.hidden = !waiting; cnt.textContent = waiting;
-  // new alerts -> desktop notification + in-app toast (first batch after start-up is only remembered, not announced)
+  // new alerts -> desktop notification + sound + in-app toast (first batch after start-up is only remembered, not announced)
   open.forEach((a) => {
     if (!medKnown.has(a.id)) {
       medKnown.add(a.id);
       if (!medFirst && a.status === 'open') {
+        playMedSound('sfx/alert-cmd.wav');
         try { new Notification('Medical alert', { body: medLine(a) }); } catch (e) { /* notifications unavailable */ }
         pushToast({ key: 'med_' + a.id, title: 'Medical Alert', body: medLine(a) + (a.note ? ': ' + a.note : ''), timeoutMs: 12000 });
       }
@@ -568,7 +626,14 @@ function medDraw(d) {
   const myAlertId = d.mine ? d.mine.id : 0;
   open.forEach((a) => {
     const row = el('div', 'med-row'); row.appendChild(el('div', 'med-txt', medLine(a) + (a.note ? ': ' + a.note : '')));
-    if (a.status === 'claimed') row.appendChild(el('span', 'tel-rank', (a.claimed_by || 'Someone') + ' responding'));
+    if (a.status === 'claimed') {
+      row.appendChild(el('span', 'tel-rank', (a.claimed_by || 'Someone') + ' responding'));
+      if (a.voice_room_id && window.VoiceTab && window.VoiceTab.openRoom) {
+        const vb = el('button', 'btn primary', 'Medical Channel'); vb.type = 'button';
+        vb.addEventListener('click', () => window.VoiceTab.openRoom(a.voice_room_id));
+        row.appendChild(vb);
+      }
+    }
     else if (a.id !== myAlertId) { const b = el('button', 'btn primary', "I'm responding"); b.type = 'button'; b.addEventListener('click', () => medDo('claim', a.id)); row.appendChild(b); }
     const r = el('button', 'btn', 'Resolved'); r.type = 'button'; r.addEventListener('click', () => medDo('resolve', a.id)); row.appendChild(r); list.appendChild(row);
   });
@@ -579,14 +644,20 @@ function medDraw(d) {
       const ck = 'med_claimed_' + d.mine.id;
       if (!medKnown.has(ck)) {
         medKnown.add(ck);
+        playMedSound('sfx/chime-up.wav');
         const body = (d.mine.claimed_by || 'A medic') + ' is responding to your medical alert.';
         try { new Notification('Medic Responding', { body }); } catch {}
         pushToast({ key: ck, title: 'Medic Responding', body, timeoutMs: 12000 });
       }
+      if (d.mine.voice_room_id && window.VoiceTab && window.VoiceTab.openRoom) {
+        const vb = el('button', 'btn primary', 'Join Medical Channel'); vb.type = 'button';
+        vb.addEventListener('click', () => window.VoiceTab.openRoom(d.mine.voice_room_id));
+        m.appendChild(vb);
+      }
     }
     if (d.mine) { const c = el('button', 'btn', "I'm OK. Cancel"); c.type = 'button'; c.addEventListener('click', () => medDo('resolve', d.mine.id)); m.appendChild(c); }
     $('med-req').disabled = !!d.mine || d.enabled === false;
-    $('med-hint').textContent = !onlineOnlyMode && d.threshold ? 'If you share your vitals, an alert is also sent automatically when your health falls to ' + d.threshold + '%.' : '';
+    $('med-hint').textContent = !onlineOnlyMode && d.threshold ? 'If you enable Auto medical alert and share your vitals, an alert is also sent automatically when your health falls to ' + d.threshold + '%.' : '';
   }
 }
 async function medLoad() { updateMedLocationHint(); const r = await window.sct.medStatus(); const n = $('med-msg'); n.hidden = r.ok; if (!r.ok) { n.textContent = r.error; return; } medDraw(r); }

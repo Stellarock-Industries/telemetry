@@ -20,7 +20,7 @@ app.enableSandbox();
 let win = null, settings, game, uploader, updater;
 let voiceHost = '';                 // the LiveKit host the site handed us for the room we are in; the only server the UI may talk to
 const ptt = new Ptt();
-const status = { game: { game: 'waiting', text: 'Waiting for Star Citizen…' }, site: { ok: false, text: 'Not linked yet' }, prefs: null, online_only: false, user: '' };
+const status = { game: { game: 'waiting', text: 'Waiting for Star Citizen…' }, site: { ok: false, text: 'Not linked yet' }, prefs: null, online_only: false, seasonal_themes: true, user: '' };
 let lastState = {}, events = [];
 
 // Bundled schema (read-only) and the user's own schema folder (writable). The user's wins.
@@ -55,7 +55,7 @@ async function linkNow() {
   }
   try {
     const r = await uploader.hello(); linkTries = 0;
-    status.user = r.user; status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status);
+    status.user = r.user; status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; if (typeof r.seasonal_themes === 'boolean') status.seasonal_themes = r.seasonal_themes; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status);
   } catch (e) {
     if (e.fatal) { status.site = { ok: false, fatal: true, text: e.status === 401 && !/suspended/i.test(e.message) ? 'Rejected by the site. The token was revoked or is wrong. Create a new one.' : e.message }; send('status', status); return; }
     status.site = { ok: false, text: 'Cannot reach the site (' + (e.message || 'network') + '). Retrying' }; send('status', status);
@@ -81,6 +81,7 @@ function startServices() {
   uploader.on('status', (s) => { status.site = s; send('status', status); });
   uploader.on('prefs', (p) => { status.prefs = p; send('status', status); });
   uploader.on('online-only', (v) => { if (status.online_only !== v) { status.online_only = v; send('status', status); } });
+  uploader.on('seasonal-themes', (v) => { if (status.seasonal_themes !== v) { status.seasonal_themes = v; send('status', status); } });
   uploader.on('serial-required', (msg) => {
     settings.setSerialKey('');
     try { game && game.stop(); } catch { /* */ }
@@ -114,6 +115,7 @@ function startServices() {
           status.me = r.me; status.user = r.me.name;
           if (r.prefs) status.prefs = r.prefs;
           if (typeof r.online_only === 'boolean') status.online_only = r.online_only;
+          if (typeof r.seasonal_themes === 'boolean') status.seasonal_themes = r.seasonal_themes;
           if (prev !== next) send('status', status);
         }
       }).catch(() => {});

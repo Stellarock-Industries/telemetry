@@ -1788,5 +1788,6 @@
       lastRenderArgs.medMine = mine || null;
       draw();
     },
+    makeVitalIcon: makeVitalFillSvg,
   };
 })();

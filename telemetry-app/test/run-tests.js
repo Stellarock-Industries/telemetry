@@ -244,6 +244,25 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     assert.deepStrictEqual(feed, { provider: 'github', owner: 'owner', repo: 'name' }); assert.strictEqual(checks, 1); assert.strictEqual(u.state.repo, 'owner/name');
     const bad = new Updater({ currentVersion: '1.1.0', auto: false, repo: 'a/b', fetchLatest: async () => { throw new Error('offline'); } }); bad.init(); await bad.check(); assert.strictEqual(bad.state.message, 'offline');
   });
+  await t('updater: deduplicates concurrent checks, skips up-to-date, and auto-restarts on download', async () => {
+    const { EventEmitter } = require('events'); const { Updater } = require('../src/updater');
+    const au = new EventEmitter(); let checks = 0, installed = null;
+    au.checkForUpdates = async () => { checks++; };
+    au.quitAndInstall = (a, b) => { installed = [a, b]; };
+    let latestVer = '1.1.0';
+    const fetchLatest = async () => ({ version: latestVer, url: 'https://github.com/a/b/releases/latest', etag: 'e' + latestVer });
+    const u = new Updater({ currentVersion: '1.1.0', autoUpdater: au, auto: true, autoInstallDelay: 10, repo: 'a/b', fetchLatest });
+    u.init();
+    await u.check();
+    assert.strictEqual(checks, 0); assert.strictEqual(u.state.state, 'uptodate');
+    latestVer = '1.3.0';
+    await Promise.all([u.check(), u.check()]);
+    assert.strictEqual(checks, 1);
+    au.emit('update-downloaded', { version: '1.3.0' });
+    assert.strictEqual(u.state.state, 'ready');
+    await new Promise((r) => setTimeout(r, 35));
+    assert.deepStrictEqual(installed, [true, true]);
+  });
   await t('statuses: app open without the game pings (Online); game up sends state (In-Game); closing says goodbye', async () => {
     const { Uploader } = require('../src/uploader'); const sent = [];
     const u = new Uploader({ getConfig: () => ({ siteUrl: 'https://x.example', token: 'sctd1.1.' + 'a'.repeat(48), mode: 'full' }), post: async (o, h, body) => { sent.push(JSON.parse(body).type); return { status: 200, json: { ok: true, prefs: { share_online: 1 } }, headers: {} }; }, pingEvery: 50, minInterval: 1 });
