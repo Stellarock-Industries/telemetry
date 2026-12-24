@@ -25,10 +25,14 @@
     return e;
   };
   var STORAGE_KEY = 'sct.customDash.v2';
+  var LOADOUTS_KEY = 'sct.customDash.loadouts.v1';
+  var ACTIVE_LOADOUT_KEY = 'sct.customDash.activeLoadout.v1';
   var editMode = false;
   var selectedUid = null;
   var undoStack = [];
   var palFilter = '';
+  var loadoutUiMode = 'idle'; // 'idle' | 'save-as' | 'rename' | 'delete-confirm'
+  var loadoutNotice = '';
   var cachedActions = [];
   var shipVoiceBusy = false;
   var sparkHistory = new Map();
@@ -607,6 +611,72 @@
     return it;
   }
 
+  function cloneItems(items) {
+    try {
+      return JSON.parse(JSON.stringify(Array.isArray(items) ? items : [])).map(normalizeItem);
+    } catch {
+      return [];
+    }
+  }
+
+  function getBuiltinLoadouts() {
+    return [
+      { id: 'builtin:default', name: 'Default', builtin: true, items: defaultLayout() },
+      { id: 'builtin:flight', name: 'Flight Shard', builtin: true, items: flightShardLayout() },
+      { id: 'builtin:foot', name: 'On-Foot Shard', builtin: true, items: onFootShardLayout() },
+    ];
+  }
+
+  function loadSavedLoadouts() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(LOADOUTS_KEY) || '[]');
+      if (!Array.isArray(raw)) return [];
+      return raw.filter(function (it) {
+        return it && typeof it.id === 'string' && typeof it.name === 'string' && Array.isArray(it.items);
+      }).map(function (it) {
+        return {
+          id: it.id,
+          name: it.name,
+          items: cloneItems(it.items),
+          updatedAt: typeof it.updatedAt === 'number' ? it.updatedAt : Date.now(),
+        };
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  function saveSavedLoadouts(list) {
+    try { localStorage.setItem(LOADOUTS_KEY, JSON.stringify(list)); } catch {}
+  }
+
+  var savedLoadouts = loadSavedLoadouts();
+
+  function loadActiveLoadoutId(initialLayout) {
+    try {
+      var stored = localStorage.getItem(ACTIVE_LOADOUT_KEY);
+      if (stored !== null) return stored;
+    } catch {}
+    if (JSON.stringify(initialLayout) === JSON.stringify(defaultLayout())) return 'builtin:default';
+    return '';
+  }
+
+  function saveActiveLoadoutId(id) {
+    try { localStorage.setItem(ACTIVE_LOADOUT_KEY, id || ''); } catch {}
+  }
+
+  function findLoadoutById(id) {
+    if (!id) return null;
+    var builtins = getBuiltinLoadouts();
+    for (var i = 0; i < builtins.length; i++) {
+      if (builtins[i].id === id) return builtins[i];
+    }
+    for (var j = 0; j < savedLoadouts.length; j++) {
+      if (savedLoadouts[j].id === id) return savedLoadouts[j];
+    }
+    return null;
+  }
+
   function loadLayout() {
     try {
       var raw = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
@@ -616,8 +686,93 @@
   }
 
   var layout = loadLayout();
+  var activeLoadoutId = loadActiveLoadoutId(layout);
+  if (activeLoadoutId && !findLoadoutById(activeLoadoutId)) {
+    activeLoadoutId = '';
+    saveActiveLoadoutId('');
+  }
+
+  function isLayoutModified() {
+    var active = findLoadoutById(activeLoadoutId);
+    if (!active) return true;
+    return JSON.stringify(layout) !== JSON.stringify(active.items);
+  }
+
   function saveLayout() {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layout)); } catch {}
+    if (loadoutHost && loadoutUiMode === 'idle') buildLoadoutBar(loadoutHost);
+  }
+
+  function selectLoadout(id) {
+    var target = findLoadoutById(id);
+    if (!target) return false;
+    pushUndo();
+    layout = cloneItems(target.items);
+    activeLoadoutId = target.id;
+    selectedUid = null;
+    loadoutUiMode = 'idle';
+    loadoutNotice = '';
+    saveActiveLoadoutId(activeLoadoutId);
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(layout)); } catch {}
+    draw(true);
+    return true;
+  }
+
+  function saveNewLoadout(name) {
+    var trimmed = String(name || '').trim().slice(0, 48);
+    if (!trimmed) return null;
+    var entry = {
+      id: 'lo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      name: trimmed,
+      items: cloneItems(layout),
+      updatedAt: Date.now(),
+    };
+    savedLoadouts.push(entry);
+    saveSavedLoadouts(savedLoadouts);
+    activeLoadoutId = entry.id;
+    saveActiveLoadoutId(activeLoadoutId);
+    loadoutUiMode = 'idle';
+    loadoutNotice = 'Saved';
+    draw(true);
+    return entry;
+  }
+
+  function overwriteActiveLoadout() {
+    var active = findLoadoutById(activeLoadoutId);
+    if (!active || active.builtin) return false;
+    active.items = cloneItems(layout);
+    active.updatedAt = Date.now();
+    saveSavedLoadouts(savedLoadouts);
+    loadoutUiMode = 'idle';
+    loadoutNotice = 'Saved';
+    if (loadoutHost) buildLoadoutBar(loadoutHost);
+    return true;
+  }
+
+  function renameActiveLoadout(newName) {
+    var trimmed = String(newName || '').trim().slice(0, 48);
+    var active = findLoadoutById(activeLoadoutId);
+    if (!trimmed || !active || active.builtin) return false;
+    active.name = trimmed;
+    active.updatedAt = Date.now();
+    saveSavedLoadouts(savedLoadouts);
+    loadoutUiMode = 'idle';
+    loadoutNotice = 'Renamed';
+    if (loadoutHost) buildLoadoutBar(loadoutHost);
+    return true;
+  }
+
+  function deleteActiveLoadout() {
+    var active = findLoadoutById(activeLoadoutId);
+    if (!active || active.builtin) return false;
+    savedLoadouts = savedLoadouts.filter(function (it) { return it.id !== active.id; });
+    saveSavedLoadouts(savedLoadouts);
+    activeLoadoutId = '';
+    saveActiveLoadoutId('');
+    loadoutUiMode = 'idle';
+    loadoutNotice = 'Deleted';
+    if (loadoutHost) buildLoadoutBar(loadoutHost);
+    return true;
   }
 
   function trigger(action, btnEl) {
@@ -1186,6 +1341,119 @@
     return box;
   }
 
+  function buildLoadoutBar(host) {
+    if (!host) return;
+    host.textContent = '';
+    var bar = el('div', 'gg-loadout-bar');
+    var left = el('div', 'gg-loadout-left');
+    left.appendChild(el('span', 'gg-loadout-lbl', 'LOADOUT'));
+
+    var sel = el('select', 'btn gg-loadout-select');
+    sel.setAttribute('aria-label', 'Select dashboard loadout');
+    if (!activeLoadoutId) {
+      var customOpt = new Option('Custom (Unsaved)', '');
+      customOpt.selected = true;
+      sel.appendChild(customOpt);
+    }
+    if (savedLoadouts.length) {
+      var savedGroup = document.createElement('optgroup');
+      savedGroup.label = 'Saved Loadouts';
+      savedLoadouts.forEach(function (lo) {
+        var opt = new Option(lo.name, lo.id);
+        if (lo.id === activeLoadoutId) opt.selected = true;
+        savedGroup.appendChild(opt);
+      });
+      sel.appendChild(savedGroup);
+    }
+    var builtinGroup = document.createElement('optgroup');
+    builtinGroup.label = 'Built-in Presets';
+    getBuiltinLoadouts().forEach(function (lo) {
+      var opt = new Option(lo.name, lo.id);
+      if (lo.id === activeLoadoutId) opt.selected = true;
+      builtinGroup.appendChild(opt);
+    });
+    sel.appendChild(builtinGroup);
+    sel.addEventListener('change', function () {
+      if (sel.value) selectLoadout(sel.value);
+    });
+    left.appendChild(sel);
+
+    var active = findLoadoutById(activeLoadoutId);
+    var modified = isLayoutModified();
+    if (active && modified) {
+      left.appendChild(el('span', 'gg-loadout-badge', 'MODIFIED'));
+    }
+    if (loadoutNotice) {
+      left.appendChild(el('span', 'gg-loadout-note', loadoutNotice));
+    }
+    bar.appendChild(left);
+
+    var right = el('div', 'gg-loadout-actions');
+    if (loadoutUiMode === 'save-as' || loadoutUiMode === 'rename') {
+      var isRename = loadoutUiMode === 'rename';
+      var inp = el('input', 'gg-loadout-input');
+      inp.type = 'text';
+      inp.maxLength = 48;
+      inp.placeholder = isRename ? 'New loadout name…' : 'Loadout name…';
+      inp.value = isRename && active ? active.name : '';
+      var submit = function () {
+        var val = inp.value.trim();
+        if (!val) { inp.focus(); return; }
+        if (isRename) renameActiveLoadout(val);
+        else saveNewLoadout(val);
+      };
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); submit(); }
+        else if (e.key === 'Escape') { e.preventDefault(); loadoutUiMode = 'idle'; buildLoadoutBar(host); }
+      });
+      var okBtn = el('button', 'btn small-btn primary', isRename ? 'Apply' : 'Save');
+      okBtn.type = 'button';
+      okBtn.addEventListener('click', submit);
+      var cancelBtn = el('button', 'btn small-btn', 'Cancel');
+      cancelBtn.type = 'button';
+      cancelBtn.addEventListener('click', function () { loadoutUiMode = 'idle'; buildLoadoutBar(host); });
+      right.appendChild(inp);
+      right.appendChild(okBtn);
+      right.appendChild(cancelBtn);
+      setTimeout(function () { inp.focus(); inp.select(); }, 0);
+    } else if (loadoutUiMode === 'delete-confirm' && active && !active.builtin) {
+      right.appendChild(el('span', 'muted small', 'Delete "' + active.name + '"?'));
+      var confirmDel = el('button', 'btn small-btn danger', 'Confirm');
+      confirmDel.type = 'button';
+      confirmDel.addEventListener('click', function () { deleteActiveLoadout(); });
+      var cancelDel = el('button', 'btn small-btn', 'Cancel');
+      cancelDel.type = 'button';
+      cancelDel.addEventListener('click', function () { loadoutUiMode = 'idle'; buildLoadoutBar(host); });
+      right.appendChild(confirmDel);
+      right.appendChild(cancelDel);
+    } else if (active && !active.builtin) {
+      var saveBtn = el('button', 'btn small-btn' + (modified ? ' primary' : ''), 'Save');
+      saveBtn.type = 'button';
+      saveBtn.title = 'Overwrite "' + active.name + '" with current layout';
+      saveBtn.addEventListener('click', function () { overwriteActiveLoadout(); });
+      var saveAsBtn = el('button', 'btn small-btn', 'Save As…');
+      saveAsBtn.type = 'button';
+      saveAsBtn.addEventListener('click', function () { loadoutNotice = ''; loadoutUiMode = 'save-as'; buildLoadoutBar(host); });
+      var renBtn = el('button', 'btn small-btn', 'Rename');
+      renBtn.type = 'button';
+      renBtn.addEventListener('click', function () { loadoutNotice = ''; loadoutUiMode = 'rename'; buildLoadoutBar(host); });
+      var delBtn = el('button', 'btn small-btn danger', 'Delete');
+      delBtn.type = 'button';
+      delBtn.addEventListener('click', function () { loadoutNotice = ''; loadoutUiMode = 'delete-confirm'; buildLoadoutBar(host); });
+      right.appendChild(saveBtn);
+      right.appendChild(saveAsBtn);
+      right.appendChild(renBtn);
+      right.appendChild(delBtn);
+    } else {
+      var saveNewBtn = el('button', 'btn small-btn' + (modified ? ' primary' : ''), 'Save Loadout');
+      saveNewBtn.type = 'button';
+      saveNewBtn.addEventListener('click', function () { loadoutNotice = ''; loadoutUiMode = 'save-as'; buildLoadoutBar(host); });
+      right.appendChild(saveNewBtn);
+    }
+    bar.appendChild(right);
+    host.appendChild(bar);
+  }
+
   function buildEditToolbar(root) {
     var bar = el('div', 'gg-toolbar');
     var left = el('div', 'row');
@@ -1193,13 +1461,13 @@
     left.appendChild(el('span', 'muted small', 'Click palette items to add · Click any tile to inspect · Drag ⋮⋮ to snap (Alt = free) · Drag ↘ to resize.'));
     var right = el('div', 'row');
     [
-      ['Default', function () { pushUndo(); layout = defaultLayout(); }],
-      ['Flight Shard', function () { pushUndo(); layout = flightShardLayout(); }],
-      ['On-Foot Shard', function () { pushUndo(); layout = onFootShardLayout(); }],
-      ['Clear', function () { pushUndo(); layout = []; selectedUid = null; }],
+      ['Default', function () { selectLoadout('builtin:default'); }],
+      ['Flight Shard', function () { selectLoadout('builtin:flight'); }],
+      ['On-Foot Shard', function () { selectLoadout('builtin:foot'); }],
+      ['Clear', function () { pushUndo(); layout = []; selectedUid = null; saveLayout(); draw(true); }],
     ].forEach(function (t) {
       var b = el('button', 'btn small-btn', t[0]); b.type = 'button';
-      b.addEventListener('click', function () { t[1](); saveLayout(); draw(true); });
+      b.addEventListener('click', function () { t[1](); });
       right.appendChild(b);
     });
     var undoBtn = el('button', 'btn small-btn', 'Undo'); undoBtn.type = 'button'; undoBtn.disabled = !undoStack.length;
@@ -1442,11 +1710,12 @@
 
   var moving = false;
   var resizing = false;
-  var editHost = null, studioHost = null, paletteHost = null, gridHost = null, inspectorHost = null;
+  var loadoutHost = null, editHost = null, studioHost = null, paletteHost = null, gridHost = null, inspectorHost = null;
 
   function ensureHosts(root) {
     if (!editHost || editHost.parentNode !== root) {
       root.textContent = '';
+      loadoutHost = el('div', 'gg-loadout-host');
       editHost = el('div', 'gg-edit-host');
       studioHost = el('div', 'gg-studio no-edit');
       paletteHost = el('aside', 'gg-palette'); paletteHost.hidden = true;
@@ -1455,8 +1724,10 @@
       studioHost.appendChild(paletteHost);
       studioHost.appendChild(gridHost);
       studioHost.appendChild(inspectorHost);
+      root.appendChild(loadoutHost);
       root.appendChild(editHost);
       root.appendChild(studioHost);
+      buildLoadoutBar(loadoutHost);
       if (typeof ResizeObserver !== 'undefined') {
         var ro = new ResizeObserver(function () {
           if (!moving && !resizing && gridHost.clientWidth > 0) draw(false);
@@ -1474,6 +1745,7 @@
     ensureHosts(root);
 
     if (rebuildToolbar) {
+      buildLoadoutBar(loadoutHost);
       editHost.textContent = '';
       studioHost.className = 'gg-studio' + (editMode ? '' : ' no-edit');
       paletteHost.hidden = !editMode;
@@ -1789,5 +2061,15 @@
       draw();
     },
     makeVitalIcon: makeVitalFillSvg,
+    loadouts: {
+      list: function () { return getBuiltinLoadouts().concat(savedLoadouts); },
+      getActiveId: function () { return activeLoadoutId; },
+      isModified: isLayoutModified,
+      select: selectLoadout,
+      saveNew: saveNewLoadout,
+      overwrite: overwriteActiveLoadout,
+      rename: renameActiveLoadout,
+      remove: deleteActiveLoadout,
+    },
   };
 })();

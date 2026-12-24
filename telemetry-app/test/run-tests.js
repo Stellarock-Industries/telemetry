@@ -495,5 +495,84 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     const fl = extractFlightInfo(frame);
     assert.deepStrictEqual(fl.weapons.countermeasures, { decoy: 48, noise: 5 });
   });
+
+  await t('dashboard loadouts: save, select, rename, overwrite, delete, and persist', () => {
+    const vm = require('vm');
+    const store = new Map();
+    const mkEl = (tag) => ({
+      tagName: String(tag || 'div').toUpperCase(),
+      children: [],
+      style: {},
+      className: '',
+      textContent: '',
+      value: '',
+      hidden: false,
+      classList: { add() {}, remove() {}, toggle() {} },
+      setAttribute() {},
+      addEventListener() {},
+      appendChild(c) { this.children.push(c); return c; },
+      replaceChildren() { this.children = Array.from(arguments); },
+      querySelectorAll() { return []; },
+      closest() { return null; },
+      getBoundingClientRect() { return { top: 0 }; },
+    });
+    const loadDash = () => {
+      const ctx = {
+        window: { addEventListener() {}, innerHeight: 900 },
+        document: {
+          hidden: false,
+          createElement: mkEl,
+          createElementNS: (_ns, tag) => mkEl(tag),
+          getElementById: () => null,
+          querySelectorAll: () => [],
+        },
+        Option: function (text, value) { return { text, value, selected: false }; },
+        localStorage: {
+          getItem: (k) => (store.has(k) ? store.get(k) : null),
+          setItem: (k, v) => { store.set(k, String(v)); },
+        },
+        setInterval: () => 0,
+        setTimeout,
+        Map,
+      };
+      ctx.window.document = ctx.document;
+      const src = fs.readFileSync(path.join(__dirname, '../renderer/dash.js'), 'utf8');
+      vm.runInNewContext(src, ctx, { filename: 'dash.js' });
+      return ctx.window.DashUI;
+    };
+
+    const ui1 = loadDash();
+    assert.strictEqual(ui1.loadouts.getActiveId(), 'builtin:default');
+    assert.strictEqual(ui1.loadouts.isModified(), false);
+    assert.strictEqual(ui1.loadouts.list().length, 3);
+
+    // Switch to Flight Shard built-in
+    assert.strictEqual(ui1.loadouts.select('builtin:flight'), true);
+    assert.strictEqual(ui1.loadouts.getActiveId(), 'builtin:flight');
+    assert.strictEqual(ui1.loadouts.isModified(), false);
+
+    // Save as a new custom loadout
+    const created = ui1.loadouts.saveNew('  Mining Rig  ');
+    assert.ok(created && created.id.startsWith('lo_'));
+    assert.strictEqual(created.name, 'Mining Rig');
+    assert.strictEqual(ui1.loadouts.getActiveId(), created.id);
+    assert.strictEqual(ui1.loadouts.saveNew('   '), null);
+
+    // Rename & overwrite
+    assert.strictEqual(ui1.loadouts.rename('Mole Pilot'), true);
+    assert.strictEqual(ui1.loadouts.overwrite(), true);
+
+    // Reload from localStorage and verify persistence
+    const ui2 = loadDash();
+    assert.strictEqual(ui2.loadouts.getActiveId(), created.id);
+    const saved = ui2.loadouts.list().find((x) => x.id === created.id);
+    assert.ok(saved && saved.name === 'Mole Pilot');
+    assert.strictEqual(ui2.loadouts.isModified(), false);
+
+    // Delete custom loadout
+    assert.strictEqual(ui2.loadouts.remove(), true);
+    assert.strictEqual(ui2.loadouts.getActiveId(), '');
+    assert.strictEqual(ui2.loadouts.list().length, 3);
+  });
   console.log(failed ? '\n' + failed + ' FAILED' : '\nALL PASSED'); process.exit(failed ? 1 : 0);
 })();
