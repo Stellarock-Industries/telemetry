@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Keyboard output for the phone panels. Only keys from this fixed table can be sent (no free text, no commands).
+ * Keyboard output for dashboard buttons and Stream Deck. Only keys from this fixed table can be sent (no free text, no commands).
  * Windows only: a long-lived PowerShell process calls SendInput with hardware scan codes, which is what games read.
  * Scan codes are "set 1"; ext = needs the E0 prefix (arrows, right ctrl/alt, nav cluster, numpad enter/divide).
  */

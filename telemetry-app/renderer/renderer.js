@@ -1137,40 +1137,38 @@ if ($('team-create-form')) {
 
 if (window.sct && window.sct.onSiteUrl) window.sct.onSiteUrl((u) => { const i = $('siteUrl'); if (i && document.activeElement !== i) i.value = u; });
 
-// ---- Phone link (Setup tab) ----
-(function phoneInit() {
-  if (!window.sct || !window.sct.phoneGet) return;
-  let ph = null, pairTimer = null;
-  const dt = (t) => (t ? new Date(t).toLocaleString() : 'never');
+// ---- Stream Deck local server (Setup tab) ----
+(function streamDeckInit() {
+  if (!window.sct || !window.sct.sdGet) return;
+  let cur = null;
   function draw(p) {
-    ph = p; $('phoneOn').checked = !!p.enabled; $('phoneReq').checked = !!p.requireGame;
-    $('phoneInfo').textContent = p.running ? 'Listening on ' + (p.urls.length ? p.urls.join('  ') : 'port ' + p.port) + (p.keysAvailable ? '' : '. Key sending needs Windows.') : 'Off.';
-    $('phonePair').disabled = !p.running;
-    const list = $('phoneList'); list.textContent = '';
-    for (const d of p.devices) {
-      const row = el('div', 'phone-dev'); row.appendChild(el('span', '', d.name + '  (last seen ' + dt(d.lastSeen) + ')'));
-      const b = el('button', 'btn', 'Remove'); b.type = 'button'; b.addEventListener('click', async () => { const r = await window.sct.phoneRevoke(d.id); if (r.ok) draw(r.phone); });
-      row.appendChild(b); list.appendChild(row);
-    }
-    if (!p.devices.length) list.appendChild(el('p', 'muted', 'No phones paired yet.'));
-    if (!p.pairing) { $('phonePairBox').hidden = true; clearTimeout(pairTimer); }
+    cur = p; $('sdOn').checked = !!p.enabled; $('sdReq').checked = !!p.requireGame;
+    $('sdInfo').textContent = p.running ? 'Listening on ' + p.base + (p.keysAvailable ? '' : '. Key sending needs Windows.') : 'Off.';
+    const hasDev = Array.isArray(p.devices) && p.devices.length > 0;
+    $('sdRevoke').hidden = !hasDev;
+    if (!hasDev) $('sdBox').hidden = true;
   }
-  async function cfg(patch) { const r = await window.sct.phoneConfigure(patch); if (r.ok) { draw(r.phone); say('phoneMsg', '', true); } else { say('phoneMsg', r.error, false); const g = await window.sct.phoneGet(); if (g.ok) draw(g.phone); } }
-  $('phoneOn').addEventListener('change', () => cfg({ enabled: $('phoneOn').checked }));
-  $('phoneReq').addEventListener('change', () => cfg({ requireGame: $('phoneReq').checked }));
-  $('phonePair').addEventListener('click', async () => {
-    const r = await window.sct.phonePair(); if (!r.ok) return say('phoneMsg', r.error, false);
-    say('phoneMsg', '', true); $('phoneQr').src = r.pair.qr || ''; $('phoneQr').hidden = !r.pair.qr; $('phoneCode').textContent = r.pair.code.replace(/(\d{3})(\d{3})/, '$1 $2');
-    $('phoneUrls').textContent = r.pair.urls.length ? 'Or enter ' + r.pair.urls.join(' or ') + ' in the phone app.' : 'No home-network address found. Is this PC on Wi-Fi or Ethernet?';
-    $('phonePairBox').hidden = false; draw(r.phone);
-    clearTimeout(pairTimer); pairTimer = setTimeout(() => { $('phonePairBox').hidden = true; }, Math.max(1000, r.pair.expires - Date.now()));
-  });
+  async function cfg(patch) {
+    const r = await window.sct.sdConfigure(patch);
+    if (r.ok) { draw(r.sd); say('sdMsg', '', true); }
+    else { say('sdMsg', r.error, false); const g = await window.sct.sdGet(); if (g.ok) draw(g.sd); }
+  }
+  $('sdOn').addEventListener('change', () => cfg({ enabled: $('sdOn').checked }));
+  $('sdReq').addEventListener('change', () => cfg({ requireGame: $('sdReq').checked }));
   $('sdCreate').addEventListener('click', async () => {
-    const r = await window.sct.phoneStreamDeck(); if (!r.ok) return say('sdMsg', r.error, false);
-    say('sdMsg', 'New token created. The old one no longer works.', true); $('sdToken').value = r.streamdeck.token; $('sdBase').textContent = 'Server address: ' + r.streamdeck.base + (r.phone.running ? '' : '  (the phone link is off: turn it on above)'); $('sdBox').hidden = false; $('sdToken').select(); draw(r.phone);
+    const r = await window.sct.sdToken(); if (!r.ok) return say('sdMsg', r.error, false);
+    say('sdMsg', 'New token created. The old one no longer works.', true);
+    $('sdToken').value = r.streamdeck.token;
+    $('sdBase').textContent = 'Server address: ' + r.streamdeck.base + (r.sd.running ? '' : '  (local server is off: turn it on above)');
+    $('sdBox').hidden = false; $('sdToken').select(); draw(r.sd);
   });
-  window.sct.onPhone((p) => { draw(p); if (!p.pairing) $('phonePairBox').hidden = true; });
-  window.sct.phoneGet().then((r) => { if (r.ok) draw(r.phone); });
+  $('sdRevoke').addEventListener('click', async () => {
+    const dev = cur && cur.devices && cur.devices[0];
+    const r = await window.sct.sdRevoke(dev ? dev.id : '');
+    if (r.ok) { $('sdBox').hidden = true; $('sdToken').value = ''; say('sdMsg', 'Token revoked.', true); draw(r.sd); }
+  });
+  window.sct.onSd((p) => draw(p));
+  window.sct.sdGet().then((r) => { if (r.ok) draw(r.sd); });
 })();
 
 // ---- game passphrase ----

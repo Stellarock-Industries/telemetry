@@ -67,10 +67,9 @@ let remote = null, keyboard = null;
 function startRemote() {
   const { RemoteLink } = require('./src/remote'); const { Keyboard } = require('./src/keys');
   keyboard = new Keyboard();
-  remote = new RemoteLink({ dir: app.getPath('userData'), keyboard, trigger: (name, hold) => game.triggerAction(name, hold), listActions: () => game.listActions(), getState: () => lastState, getStatus: () => ({ game: (status.game && status.game.game) || 'idle', siteOk: !!(status.site && status.site.ok) }),
-    qr: (text) => require('qrcode').toDataURL(text, { margin: 1, width: 240, errorCorrectionLevel: 'M' }) });
-  remote.on('devices', () => send('phone', remote.view()));
-  if (remote.cfg.enabled) remote.start().then(() => send('phone', remote.view())).catch(() => { remote.cfg.enabled = false; remote.save(); });
+  remote = new RemoteLink({ dir: app.getPath('userData'), keyboard, trigger: (name, hold) => game.triggerAction(name, hold), listActions: () => game.listActions(), getState: () => lastState, getStatus: () => ({ game: (status.game && status.game.game) || 'idle', siteOk: !!(status.site && status.site.ok) }) });
+  remote.on('devices', () => send('streamdeck', remote.view()));
+  if (remote.cfg.enabled) remote.start().then(() => send('streamdeck', remote.view())).catch(() => { remote.cfg.enabled = false; remote.save(); });
 }
 function startServices() {
   game = new GameClient({ schemaDir: schemaDir(), passphrase: settings.getPassphrase() });
@@ -260,12 +259,11 @@ function registerIpc() {
     } catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('roster:get', async () => { try { const r = await uploader.roster(); return { ok: true, members: r.members || [], ships: r.ships || [], myKey: r.my_key || null, web: r.web || [], divisions: r.divisions || [], teams: r.teams || [] }; } catch (e) { return { ok: false, error: /unknown type/i.test(e.message) ? 'Your website is running an older version that cannot list online members yet. Ask a leader to update the site (src/telemetry.php and public/api/telemetry/index.php).' : e.message }; } });
-  const phoneCall = (fn) => async (_e, ...a) => { try { return Object.assign({ ok: true }, await fn(...a)); } catch (e) { return { ok: false, error: e.message }; } };
-  ipcMain.handle('phone:get', phoneCall(() => ({ phone: remote.view() })));
-  ipcMain.handle('phone:configure', phoneCall(async (p) => ({ phone: await remote.configure({ enabled: p && p.enabled, requireGame: p && p.requireGame, port: p && p.port }) })));
-  ipcMain.handle('phone:pair', phoneCall(async () => ({ pair: await remote.pairStart(), phone: remote.view() })));
-  ipcMain.handle('phone:streamdeck', phoneCall(() => ({ streamdeck: remote.streamDeckToken(), phone: remote.view() })));
-  ipcMain.handle('phone:revoke', phoneCall((id) => ({ phone: remote.revoke(String(id || '')) })));
+  const sdCall = (fn) => async (_e, ...a) => { try { return Object.assign({ ok: true }, await fn(...a)); } catch (e) { return { ok: false, error: e.message }; } };
+  ipcMain.handle('sd:get', sdCall(() => ({ sd: remote.view() })));
+  ipcMain.handle('sd:configure', sdCall(async (p) => ({ sd: await remote.configure({ enabled: p && p.enabled, requireGame: p && p.requireGame, port: p && p.port }) })));
+  ipcMain.handle('sd:token', sdCall(() => ({ streamdeck: remote.streamDeckToken(), sd: remote.view() })));
+  ipcMain.handle('sd:revoke', sdCall((id) => ({ sd: remote.revoke(String(id || '')) })));
   ipcMain.handle('prefs:save', async (_e, prefs, consent) => {
     const anyOn = prefs && typeof prefs === 'object' && Object.values(prefs).some(Boolean);
     if (consent !== undefined) settings.set({ shareConsent: !!consent });

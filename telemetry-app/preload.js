@@ -8,7 +8,7 @@ contextBridge.exposeInMainWorld('sct', {
   downloadSchema: invoke('schema:download'), openSchemaFolder: invoke('schema:open'), reloadSchema: invoke('schema:reload'),
   pickGameDir: invoke('cfg:pick'), useGameDir: invoke('cfg:use'), openGuide: invoke('open:guide'), cfgStatus: invoke('cfg:status'), cfgSet: invoke('cfg:set'), openExternal: invoke('open:external'), openGuide: invoke('guide:open'),
   updateGet: invoke('update:get'), updateCheck: invoke('update:check'), updateInstall: invoke('update:install'), updateDownload: invoke('update:download'),
-  phoneGet: invoke('phone:get'), phoneConfigure: invoke('phone:configure'), phonePair: invoke('phone:pair'), phoneRevoke: invoke('phone:revoke'), phoneStreamDeck: invoke('phone:streamdeck'), onPhone: (cb) => ipcRenderer.on('phone', (_e, p) => cb(p)),
+  sdGet: invoke('sd:get'), sdConfigure: invoke('sd:configure'), sdToken: invoke('sd:token'), sdRevoke: invoke('sd:revoke'), onSd: (cb) => ipcRenderer.on('streamdeck', (_e, p) => cb(p)),
   setPassphrase: invoke('pass:set'), gameRaw: invoke('game:raw'), gameActions: invoke('game:actions'), gameTrigger: invoke('game:trigger'), keyPress: invoke('keys:press'), cfgActions: invoke('cfg:actions'), cfgActionsSet: invoke('cfg:actions:set'),
   envStatus: invoke('env:status'), envSet: invoke('env:set'), envRemove: invoke('env:remove'),
   voiceRooms: invoke('voice:rooms'), voiceJoin: invoke('voice:join'), voiceLeave: invoke('voice:leave'), voiceMessages: invoke('voice:messages'), voiceSend: invoke('voice:send'), voiceManage: invoke('voice:manage'), voiceAuto: invoke('voice:auto'), pttSet: invoke('ptt:set'), onPtt: (cb) => ipcRenderer.on('ptt', (_e, p) => cb(p)),

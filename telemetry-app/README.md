@@ -17,7 +17,7 @@ The website has a full illustrated guide at `/guide/telemetry/` (the app's **Set
 **Customizable dashboard**: the Dashboard tab has a *Customize* button. Tick or untick the player information, vitals dials, heart rate monitor, bars, atmosphere, environment tiles and ambient radiation bar, move the player card to the bottom, show Environment before Vitals, or switch to compact spacing. Choices are saved on this PC. **Stream Deck**: see `docs/STREAMDECK.md`. **Location sharing**: *Location (system, planet, station)* is a separate sharing option in Setup → Privacy.
 Buttons can *send a game action* (one click = one action, never in edit mode), *show / hide a group* of widgets, or *go to a page*. A button can be lit by any telemetry field (e.g. the landing-gear button lights when the gear is deployed).
 
-**Controls tab** lists the game's triggerable actions (`ListTriggerableActions`) and presses one per click (`TriggerGameAction`, with `hold_ms` up to 10 000 for holdable actions). It needs *Game Telemetry Actions* (`server.game.telemetry.trigger.actions.enabled = 1`); the tab can write that line for you. Actions are rate limited by the game and only ever sent in response to a click: no loops, timers or phone-triggered presses.
+**Controls tab** lists the game's triggerable actions (`ListTriggerableActions`) and presses one per click (`TriggerGameAction`, with `hold_ms` up to 10 000 for holdable actions). It needs *Game Telemetry Actions* (`server.game.telemetry.trigger.actions.enabled = 1`); the tab can write that line for you. Actions are rate limited by the game and only ever sent in response to a click: no loops or timers.
    If the game doesn't open port 2942, change `cfgVariant` in settings.json to `hyphen` (writes `server-game-telemetry-enabled = 1`). Two different spellings are documented by the community; this is unverified.
 7. Start Star Citizen. The **Live** and **Dash** tabs fill in; the site's **Online now** and **My telemetry** pages follow.
 
@@ -55,7 +55,7 @@ The **Voice** tab uses your org's own LiveKit server (set up on the website unde
 ## Caveats
 The game's telemetry API (`sc.game.telemetry.v1`) is versioned and may change between game patches. Set `SC_TELEMETRY_DEBUG=1` to log the first raw frame.
 
-The app streams telemetry continuously and only calls `TriggerGameAction` when a person clicks an action in the Controls tab or from a paired phone / Stream Deck key (never automatically).
+The app streams telemetry continuously and only calls `TriggerGameAction` when a person clicks an action in the Controls tab or triggers one from a Stream Deck key (never automatically).
 
 ## Automatic versions & releases
 
