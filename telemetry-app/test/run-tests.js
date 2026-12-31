@@ -574,5 +574,87 @@ async function t(name, fn) { try { await fn(); console.log('PASS ' + name); } ca
     assert.strictEqual(ui2.loadouts.getActiveId(), '');
     assert.strictEqual(ui2.loadouts.list().length, 3);
   });
+
+  await t('settings: multi-account save, switch, logout, remove (encrypted, no plaintext)', () => {
+    const { Settings } = require('../src/settings');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scacct-'));
+    const fakeSafe = {
+      isEncryptionAvailable: () => true,
+      encryptString: (s) => Buffer.from('ENC:' + s, 'utf8'),
+      decryptString: (b) => {
+        const s = b.toString('utf8');
+        if (!s.startsWith('ENC:')) throw new Error('bad');
+        return s.slice(4);
+      },
+    };
+    const tokA = 'sctd1.1.' + 'a'.repeat(48);
+    const tokB = 'sctd1.2.' + 'b'.repeat(48);
+    const s = new Settings(dir, fakeSafe);
+    s.upsertAccount({ id: 101, name: 'Alice', rank: 'Officer', token: tokA });
+    s.upsertAccount({ id: 202, name: 'Bob', rank: 'Member', token: tokB });
+    assert.strictEqual(s.getToken(), tokB);
+    assert.strictEqual(s.data.activeUserId, 202);
+    assert.strictEqual(s.listAccounts().length, 2);
+
+    // Reload from disk and verify no plaintext token was written
+    const disk = fs.readFileSync(path.join(dir, 'settings.json'), 'utf8');
+    assert.ok(!disk.includes(tokA) && !disk.includes(tokB));
+    const s2 = new Settings(dir, fakeSafe);
+    assert.strictEqual(s2.getToken(), tokB);
+    const sw = s2.switchAccount(101);
+    assert.strictEqual(sw.ok, true);
+    assert.strictEqual(s2.getToken(), tokA);
+    assert.strictEqual(s2.data.activeUserId, 101);
+
+    // Logout keeps saved accounts so user can swap back
+    s2.clearToken();
+    assert.strictEqual(s2.hasToken(), false);
+    assert.strictEqual(s2.listAccounts().length, 2);
+    assert.strictEqual(s2.switchAccount(202).ok, true);
+    assert.strictEqual(s2.getToken(), tokB);
+
+    // Removing active account clears token
+    const rm = s2.removeAccount(202);
+    assert.strictEqual(rm.ok, true);
+    assert.strictEqual(rm.wasActive, true);
+    assert.strictEqual(s2.hasToken(), false);
+    assert.strictEqual(s2.listAccounts().length, 1);
+    fs.rmSync(dir, { recursive: true });
+  });
+
+  await t('uploader: startAuth, pollAuth, cancelAuth POST and 403 permission_denied handling', async () => {
+    const { startAuth, pollAuth, cancelAuth, AUTH_PATH } = require('../src/uploader');
+    const seenCalls = [];
+    const fakePost = async (origin, headers, body, _timeout, pathOverride) => {
+      const parsed = JSON.parse(body);
+      seenCalls.push({ origin, pathOverride, parsed });
+      if (parsed.action === 'start') {
+        return { status: 200, json: { ok: true, auth_id: 'a'.repeat(32), poll_secret: 'b'.repeat(48), login_url: origin + '/auth/telemetry/?code=' + 'a'.repeat(32), expires_in: 600 }, headers: {} };
+      }
+      if (parsed.action === 'poll') {
+        return { status: 200, json: { ok: true, status: 'approved', token: 'sctd1.5.' + 'c'.repeat(48), user: 'Alice' }, headers: {} };
+      }
+      return { status: 200, json: { ok: true, status: 'cancelled' }, headers: {} };
+    };
+    const st = await startAuth('https://stellarock.org/', 'strk-1234', 'Desktop App', fakePost);
+    assert.strictEqual(st.ok, true);
+    assert.strictEqual(seenCalls[0].pathOverride, AUTH_PATH);
+    assert.strictEqual(seenCalls[0].parsed.serial_key, 'STRK-1234');
+    const pl = await pollAuth('https://stellarock.org', st.auth_id, st.poll_secret, 'STRK-1234', fakePost);
+    assert.strictEqual(pl.status, 'approved');
+    assert.strictEqual(pl.user, 'Alice');
+    await cancelAuth('https://stellarock.org', st.auth_id, st.poll_secret, fakePost);
+    assert.strictEqual(seenCalls[2].parsed.action, 'cancel');
+
+    // 403 permission_denied emits permission-denied and stops uploader
+    let deniedMsg = '';
+    const uPerm = new Uploader({
+      getConfig: () => ({ siteUrl: 'https://stellarock.org', token: 'sctd1.1.' + 'a'.repeat(48), mode: 'shared' }),
+      post: async () => ({ status: 403, json: { error: 'Your rank does not have permission to use Telemetry.', permission_denied: true }, headers: {} }),
+    });
+    uPerm.on('permission-denied', (m) => { deniedMsg = m; });
+    await assert.rejects(() => uPerm.hello(), /permission/i);
+    assert.strictEqual(deniedMsg, 'Your rank does not have permission to use Telemetry.');
+  });
   console.log(failed ? '\n' + failed + ' FAILED' : '\nALL PASSED'); process.exit(failed ? 1 : 0);
 })();

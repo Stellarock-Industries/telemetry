@@ -72,6 +72,11 @@
   }
 
   function stepEcg(ts) {
+    if (!ecgCanvas.isConnected || document.hidden || ecgCanvas.offsetParent === null) {
+      ecgState.timer = null;
+      ecgState.lastTs = 0;
+      return;
+    }
     if (!ecgState.lastTs) ecgState.lastTs = ts;
     var dt = Math.min(0.1, (ts - ecgState.lastTs) / 1000);
     ecgState.lastTs = ts;
@@ -601,6 +606,7 @@
       var cls = 'cp-tgl' + (stVal === 'ACTIVE' ? ' on' : stVal === 'ENABLED' ? ' armed' : '');
       var b = el('button', cls);
       b.type = 'button';
+      b.title = it[0];
       b.appendChild(el('span', 'cp-dot'));
       b.appendChild(el('span', '', it[0]));
       bindAction(b, it[2]);
@@ -611,7 +617,7 @@
 
     // ---- COL 3: POWER, FORCE FEEDBACK, MEDICAL BIO-VITALS ----
     var pCard = makeCard('POWER', 'power');
-    var pGrid = el('div', 'cp-tgl-grid');
+    var pGrid = el('div', 'cp-tgl-grid cp-pwr-grid');
     var pwr = ship.power || {};
     [
       ['Powerplants', 'powerplants', 'v_power_toggle'],
@@ -626,42 +632,43 @@
       var on = !!pwr[it[1]];
       var b = el('button', 'cp-tgl' + (on ? ' on' : ''));
       b.type = 'button';
+      b.title = it[0];
       b.appendChild(el('span', 'cp-dot'));
       b.appendChild(el('span', '', it[0]));
       if (it[2]) bindAction(b, it[2]);
       pGrid.appendChild(b);
     });
-    pCard.body.appendChild(pGrid);
-    var fcRow = el('div', 'cp-tgl-grid');
     [
       ['All Power', 'v_power_toggle', !!pwr.powerplants],
       ['Flight Ready', 'v_flightready', !!(pwr.powerplants && pwr.engines)],
       ['Quantum', 'v_quantum_toggle', q.state && q.state !== 'OFF'],
       ['Radar Ping', 'v_scanning_radar_ping', false],
     ].forEach(function (fc) {
-      var b = el('button', 'cp-tgl' + (fc[2] ? ' on' : ''));
+      var b = el('button', 'cp-tgl cp-tgl-ctrl' + (fc[2] ? ' on' : ''));
       b.type = 'button';
+      b.title = fc[0];
       b.appendChild(el('span', 'cp-dot'));
       b.appendChild(el('span', '', fc[0]));
       bindAction(b, fc[1]);
-      fcRow.appendChild(b);
+      pGrid.appendChild(b);
     });
-    pCard.body.appendChild(fcRow);
+    pCard.body.appendChild(pGrid);
     c3.appendChild(pCard.card);
 
     var ffCard = makeCard('FORCE FEEDBACK', 'ff');
+    var ffGrid = el('div', 'cp-ff-grid');
     [
-      ['Pitch Resist', ff.ang_x_res],
-      ['Pitch Damp', ff.ang_x_damp],
-      ['Roll Resist', ff.ang_y_res],
-      ['Roll Damp', ff.ang_y_damp],
-      ['Yaw Resist', ff.ang_z_res],
-      ['Yaw Damp', ff.ang_z_damp],
-      ['Lat. Resist', ff.lin_x_res],
-      ['Long. Resist', ff.lin_y_res],
-      ['Vert. Resist', ff.lin_z_res],
+      ['Pitch Res', ff.ang_x_res],
+      ['Pitch Dmp', ff.ang_x_damp],
+      ['Roll Res', ff.ang_y_res],
+      ['Roll Dmp', ff.ang_y_damp],
+      ['Yaw Res', ff.ang_z_res],
+      ['Yaw Dmp', ff.ang_z_damp],
+      ['Lat. Res', ff.lin_x_res],
+      ['Long. Res', ff.lin_y_res],
+      ['Vert. Res', ff.lin_z_res],
       ['Gunfire', ff.gunfire],
-      ['Stick Shaker', ff.stick_shaker],
+      ['Shaker', ff.stick_shaker],
     ].forEach(function (row) {
       var r = el('div', 'cp-ff-row');
       r.appendChild(el('span', 'muted', row[0]));
@@ -671,8 +678,9 @@
       tr.appendChild(fl2);
       r.appendChild(tr);
       r.appendChild(el('span', 'cp-ff-num', ok(row[1]) ? fmt(row[1], 2) : '0.00'));
-      ffCard.body.appendChild(r);
+      ffGrid.appendChild(r);
     });
+    ffCard.body.appendChild(ffGrid);
     c3.appendChild(ffCard.card);
 
     var vitCard = makeCard('MEDICAL VITALS', 'vit');
@@ -892,6 +900,7 @@
 
     // 3. PLAYER DATA (Name, aUEC, Crime Stat, Current Stance, Current System, Current Planet/Star, Current Location, Armistice Status, Jurisdiction, On-foot actions)
     var pdCard = makeCard('PLAYER DATA', 'opstat');
+    pdCard.card.classList.add('foot-player-card');
     var topActor = el('div', 'cp-actor-top');
     topActor.appendChild(makeLocoDisplay(actor.loco || 'ON_FOOT', fl.crewRole || actor.seat_role, fl.operatorMode));
     topActor.appendChild(makeCrimeStatBadge(pl.crime_stat));

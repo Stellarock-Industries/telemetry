@@ -7,6 +7,7 @@ const { filterForUpload } = require('./privacy');
 
 const PATH = '/api/telemetry/';
 const SERIAL_PATH = '/api/telemetry/serial/';
+const AUTH_PATH = '/api/telemetry/auth/';
 
 /** Plain HTTPS POST with a hard timeout and response cap. TLS certificates are always verified. */
 function httpPost(origin, headers, body, timeoutMs = 8000, pathOverride = PATH) {
@@ -33,6 +34,35 @@ async function verifySerial(origin, serialKey, post = httpPost) {
   const r = await post(cleanOrigin, { 'Content-Type': 'application/json' }, raw, 8000, SERIAL_PATH);
   if (r.status === 200 && r.json && r.json.ok) return { ok: true };
   return { ok: false, error: (r.json && r.json.error) || ('HTTP ' + r.status) };
+}
+
+async function startAuth(origin, serialKey = '', deviceName = 'Desktop App', post = httpPost) {
+  const cleanOrigin = normalizeSiteUrl(origin);
+  if (!cleanOrigin) return { ok: false, error: 'Site address must be https://…' };
+  const payload = { action: 'start', device_name: String(deviceName || 'Desktop App').slice(0, 60) };
+  if (serialKey) payload.serial_key = String(serialKey).trim().toUpperCase();
+  const r = await post(cleanOrigin, { 'Content-Type': 'application/json' }, JSON.stringify(payload), 8000, AUTH_PATH);
+  if (r.status === 200 && r.json && r.json.ok) return r.json;
+  return { ok: false, serialRequired: !!(r.json && r.json.serial_required), error: (r.json && r.json.error) || ('HTTP ' + r.status) };
+}
+
+async function pollAuth(origin, authId, pollSecret, serialKey = '', post = httpPost) {
+  const cleanOrigin = normalizeSiteUrl(origin);
+  if (!cleanOrigin) return { ok: false, error: 'Site address must be https://…' };
+  const payload = { action: 'poll', auth_id: authId, poll_secret: pollSecret };
+  if (serialKey) payload.serial_key = String(serialKey).trim().toUpperCase();
+  const r = await post(cleanOrigin, { 'Content-Type': 'application/json' }, JSON.stringify(payload), 8000, AUTH_PATH);
+  if (r.status === 200 && r.json && r.json.ok) return r.json;
+  return { ok: false, status: (r.json && r.json.status) || '', serialRequired: !!(r.json && r.json.serial_required), error: (r.json && r.json.error) || ('HTTP ' + r.status) };
+}
+
+async function cancelAuth(origin, authId, pollSecret, post = httpPost) {
+  const cleanOrigin = normalizeSiteUrl(origin);
+  if (!cleanOrigin || !authId || !pollSecret) return { ok: false };
+  try {
+    await post(cleanOrigin, { 'Content-Type': 'application/json' }, JSON.stringify({ action: 'cancel', auth_id: authId, poll_secret: pollSecret }), 4000, AUTH_PATH);
+  } catch { /* best effort */ }
+  return { ok: true };
 }
 
 class Uploader extends EventEmitter {
@@ -71,6 +101,7 @@ class Uploader extends EventEmitter {
     if (r.status === 200) { if (typeof r.json.online_only === 'boolean') this.emit('online-only', r.json.online_only); if (typeof r.json.seasonal_themes === 'boolean') this.emit('seasonal-themes', r.json.seasonal_themes); if (r.json.prefs) { this.prefs = r.json.prefs; this.emit('prefs', this.prefs); } this.backoff = 0; return r.json; }
     const err = new Error(r.json.error || ('HTTP ' + r.status)); err.status = r.status; err.json = r.json;
     if (r.status === 403 && r.json && r.json.serial_required) { err.fatal = true; err.serialRequired = true; this.emit('serial-required', err.message); }
+    if (r.status === 403 && r.json && r.json.permission_denied) { err.fatal = true; err.permissionDenied = true; this.emit('permission-denied', err.message); }
     if (r.status === 401 || r.status === 426) err.fatal = true;            // 426 = this version is too old for the site
     if (r.status === 429) err.retryAfter = Number(r.headers['retry-after']) || 10;
     throw err;
@@ -145,4 +176,4 @@ class Uploader extends EventEmitter {
     this.emit('status', { ok: false, text: 'Upload failed (' + (e.message || 'network') + '). Retrying in ' + Math.round(this.backoff / 1000) + ' s' });
   }
 }
-module.exports = { Uploader, httpPost, verifySerial, PATH, SERIAL_PATH };
+module.exports = { Uploader, httpPost, verifySerial, startAuth, pollAuth, cancelAuth, PATH, SERIAL_PATH, AUTH_PATH };

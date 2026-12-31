@@ -1729,10 +1729,22 @@
       root.appendChild(studioHost);
       buildLoadoutBar(loadoutHost);
       if (typeof ResizeObserver !== 'undefined') {
+        var roRaf = 0, lastRoW = 0, lastRoH = 0;
+        var scEl = root.closest ? root.closest('.view-scroll') : null;
         var ro = new ResizeObserver(function () {
-          if (!moving && !resizing && gridHost.clientWidth > 0) draw(false);
+          if (moving || resizing || document.hidden || gridHost.clientWidth <= 0) return;
+          var cw = gridHost.clientWidth;
+          var ch = scEl ? scEl.clientHeight : 0;
+          if (cw === lastRoW && ch === lastRoH) return;
+          lastRoW = cw; lastRoH = ch;
+          if (roRaf) return;
+          roRaf = requestAnimationFrame(function () {
+            roRaf = 0;
+            if (!moving && !resizing && !document.hidden && gridHost.clientWidth > 0) draw(false);
+          });
         });
         ro.observe(gridHost);
+        if (scEl) ro.observe(scEl);
       }
     }
   }
@@ -1741,7 +1753,7 @@
 
   function draw(rebuildToolbar) {
     var root = document.getElementById('dash-root');
-    if (!root) return;
+    if (!root || document.hidden) return;
     ensureHosts(root);
 
     if (rebuildToolbar) {
@@ -1765,22 +1777,47 @@
     var availW = gridHost.clientWidth || root.clientWidth;
     if (!availW) return;
     var DESIGN_W = 1160;
-    var scaleX = availW > 120 ? (availW / DESIGN_W) : 1;
-    var contentH = 0;
+    var minX = Infinity, minY = Infinity, maxX = 0, maxY = 0;
     layout.forEach(function (item, idx) {
       normalizeItem(item, idx);
-      contentH = Math.max(contentH, item.y + item.h + 16);
+      if (item.x < minX) minX = item.x;
+      if (item.y < minY) minY = item.y;
+      if (item.x + item.w > maxX) maxX = item.x + item.w;
+      if (item.y + item.h > maxY) maxY = item.y + item.h;
     });
-    var hostTop = gridHost.getBoundingClientRect().top || 0;
-    var availH = Math.max(0, window.innerHeight - hostTop - 16);
-    var scaleY = (!editMode && contentH > 0 && availH > contentH) ? Math.min(1.85, availH / contentH) : 1;
-    var maxBottom = Math.max(400, Math.round(contentH * scaleY));
+    if (!layout.length) { minX = 0; minY = 0; }
+    var offsetX = editMode ? 0 : minX;
+    var offsetY = editMode ? 0 : minY;
+    var designW = editMode ? Math.max(DESIGN_W, maxX + 8) : Math.max(DESIGN_W - 16, maxX - offsetX);
+    var designH = editMode ? Math.max(400, maxY + 16) : Math.max(100, maxY - offsetY);
+    var scaleX = availW > 80 ? (availW / designW) : 1;
+
+    var viewEl = root.closest ? root.closest('.view') : null;
+    var availH = 0;
+    if (scroller && gridHost && scroller.getBoundingClientRect && gridHost.getBoundingClientRect) {
+      var scRect = scroller.getBoundingClientRect();
+      var ghRect = gridHost.getBoundingClientRect();
+      var viewPadBot = (viewEl && typeof getComputedStyle === 'function') ? (parseFloat(getComputedStyle(viewEl).paddingBottom) || 0) : 0;
+      availH = Math.max(0, scRect.bottom - ghRect.top - viewPadBot - 2);
+    } else {
+      availH = Math.max(0, window.innerHeight - ((gridHost.getBoundingClientRect && gridHost.getBoundingClientRect().top) || 0) - 10);
+    }
+    var scaleY = (!editMode && designH > 0 && availH > 0) ? Math.max(0.45, Math.min(1.85, availH / designH)) : 1;
+    var maxBottom = editMode ? Math.max(400, Math.round(designH)) : Math.max(80, Math.floor(designH * scaleY));
+    var uiScale = Math.max(0.48, Math.min(1.35, Math.min(scaleX, scaleY)));
+    if (canvas.style && canvas.style.setProperty) canvas.style.setProperty('--gg-s', uiScale.toFixed(3));
+
     layout.forEach(function (item, idx) {
       var wrap = el('div', 'gg-item' + (editMode && item.uid === selectedUid ? ' selected' : ''));
-      wrap.style.left = Math.round(item.x * scaleX) + 'px';
-      wrap.style.top = Math.round(item.y * scaleY) + 'px';
-      wrap.style.width = Math.max(80, Math.round(item.w * scaleX)) + 'px';
-      wrap.style.height = Math.round(item.h * scaleY) + 'px';
+      var itemLeft = Math.round((item.x - offsetX) * scaleX);
+      var itemTop = Math.round((item.y - offsetY) * scaleY);
+      var itemW = Math.max(48, Math.round(item.w * scaleX));
+      var itemH = Math.max(36, Math.round(item.h * scaleY));
+      if (!editMode && itemTop + itemH > maxBottom) itemH = Math.max(36, maxBottom - itemTop);
+      wrap.style.left = itemLeft + 'px';
+      wrap.style.top = itemTop + 'px';
+      wrap.style.width = itemW + 'px';
+      wrap.style.height = itemH + 'px';
 
       if (editMode) {
         wrap.addEventListener('mousedown', function () {
@@ -2010,6 +2047,7 @@
       canvas.appendChild(wrap);
     });
     canvas.style.minHeight = maxBottom + 'px';
+    if (!editMode) canvas.style.height = maxBottom + 'px';
     gridHost.replaceChildren(canvas);
     if (scroller && prevScroll) scroller.scrollTop = prevScroll;
   }

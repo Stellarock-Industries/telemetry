@@ -7,7 +7,7 @@ const label = (k) => String(k).replace(/_/g, ' ').replace(/^./, (c) => c.toUpper
 const PREF_LABELS = { share_online: 'Show me online', share_ship: 'Ship I am flying', share_crew: 'Seat / crew role', share_vitals: 'Vitals & environment', share_flight: 'Flight data & weapons', share_uec: 'aUEC balance', share_location: 'Location (system, planet, station)', auto_med_alert: 'Auto medical alert (off by default)' };
 let prefs = null, prefsDirty = false, lastPrefsJson = '', onlineOnlyMode = false, lastGame = { game: 'waiting' };
 
-let orgTimer = null, hasOrgAccess = true, activeMainTab = 'live', activeOrgSub = 'roster', lastPlayerObj = null;
+let orgTimer = null, hasOrgAccess = true, activeMainTab = 'live', activeOrgSub = 'roster', lastPlayerObj = null, lastDashPayload = null, currentSettings = null, authManualOpen = false;
 const VIEW_TITLES = { live: 'LIVE TELEMETRY', dash: 'DASHBOARD', starmap: 'FLEET ATLAS', org: 'ORG OPERATIONS', controls: 'CONTROLS', raw: 'RAW TELEMETRY', events: 'EVENTS', setup: 'SETUP' };
 
 function startOrgPolling() {
@@ -25,7 +25,9 @@ function switchMainTab(tabId) {
   if ($('view-title')) $('view-title').textContent = VIEW_TITLES[tabId] || tabId.toUpperCase();
   if ($('dash-custom')) $('dash-custom').hidden = tabId !== 'dash';
   rawOpenTab(tabId === 'raw');
-  if (window.StarmapUI) window.StarmapUI.setOpen(tabId === 'starmap');
+  if (window.StarmapUI) {
+    try { window.StarmapUI.setOpen(tabId === 'starmap'); } catch { /* */ }
+  }
   if (tabId === 'controls') ctlOpen();
   if (tabId === 'org') {
     activateOrgSub(activeOrgSub);
@@ -33,7 +35,18 @@ function switchMainTab(tabId) {
     chatOpen = false;
     if (window.VoiceTab && window.VoiceTab.setOpen) window.VoiceTab.setOpen(false);
     if (tabId === 'dash' || tabId === 'live' || tabId === 'starmap') {
-      if (tabId === 'dash' && window.DashUI && window.DashUI.render) window.DashUI.render();
+      if (tabId === 'live' && lastDashPayload && window.FlightUI) {
+        try { window.FlightUI.render($('flight-root'), { ...lastDashPayload, orgRoster: orgLast }); } catch { /* */ }
+      }
+      if (tabId === 'dash' && window.DashUI && window.DashUI.render) {
+        try {
+          if (lastDashPayload) window.DashUI.render({ ...lastDashPayload, orgRoster: orgLast, hasOrgAccess });
+          else window.DashUI.render();
+        } catch { /* */ }
+      }
+      if (tabId === 'starmap' && lastDashPayload && window.StarmapUI) {
+        try { window.StarmapUI.update({ player: lastDashPayload.player, connected: lastDashPayload.connected, orgRoster: orgLast, hasOrgAccess }); } catch { /* */ }
+      }
       startOrgPolling();
     } else {
       clearInterval(orgTimer); orgTimer = null;
@@ -338,15 +351,23 @@ function renderPrefs() {
 }
 
 // ---- dashboard & live telemetry ----
-function renderDash({ state, events, player, flight, connected }) {
-  lastPlayerObj = player || null;
+function renderDash(payload) {
+  const p = payload || {};
+  lastDashPayload = p;
+  lastPlayerObj = p.player || null;
   updateMedLocationHint();
-  if ($('flightDot')) $('flightDot').hidden = !(flight && flight.isPilot);
-  if (window.FlightUI) window.FlightUI.render($('flight-root'), { state, events, player, flight, connected, orgRoster: orgLast });
-  if (window.DashUI) window.DashUI.render({ state, events, player, flight, orgRoster: orgLast, hasOrgAccess });
-  if (window.StarmapUI) window.StarmapUI.update({ player, connected, orgRoster: orgLast, hasOrgAccess });
+  if ($('flightDot')) $('flightDot').hidden = !(p.flight && p.flight.isPilot);
+  if (activeMainTab === 'live' && window.FlightUI) {
+    try { window.FlightUI.render($('flight-root'), { state: p.state, events: p.events, player: p.player, flight: p.flight, connected: p.connected, orgRoster: orgLast }); } catch { /* */ }
+  }
+  if (activeMainTab === 'dash' && window.DashUI) {
+    try { window.DashUI.render({ state: p.state, events: p.events, player: p.player, flight: p.flight, orgRoster: orgLast, hasOrgAccess }); } catch { /* */ }
+  }
+  if (activeMainTab === 'starmap' && window.StarmapUI) {
+    try { window.StarmapUI.update({ player: p.player, connected: p.connected, orgRoster: orgLast, hasOrgAccess }); } catch { /* */ }
+  }
   // events tab
-  const list = (events || []).map((e) => ({ time: new Date(e.t).toLocaleTimeString(), kind: e.kind, detail: e.detail }));
+  const list = (p.events || []).map((e) => ({ time: new Date(e.t).toLocaleTimeString(), kind: e.kind, detail: e.detail }));
   const box = $('events-list'); box.textContent = ''; if (list.length) box.appendChild(T.eventList(list)); $('events-empty').hidden = list.length > 0;
 }
 
@@ -416,7 +437,73 @@ async function setUiScale(factor) {
   const r = await window.sct.setScale(factor);
   if (r && r.ok) applyUiScale(r.uiScale);
 }
+function resetAccountSessionUI() {
+  orgLast = null;
+  chatCur = 0; chatLast = 0; chatSeen = {};
+  if ($('chat-log')) $('chat-log').textContent = '';
+  if ($('org-grid')) $('org-grid').textContent = '';
+  if ($('org-web-grid')) $('org-web-grid').textContent = '';
+  if ($('org-ship-grid')) $('org-ship-grid').textContent = '';
+  if (window.DashUI && window.DashUI.setOrgRoster) window.DashUI.setOrgRoster(null, true);
+  if (window.StarmapUI) window.StarmapUI.update({ orgRoster: null, hasOrgAccess: true });
+}
+function renderAuthAccounts(s) {
+  const wrap = $('authSavedWrap'), list = $('authSavedList');
+  if (!wrap || !list) return;
+  const accounts = (s && Array.isArray(s.accounts)) ? s.accounts : [];
+  list.textContent = '';
+  wrap.hidden = !accounts.length;
+  accounts.forEach((a) => {
+    const row = el('div', 'auth-acc-row');
+    const info = el('div', 'auth-acc-info');
+    info.appendChild(el('span', 'auth-acc-name', a.name + (a.active ? ' (current)' : '')));
+    if (a.rank) info.appendChild(el('span', 'auth-acc-rank', a.rank));
+    row.appendChild(info);
+    const acts = el('div', 'auth-acc-acts');
+    const swBtn = el('button', 'btn small-btn' + (a.active ? '' : ' primary'), a.active ? 'Use' : 'Switch');
+    swBtn.type = 'button';
+    swBtn.addEventListener('click', async () => {
+      say('authMsg', 'Checking account permissions…', true);
+      swBtn.disabled = true;
+      const r = await window.sct.authSwitch(a.id);
+      swBtn.disabled = false;
+      if (!r || !r.ok) {
+        if (r && r.settings) applySettings(r.settings);
+        say('authMsg', (r && r.error) || 'Could not switch account.', false);
+        return;
+      }
+      authManualOpen = false;
+      say('authMsg', '', true);
+      resetAccountSessionUI();
+      if (r.settings) applySettings(r.settings);
+      if (activeMainTab === 'org' && hasOrgAccess) loadOrg();
+    });
+    const rmBtn = el('button', 'btn small-btn danger', 'Remove');
+    rmBtn.type = 'button';
+    rmBtn.addEventListener('click', async () => {
+      const r = await window.sct.authRemove(a.id);
+      if (r && r.settings) applySettings(r.settings);
+    });
+    acts.appendChild(swBtn);
+    acts.appendChild(rmBtn);
+    row.appendChild(acts);
+    list.appendChild(row);
+  });
+}
+function syncAuthGate(s) {
+  const gate = $('authGate');
+  if (!gate) return;
+  const serialOk = !!(s && s.hasSerialKey);
+  const hasTok = !!(s && s.hasToken);
+  gate.hidden = !serialOk || (hasTok && !authManualOpen);
+  if ($('authCloseBtn')) $('authCloseBtn').hidden = !hasTok;
+  if ($('authSiteUrl') && document.activeElement !== $('authSiteUrl')) $('authSiteUrl').value = (s && s.siteUrl) || $('siteUrl').value || 'https://stellarock.org';
+  if ($('switchAccountBtn')) $('switchAccountBtn').textContent = hasTok ? 'Switch account' : 'Sign in';
+  if ($('setupLogoutBtn')) $('setupLogoutBtn').hidden = !hasTok;
+  renderAuthAccounts(s);
+}
 function applySettings(s) {
+  currentSettings = s;
   $('siteUrl').value = s.siteUrl; document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === s.mode; });
   applyUiScale(s.uiScale);
   applySeasonalTheme(s.seasonalTheme);
@@ -428,9 +515,105 @@ function applySettings(s) {
   if ($('agreePooled')) $('agreePooled').checked = !!s.shareConsent;
   if ($('serialSiteUrl')) $('serialSiteUrl').value = s.siteUrl || $('siteUrl').value || 'https://stellarock.org';
   if ($('serialGate')) $('serialGate').hidden = !!s.hasSerialKey;
+  syncAuthGate(s);
   $('passState').textContent = s.hasPassphrase ? 'A passphrase is saved on this PC.' : 'No passphrase saved yet. The game will not send telemetry without it.';
   $('tokenState').textContent = s.hasToken ? 'A token is saved on this PC.' : 'No token saved yet.'; if (!s.encryptionAvailable) $('tokenState').textContent += ' Secure storage is unavailable here, so the token is kept only in memory.';
 }
+async function startWebsiteAuth(siteUrlInput) {
+  const url = (siteUrlInput || ($('authSiteUrl') ? $('authSiteUrl').value : $('siteUrl').value) || '').trim();
+  say('authMsg', 'Opening website login…', true);
+  if ($('authLoginBtn')) $('authLoginBtn').disabled = true;
+  if ($('authCancelBtn')) $('authCancelBtn').hidden = false;
+  const r = await window.sct.authStart(url);
+  if (!r || !r.ok) {
+    if ($('authLoginBtn')) $('authLoginBtn').disabled = false;
+    if ($('authCancelBtn')) $('authCancelBtn').hidden = true;
+    say('authMsg', (r && r.error) || 'Could not start website sign-in.', false);
+    return;
+  }
+  say('authMsg', 'Complete sign-in in your browser…', true);
+}
+if ($('authLoginBtn')) $('authLoginBtn').addEventListener('click', () => startWebsiteAuth());
+if ($('authCancelBtn')) $('authCancelBtn').addEventListener('click', async () => {
+  await window.sct.authCancel();
+  if ($('authLoginBtn')) $('authLoginBtn').disabled = false;
+  if ($('authCancelBtn')) $('authCancelBtn').hidden = true;
+  say('authMsg', 'Sign-in cancelled.', false);
+});
+if ($('authCloseBtn')) $('authCloseBtn').addEventListener('click', () => {
+  authManualOpen = false;
+  window.sct.authCancel().catch(() => {});
+  if (currentSettings) syncAuthGate(currentSettings);
+});
+if ($('authManualBtn')) $('authManualBtn').addEventListener('click', async () => {
+  const url = ($('authSiteUrl') ? $('authSiteUrl').value : $('siteUrl').value).trim();
+  const tok = ($('authManualToken') ? $('authManualToken').value : '').trim();
+  if (!tok) return say('authMsg', 'Paste a device token first.', false);
+  say('authMsg', 'Checking token…', true);
+  let r = await window.sct.saveSettings({ siteUrl: url });
+  if (!r.ok) return say('authMsg', r.error, false);
+  r = await window.sct.setToken(tok);
+  if (!r.ok && !r.kept) return say('authMsg', r.error, false);
+  const t = await window.sct.testSite();
+  if (!t.ok) return say('authMsg', t.error || 'Token check failed.', false);
+  if ($('authManualToken')) $('authManualToken').value = '';
+  authManualOpen = false;
+  say('authMsg', '', true);
+  resetAccountSessionUI();
+  prefsDirty = false; prefs = t.prefs; if (typeof t.online_only === 'boolean') onlineOnlyMode = t.online_only; renderPrefs();
+  const inf = await window.sct.info();
+  applySettings(inf.settings);
+  if (!inf.settings.hasPassphrase) document.querySelector('[data-tab=setup]').click();
+});
+if ($('switchAccountBtn')) $('switchAccountBtn').addEventListener('click', () => {
+  authManualOpen = true;
+  say('authMsg', '', true);
+  if (currentSettings) syncAuthGate(currentSettings);
+});
+if ($('setupAuthBtn')) $('setupAuthBtn').addEventListener('click', () => {
+  authManualOpen = true;
+  if (currentSettings) syncAuthGate(currentSettings);
+  startWebsiteAuth($('siteUrl').value);
+});
+if ($('setupLogoutBtn')) $('setupLogoutBtn').addEventListener('click', async () => {
+  const r = await window.sct.authLogout();
+  resetAccountSessionUI();
+  authManualOpen = true;
+  say('authMsg', 'Signed out.', true);
+  if (r && r.settings) applySettings(r.settings);
+});
+if (window.sct.onAuthState) window.sct.onAuthState((st) => {
+  if (!st) return;
+  if (st.state === 'waiting') {
+    if ($('authLoginBtn')) $('authLoginBtn').disabled = true;
+    if ($('authCancelBtn')) $('authCancelBtn').hidden = false;
+    say('authMsg', 'Complete sign-in in your browser…', true);
+  } else if (st.state === 'approved') {
+    if ($('authLoginBtn')) $('authLoginBtn').disabled = false;
+    if ($('authCancelBtn')) $('authCancelBtn').hidden = true;
+    authManualOpen = false;
+    say('authMsg', '', true);
+    resetAccountSessionUI();
+    if (st.settings) {
+      applySettings(st.settings);
+      if (!st.settings.hasPassphrase) document.querySelector('[data-tab=setup]').click();
+    }
+    if (activeMainTab === 'org' && hasOrgAccess) loadOrg();
+  } else if (st.state === 'denied' || st.state === 'error') {
+    if ($('authLoginBtn')) $('authLoginBtn').disabled = false;
+    if ($('authCancelBtn')) $('authCancelBtn').hidden = true;
+    say('authMsg', st.error || 'Sign-in failed.', false);
+  } else if (st.state === 'idle') {
+    if ($('authLoginBtn')) $('authLoginBtn').disabled = false;
+    if ($('authCancelBtn')) $('authCancelBtn').hidden = true;
+  }
+});
+if (window.sct.onPermissionDenied) window.sct.onPermissionDenied((d) => {
+  authManualOpen = true;
+  if (currentSettings) syncAuthGate(currentSettings);
+  say('authMsg', (d && d.error) || 'Your rank does not have permission to use Telemetry.', false);
+});
+if (window.sct.onSettings) window.sct.onSettings((s) => { if (s) applySettings(s); });
 async function activateSerial() {
   const url = ($('serialSiteUrl') ? $('serialSiteUrl').value : $('siteUrl').value).trim();
   const key = ($('serialKeyInput') ? $('serialKeyInput').value : '').trim();
@@ -523,7 +706,7 @@ $('envOn').addEventListener('click', async () => { const r = await window.sct.en
 $('envOff').addEventListener('click', async () => { const r = await window.sct.envRemove(); if (r.ok) refreshEnv(); else say('envState', r.error, false); });
 window.sct.onUpdate(renderUpdate); window.sct.updateGet().then(renderUpdate); refreshEnv();
 window.sct.onStatus(renderStatus); window.sct.onState(renderDash);
-window.sct.info().then((i) => { $('ver').textContent = 'v' + i.version + ' beta'; applySettings(i.settings); renderStatus(i.status); refreshCfg(); if (!i.settings.hasToken || !i.settings.hasPassphrase) document.querySelector('[data-tab=setup]').click(); });
+window.sct.info().then((i) => { $('ver').textContent = 'v' + i.version + ' beta'; applySettings(i.settings); renderStatus(i.status); refreshCfg(); if (i.settings.hasToken && !i.settings.hasPassphrase) document.querySelector('[data-tab=setup]').click(); });
 
 
 // ---------- Chat (same channels and rules as the website) ----------

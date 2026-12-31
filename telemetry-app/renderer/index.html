@@ -67,6 +67,7 @@
       </div>
       <div class="top-right">
         <span class="me-chip" id="me-chip" hidden></span>
+        <button class="pill pill-btn me-switch-btn" id="switchAccountBtn" type="button" title="Sign in or switch account">Sign in</button>
         <button class="btn edit-btn" id="dash-custom" type="button" aria-expanded="false" hidden>EDIT</button>
         <div class="notif-wrap">
           <button class="pill pill-btn notif-btn" id="notif-btn" type="button" title="Notifications" aria-expanded="false" aria-controls="notif-panel">
@@ -310,7 +311,12 @@
           <label for="token">Device token <span class="muted">(from Account → Game telemetry)</span></label>
           <input id="token" type="password" placeholder="sctd1.…" autocomplete="off" spellcheck="false">
           <p class="muted" id="tokenState"></p>
-          <div class="row"><button id="saveLink" class="btn primary">Save &amp; test connection</button><span id="linkMsg" class="msg"></span></div>
+          <div class="row">
+            <button id="saveLink" class="btn primary">Save &amp; test connection</button>
+            <button id="setupAuthBtn" class="btn" type="button">Log in via Website</button>
+            <button id="setupLogoutBtn" class="btn danger" type="button" hidden>Log out</button>
+            <span id="linkMsg" class="msg"></span>
+          </div>
           <p class="muted">The token never leaves this PC in the clear: every upload is signed with it, the site address must be HTTPS, and the token is stored encrypted with Windows. Your rank, division, and permissions auto-sync from the site.</p>
         </section>
 
@@ -419,6 +425,39 @@
     <label for="serialKeyInput">Serial key</label>
     <input id="serialKeyInput" type="text" placeholder="STRK-XXXX-XXXX-XXXX-XXXX" autocomplete="off" spellcheck="false" maxlength="64">
     <div class="row"><button id="serialActivate" class="btn primary" type="button">Activate</button><span id="serialMsg" class="msg"></span></div>
+  </div>
+</div>
+
+<div id="authGate" class="serial-gate" role="dialog" aria-modal="true" aria-labelledby="authGateTitle" hidden>
+  <div class="serial-card panel">
+    <div class="serial-head">
+      <img class="logo" src="logo.png" alt="Stellarock" width="36" height="36">
+      <div>
+        <h2 id="authGateTitle">Sign in to Stellarock</h2>
+        <p class="muted small">Verify your account and telemetry permissions via the website.</p>
+      </div>
+    </div>
+    <div id="authSavedWrap" hidden>
+      <label>Saved accounts on this PC</label>
+      <div id="authSavedList" class="auth-accounts"></div>
+      <div class="auth-divider"><span>or sign in with Discord</span></div>
+    </div>
+    <label for="authSiteUrl">Website address</label>
+    <input id="authSiteUrl" type="url" value="https://stellarock.org" placeholder="https://stellarock.org" autocomplete="off" spellcheck="false">
+    <div class="row">
+      <button id="authLoginBtn" class="btn primary" type="button">Log in via Website (Discord)</button>
+      <button id="authCancelBtn" class="btn" type="button" hidden>Cancel</button>
+      <span id="authMsg" class="msg"></span>
+    </div>
+    <details class="auth-manual">
+      <summary>Or paste a device token manually</summary>
+      <label for="authManualToken">Device token</label>
+      <input id="authManualToken" type="password" placeholder="sctd1.…" autocomplete="off" spellcheck="false">
+      <div class="row"><button id="authManualBtn" class="btn" type="button">Connect with token</button></div>
+    </details>
+    <div class="row auth-foot">
+      <button id="authCloseBtn" class="btn small-btn" type="button" hidden>Back to app</button>
+    </div>
   </div>
 </div>
 

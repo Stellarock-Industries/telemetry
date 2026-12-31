@@ -1,9 +1,10 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, safeStorage, dialog, session, shell, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, safeStorage, dialog, session, shell, Tray, Menu, nativeImage, powerMonitor } = require('electron');
 const path = require('path');
+const os = require('os');
 const { Settings } = require('./src/settings');
 const { GameClient } = require('./src/gameClient');
-const { Uploader, verifySerial } = require('./src/uploader');
+const { Uploader, verifySerial, startAuth, pollAuth, cancelAuth } = require('./src/uploader');
 const { normalizeSiteUrl, parseToken } = require('./src/signing');
 const gameCfg = require('./src/gameCfg');
 const schemaFetch = require('./src/schemaFetch');
@@ -31,6 +32,22 @@ const userSchemaCurrent = () => { try { return /GameFrame\s+game\s*=\s*9/.test(r
 const schemaDir = () => (require('./src/gameClient').listProtos(userSchemaDir()).length && userSchemaCurrent() ? userSchemaDir() : path.join(__dirname, 'schema'));
 const send = (ch, payload) => { if (win && !win.isDestroyed()) win.webContents.send(ch, payload); };
 
+let recoveryStamps = [];
+function reloadRendererSafely() {
+  if (!win || win.isDestroyed()) return;
+  const now = Date.now();
+  recoveryStamps = recoveryStamps.filter((t) => now - t < 60000);
+  if (recoveryStamps.length >= 5) return;
+  recoveryStamps.push(now);
+  try { win.loadFile(path.join(__dirname, 'renderer', 'index.html')); } catch { /* */ }
+}
+
+function pushSnapshot() {
+  send('status', status);
+  if (updater) send('update', updater.state);
+  send('state', { state: lastState, events, player: extractPlayerInfo(game && game.raw), flight: extractFlightInfo(game && game.raw), connected: status.game.game === 'connected' });
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1280, height: 820, minWidth: 640, minHeight: 480, backgroundColor: '#0a0d12', title: 'Stellarock Telemetry (Beta)', icon: path.join(__dirname, 'build', 'icon.png'), autoHideMenuBar: true,
@@ -38,11 +55,39 @@ function createWindow() {
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.webContents.on('did-finish-load', () => {
-    if (win && !win.isDestroyed()) win.webContents.setZoomFactor(settings.data.uiScale || 1);
+    if (win && !win.isDestroyed()) {
+      win.webContents.setZoomFactor(settings.data.uiScale || 1);
+      pushSnapshot();
+    }
+  });
+  win.webContents.on('render-process-gone', (_e, details) => {
+    if (details && details.reason !== 'clean-exit') setTimeout(reloadRendererSafely, 250);
+  });
+  win.webContents.on('did-fail-load', (_e, code) => {
+    if (code !== -3) setTimeout(reloadRendererSafely, 1000);
+  });
+  win.on('show', () => {
+    if (win && !win.isDestroyed()) { try { win.webContents.invalidate(); } catch { /* */ } pushSnapshot(); }
+  });
+  win.on('restore', () => {
+    if (win && !win.isDestroyed()) { try { win.webContents.invalidate(); } catch { /* */ } pushSnapshot(); }
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('closed', () => { win = null; });
+}
+
+function syncAccountFromHello(r) {
+  if (!r || !r.me || !r.me.id || !r.me.name) return;
+  const tok = settings.getToken();
+  if (!tok) return;
+  const prevId = settings.data.activeUserId;
+  const prevAcc = settings.listAccounts().find((a) => a.id === r.me.id);
+  const rankName = (r.me.rank && r.me.rank.name) || '';
+  if (prevId !== r.me.id || !prevAcc || prevAcc.name !== r.me.name || prevAcc.rank !== rankName) {
+    settings.upsertAccount({ id: r.me.id, name: r.me.name, rank: rankName, token: tok });
+    send('settings', settings.view());
+  }
 }
 
 /** Tests the saved site address + token and shows "Linked as <name>" (retries while the network or site is not reachable yet). */
@@ -50,14 +95,16 @@ let linkTimer = null, linkTries = 0;
 async function linkNow() {
   clearTimeout(linkTimer);
   if (!settings.data.siteUrl || !settings.getToken()) {
-    status.site = { ok: false, text: settings.data.tokenEnc && !settings.getToken() ? 'The saved token could not be read on this PC. Paste it again in Setup' : 'Not linked yet' };
+    status.site = { ok: false, text: settings.data.tokenEnc && !settings.getToken() ? 'The saved token could not be read on this PC. Sign in again.' : 'Not linked yet' };
     return send('status', status);
   }
   try {
     const r = await uploader.hello(); linkTries = 0;
-    status.user = r.user; status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; if (typeof r.seasonal_themes === 'boolean') status.seasonal_themes = r.seasonal_themes; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status);
+    status.user = r.user; status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; if (typeof r.seasonal_themes === 'boolean') status.seasonal_themes = r.seasonal_themes; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user };
+    syncAccountFromHello(r);
+    send('status', status);
   } catch (e) {
-    if (e.fatal) { status.site = { ok: false, fatal: true, text: e.status === 401 && !/suspended/i.test(e.message) ? 'Rejected by the site. The token was revoked or is wrong. Create a new one.' : e.message }; send('status', status); return; }
+    if (e.fatal) { status.site = { ok: false, fatal: true, text: e.status === 401 && !/suspended/i.test(e.message) ? 'Rejected by the site. The token was revoked or is wrong. Sign in again.' : e.message }; send('status', status); return; }
     status.site = { ok: false, text: 'Cannot reach the site (' + (e.message || 'network') + '). Retrying' }; send('status', status);
     linkTimer = setTimeout(linkNow, Math.min(300000, 10000 * 2 ** Math.min(linkTries++, 5)));
   }
@@ -86,6 +133,13 @@ function startServices() {
     try { game && game.stop(); } catch { /* */ }
     try { uploader && uploader.stop(); } catch { /* */ }
     send('serial-required', { error: msg || 'Serial key is required.' });
+  });
+  uploader.on('permission-denied', (msg) => {
+    try { game && game.stop(); } catch { /* */ }
+    try { uploader && uploader.stop(); } catch { /* */ }
+    status.me = null; status.user = ''; status.site = { ok: false, fatal: true, text: msg || 'Permission denied.' };
+    send('status', status);
+    send('permission-denied', { error: msg || 'Your rank does not have permission to use Telemetry.' });
   });
   uploader.on('site-url', (u) => {                       // the site says its address is now different (domain move): follow it
     const n = normalizeSiteUrl(u), cur = normalizeSiteUrl(settings.data.siteUrl);
@@ -117,12 +171,15 @@ function startServices() {
           if (typeof r.seasonal_themes === 'boolean') status.seasonal_themes = r.seasonal_themes;
           if (prev !== next) send('status', status);
         }
-      }).catch(() => {});
+      }).catch((e) => { if (e && e.fatal) uploader.fail(e); });
     }
   }, 45000);
-  // Link automatically on every launch when activated with a serial key.
-  if (settings.hasSerialKey()) { linkNow(); uploader.start(); game.start(); }
-  setInterval(() => send('state', { state: lastState, events, player: extractPlayerInfo(game && game.raw), flight: extractFlightInfo(game && game.raw), connected: status.game.game === 'connected' }), 250);   // UI refresh rate, independent of the 50 ms stream
+  // Link automatically on every launch when activated with a serial key and signed in.
+  if (settings.hasSerialKey() && settings.hasToken()) { linkNow(); uploader.start(); game.start(); }
+  setInterval(() => {
+    if (!win || win.isDestroyed() || win.isMinimized() || !win.isVisible()) return;
+    send('state', { state: lastState, events, player: extractPlayerInfo(game && game.raw), flight: extractFlightInfo(game && game.raw), connected: status.game.game === 'connected' });
+  }, 250);   // UI refresh rate, independent of the 50 ms stream
 }
 function restartGame() { game.stop(); game.schemaDir = schemaDir(); game.start(); }
 
@@ -144,9 +201,160 @@ function registerIpc() {
       if (!r.ok) return r;
       settings.set({ siteUrl: origin });
       settings.setSerialKey(cleanKey);
-      uploader.clearFatal(); uploader.start(); game.start(); linkNow();
+      if (settings.hasToken()) { uploader.clearFatal(); uploader.start(); game.start(); linkNow(); }
       return { ok: true, settings: settings.view() };
     } catch (e) { return { ok: false, error: e.message || 'Could not reach the site.' }; }
+  });
+  let activeAuth = null;
+  function clearActiveAuth(notifySite) {
+    if (!activeAuth) return;
+    clearInterval(activeAuth.timer);
+    if (notifySite) cancelAuth(activeAuth.origin, activeAuth.authId, activeAuth.pollSecret).catch(() => {});
+    activeAuth = null;
+  }
+  async function sayGoodbyeQuick() {
+    try {
+      uploader.setGameUp(false);
+      if (settings.data.siteUrl && settings.getToken()) {
+        await Promise.race([uploader.goodbye().catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+      }
+    } catch { /* */ }
+  }
+  ipcMain.handle('auth:start', async (_e, siteUrl) => {
+    const origin = normalizeSiteUrl(siteUrl || settings.data.siteUrl || '');
+    if (!origin) return { ok: false, error: 'Website address must start with https://' };
+    clearActiveAuth(true);
+    try {
+      const deviceName = 'Desktop App (' + (os.hostname() || 'PC').slice(0, 30) + ')';
+      const r = await startAuth(origin, settings.getSerialKey(), deviceName);
+      if (!r.ok) {
+        if (r.serialRequired) { settings.setSerialKey(''); send('serial-required', { error: r.error }); }
+        return r;
+      }
+      let loginUrlObj;
+      try { loginUrlObj = new URL(String(r.login_url || '')); } catch { loginUrlObj = null; }
+      if (!loginUrlObj || loginUrlObj.origin !== origin || loginUrlObj.pathname !== '/auth/telemetry/') {
+        return { ok: false, error: 'Site returned an invalid login address.' };
+      }
+      settings.set({ siteUrl: origin });
+      shell.openExternal(loginUrlObj.toString());
+      const sessionObj = { origin, authId: r.auth_id, pollSecret: r.poll_secret, busy: false, expiresAt: Date.now() + ((r.expires_in || 600) * 1000), timer: null };
+      activeAuth = sessionObj;
+      const pollOnce = async () => {
+        if (activeAuth !== sessionObj || sessionObj.busy) return;
+        if (Date.now() > sessionObj.expiresAt) {
+          clearActiveAuth(false);
+          send('auth:state', { state: 'error', error: 'Login timed out. Please try again.' });
+          return;
+        }
+        sessionObj.busy = true;
+        try {
+          const p = await pollAuth(sessionObj.origin, sessionObj.authId, sessionObj.pollSecret, settings.getSerialKey());
+          if (activeAuth !== sessionObj) return;
+          if (!p.ok) {
+            clearActiveAuth(false);
+            if (p.serialRequired) { settings.setSerialKey(''); send('serial-required', { error: p.error }); }
+            send('auth:state', { state: 'error', error: p.error || 'Login failed.' });
+            return;
+          }
+          if (p.status === 'pending') return;
+          clearActiveAuth(false);
+          if (p.status === 'denied') {
+            send('auth:state', { state: 'denied', error: p.error || 'Sign-in denied.' });
+            return;
+          }
+          if (p.status === 'approved' && p.token) {
+            await sayGoodbyeQuick();
+            const me = p.me || {};
+            const uid = me.id || Date.now();
+            const uname = me.name || p.user || 'Member';
+            const rankName = (me.rank && me.rank.name) || '';
+            settings.upsertAccount({ id: uid, name: uname, rank: rankName, token: p.token });
+            status.user = p.user || uname;
+            status.me = me.name ? me : null;
+            if (p.prefs) status.prefs = p.prefs;
+            if (typeof p.online_only === 'boolean') status.online_only = p.online_only;
+            if (typeof p.seasonal_themes === 'boolean') status.seasonal_themes = p.seasonal_themes;
+            status.site = { ok: true, text: 'Linked as ' + status.user };
+            uploader.closing = false;
+            uploader.clearFatal(); uploader.prefs = p.prefs || null;
+            uploader.start(); game.start(); linkNow();
+            send('status', status);
+            send('settings', settings.view());
+            send('auth:state', { state: 'approved', user: status.user, settings: settings.view() });
+          }
+        } catch (err) {
+          // Transient network error while polling: keep polling until timeout or cancel
+        } finally {
+          sessionObj.busy = false;
+        }
+      };
+      sessionObj.timer = setInterval(pollOnce, 1500);
+      send('auth:state', { state: 'waiting', loginUrl: r.login_url });
+      return { ok: true, loginUrl: r.login_url };
+    } catch (e) {
+      return { ok: false, error: e.message || 'Could not reach the site.' };
+    }
+  });
+  ipcMain.handle('auth:cancel', () => { clearActiveAuth(true); send('auth:state', { state: 'idle' }); return { ok: true }; });
+  ipcMain.handle('auth:switch', async (_e, accountId) => {
+    clearActiveAuth(true);
+    await sayGoodbyeQuick();
+    try { game && game.stop(); } catch { /* */ }
+    try { uploader && uploader.stop(); } catch { /* */ }
+    const sw = settings.switchAccount(accountId);
+    if (!sw.ok) return { ok: false, error: sw.error, settings: settings.view() };
+    uploader.closing = false;
+    uploader.clearFatal(); uploader.prefs = null;
+    try {
+      const r = await uploader.hello();
+      status.user = r.user; status.prefs = r.prefs;
+      if (typeof r.online_only === 'boolean') status.online_only = r.online_only;
+      if (typeof r.seasonal_themes === 'boolean') status.seasonal_themes = r.seasonal_themes;
+      if (r.me && r.me.name) status.me = r.me;
+      status.site = { ok: true, text: 'Linked as ' + r.user };
+      syncAccountFromHello(r);
+      if (settings.hasSerialKey()) { uploader.start(); game.start(); }
+      send('status', status);
+      send('settings', settings.view());
+      return { ok: true, user: r.user, settings: settings.view() };
+    } catch (e) {
+      if (e.fatal) {
+        if (e.serialRequired) { settings.setSerialKey(''); send('serial-required', { error: e.message }); }
+        settings.clearToken();
+        status.me = null; status.user = ''; status.site = { ok: false, fatal: true, text: e.message };
+        send('status', status);
+        send('settings', settings.view());
+        return { ok: false, error: e.message, permissionDenied: !!e.permissionDenied, settings: settings.view() };
+      }
+      if (settings.hasSerialKey()) { uploader.start(); game.start(); linkNow(); }
+      return { ok: true, user: sw.name, settings: settings.view() };
+    }
+  });
+  ipcMain.handle('auth:remove', async (_e, accountId) => {
+    clearActiveAuth(true);
+    const activeId = settings.data.activeUserId;
+    if (Number(accountId) === activeId) {
+      await sayGoodbyeQuick();
+      try { game && game.stop(); } catch { /* */ }
+      try { uploader && uploader.stop(); } catch { /* */ }
+      status.me = null; status.user = ''; status.site = { ok: false, text: 'Signed out' };
+    }
+    settings.removeAccount(accountId);
+    send('status', status);
+    send('settings', settings.view());
+    return { ok: true, settings: settings.view() };
+  });
+  ipcMain.handle('auth:logout', async () => {
+    clearActiveAuth(true);
+    await sayGoodbyeQuick();
+    try { game && game.stop(); } catch { /* */ }
+    try { uploader && uploader.stop(); } catch { /* */ }
+    settings.clearToken();
+    status.me = null; status.user = ''; status.site = { ok: false, text: 'Signed out' };
+    send('status', status);
+    send('settings', settings.view());
+    return { ok: true, settings: settings.view() };
   });
   ipcMain.handle('settings:save', async (_e, patch) => {
     if (patch.siteUrl !== undefined && patch.siteUrl !== '' && !normalizeSiteUrl(patch.siteUrl)) return { ok: false, error: 'The site address must start with https://' };
@@ -166,8 +374,14 @@ function registerIpc() {
   });
   ipcMain.handle('token:set', async (_e, token) => {
     if (token && !parseToken(token)) return { ok: false, error: 'That does not look like a device token (it starts with sctd1.).' };
-    if (token && !settings.encryptionAvailable) return { ok: false, error: 'Secure storage is not available on this PC, so the token will not be saved to disk; it is kept in memory until you close the app.', kept: settings.setToken(token) };
-    settings.setToken(token || ''); uploader.clearFatal(); uploader.prefs = null; setTimeout(linkNow, 200); return { ok: true, settings: settings.view() };
+    if (token && !settings.encryptionAvailable) {
+      const kept = settings.setToken(token);
+      if (settings.hasSerialKey()) { uploader.closing = false; uploader.clearFatal(); uploader.prefs = null; uploader.start(); game.start(); setTimeout(linkNow, 200); }
+      return { ok: false, error: 'Secure storage is not available on this PC, so the token will not be saved to disk; it is kept in memory until you close the app.', kept, settings: settings.view() };
+    }
+    settings.setToken(token || ''); uploader.closing = false; uploader.clearFatal(); uploader.prefs = null;
+    if (token && settings.hasSerialKey()) { uploader.start(); game.start(); setTimeout(linkNow, 200); }
+    return { ok: true, settings: settings.view() };
   });
   // ---- game telemetry passphrase (Options > Comms, FOIP, VR & Head Tracking). Stored encrypted; never sent to the page. ----
   ipcMain.handle('pass:set', (_e, value) => {
@@ -193,7 +407,7 @@ function registerIpc() {
     try { return { ok: true, dir, status: gameCfg.setActionsEnabled(dir, !!enabled, settings.data.cfgVariant) }; } catch (e) { return { ok: false, error: e.message }; }
   });
   ipcMain.handle('site:test', async () => {
-    try { uploader.clearFatal(); const r = await uploader.hello(); status.user = r.user; status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; send('status', status); return { ok: true, user: r.user, prefs: r.prefs, online_only: status.online_only }; }
+    try { uploader.closing = false; uploader.clearFatal(); const r = await uploader.hello(); status.user = r.user; status.prefs = r.prefs; if (typeof r.online_only === 'boolean') status.online_only = r.online_only; if (r.me && r.me.name) status.me = r.me; status.site = { ok: true, text: 'Linked as ' + r.user }; syncAccountFromHello(r); send('status', status); return { ok: true, user: r.user, prefs: r.prefs, online_only: status.online_only, settings: settings.view() }; }
     catch (e) { return { ok: false, error: e.message }; }
   });
   const chatCall = (fn) => async (_e, ...a) => { try { return Object.assign({ ok: true }, await fn(...a)); } catch (e) { return { ok: false, error: /unknown type/i.test(e.message) ? 'Your website is running an older version without chat. Ask a leader to update the site.' : e.message }; } };
@@ -303,6 +517,16 @@ app.whenReady().then(() => {
   session.defaultSession.webRequest.onHeadersReceived((d, cb) => cb({ responseHeaders: { ...d.responseHeaders, 'Content-Security-Policy': ["default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src wss: https:; media-src 'self' mediastream:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"] } }));
   settings = new Settings(app.getPath('userData'), safeStorage);
   registerIpc(); createWindow(); startServices(); startRemote();
+  app.on('child-process-gone', (_e, details) => {
+    if (details && details.type === 'GPU' && details.reason !== 'clean-exit' && win && !win.isDestroyed()) {
+      setTimeout(() => {
+        if (win && !win.isDestroyed()) { try { win.webContents.invalidate(); } catch { /* */ } pushSnapshot(); }
+      }, 350);
+    }
+  });
+  powerMonitor.on('resume', () => {
+    if (win && !win.isDestroyed()) { try { win.webContents.invalidate(); } catch { /* */ } pushSnapshot(); }
+  });
   app.on('activate', () => { if (!win) createWindow(); });
 });
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
