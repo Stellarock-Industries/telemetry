@@ -1,8 +1,8 @@
 'use strict';
 /**
- * Stellarock Fleet Atlas — Interactive 2.5D/3D Starmap for Stanton, Nyx, and Pyro.
- * Renders each star system's star, orbital rings, asteroid belts, planets, moons/stations,
- * and live (or simulated) org crew locations.
+ * Stellarock Fleet Atlas — True-Scale 3D WebGL Starmap (Three.js)
+ * Driven by exact 3D game-file coordinates extracted from Star Citizen (starmap-data.js)
+ * for Stanton, Pyro, and Nyx, integrated with live org telemetry.
  */
 (function () {
   const el = (tag, cls, text) => {
@@ -12,180 +12,69 @@
     return e;
   };
 
-  // ---- Star System Definitions ----
-  const SYSTEMS = {
-    stanton: {
-      id: 'stanton',
-      name: 'STANTON',
-      label: 'Stanton',
-      star: { name: 'STANTON', color: '#ffd98e', glow: 'rgba(255, 196, 92, 0.55)', radius: 18 },
-      belt: { name: 'AARON HALO', orbit: 0.56, width: 0.045, count: 420, color: 'rgba(155, 185, 210, 0.55)', labelAngle: 2.35 },
-      bodies: [
-        {
-          id: 'hurston', name: 'Hurston', orbit: 0.30, angle: 0.85, radius: 10,
-          color: '#b86b38', dark: '#3b1e0e', rim: 'rgba(235, 150, 90, 0.45)', style: 'rock',
-          locations: ['Lorville', 'Everus Harbor', 'Arial', 'Aberdeen', 'Magda', 'Ita'],
-        },
-        {
-          id: 'crusader', name: 'Crusader', orbit: 0.45, angle: 5.55, radius: 15,
-          color: '#d2b494', dark: '#4c3828', rim: 'rgba(235, 200, 165, 0.45)', style: 'gas',
-          locations: ['Orison', 'Seraphim Station', 'Cellin', 'Daymar', 'Yela'],
-        },
-        {
-          id: 'arccorp', name: 'ArcCorp', orbit: 0.72, angle: 3.45, radius: 11,
-          color: '#5a463d', dark: '#1a1311', rim: 'rgba(255, 155, 90, 0.35)', style: 'city',
-          locations: ['Area18', 'Baijini Point', 'Lyria', 'Wala'],
-        },
-        {
-          id: 'microtech', name: 'microTech', orbit: 0.90, angle: 5.15, radius: 10.5,
-          color: '#9ee4fa', dark: '#274c5e', rim: 'rgba(140, 230, 255, 0.55)', style: 'ice',
-          locations: ['New Babbage', 'Port Tressler', 'Calliope', 'Clio', 'Euterpe'],
-        },
-      ],
-    },
-    nyx: {
-      id: 'nyx',
-      name: 'NYX',
-      label: 'Nyx',
-      star: { name: 'NYX', color: '#ff9c4a', glow: 'rgba(255, 130, 55, 0.6)', radius: 16 },
-      belt: { name: 'GLACIEM RING', orbit: 0.36, width: 0.035, count: 360, color: 'rgba(145, 205, 245, 0.55)', labelAngle: 5.2 },
-      outerBelt: { name: 'KEEGER BELT', orbit: 0.88, width: 0.045, count: 400, color: 'rgba(175, 190, 205, 0.42)', labelAngle: 4.95 },
-      bodies: [
-        {
-          id: 'nyx1', name: 'Nyx I', orbit: 0.19, angle: 5.55, radius: 9.5,
-          color: '#b8b2a6', dark: '#242320', rim: 'rgba(220, 215, 200, 0.45)', style: 'rock',
-          locations: ['Nyx I', "People's Service Station Delta"],
-          aliases: ['Nyx I L1', 'PSS Delta'],
-        },
-        {
-          id: 'levski', name: 'Levski', orbit: 0.36, angle: 3.95, radius: 7,
-          color: '#7f8c96', dark: '#20262b', rim: 'rgba(165, 195, 215, 0.45)', style: 'rock',
-          locations: ['Levski', 'Glaciem Ring', 'Transit Point Glaciem Alpha', 'Transit Point Glaciem Bravo', 'Transit Point Glaciem Charlie'],
-        },
-        {
-          id: 'pyro_gateway', name: 'Pyro Gateway', orbit: 0.54, angle: 2.05, radius: 5.5,
-          color: '#6ec4e8', dark: '#183442', rim: 'rgba(110, 210, 245, 0.5)', style: 'ice',
-          locations: ['Pyro Gateway'],
-          aliases: ['Jump Point (Pyro)'],
-        },
-        {
-          id: 'stanton_gateway', name: 'Stanton Gateway', orbit: 0.54, angle: 4.10, radius: 5.5,
-          color: '#6ec4e8', dark: '#183442', rim: 'rgba(110, 210, 245, 0.5)', style: 'ice',
-          locations: ['Stanton Gateway'],
-          aliases: ['Jump Point (Castra)'],
-        },
-        {
-          id: 'pss_alpha', name: "People's Service Station Alpha", orbit: 0.88, angle: 3.45, radius: 5.5,
-          color: '#59d494', dark: '#163826', rim: 'rgba(90, 225, 155, 0.5)', style: 'rock',
-          locations: ["People's Service Station Alpha"],
-          aliases: ['PSS Alpha', 'Keeger Alpha'],
-        },
-        {
-          id: 'pss_lambda', name: "People's Service Station Lambda", orbit: 0.88, angle: 0.45, radius: 5.5,
-          color: '#59d494', dark: '#163826', rim: 'rgba(90, 225, 155, 0.5)', style: 'rock',
-          locations: ["People's Service Station Lambda"],
-          aliases: ['PSS Lambda', 'Keeger Lambda'],
-        },
-        {
-          id: 'pss_theta', name: "People's Service Station Theta", orbit: 0.88, angle: 5.55, radius: 5.5,
-          color: '#59d494', dark: '#163826', rim: 'rgba(90, 225, 155, 0.5)', style: 'rock',
-          locations: ["People's Service Station Theta"],
-          aliases: ['PSS Theta', 'Keeger Theta'],
-        },
-      ],
-    },
-    pyro: {
-      id: 'pyro',
-      name: 'PYRO',
-      label: 'Pyro',
-      star: { name: 'PYRO', color: '#ff9b5e', glow: 'rgba(255, 105, 45, 0.6)', radius: 20 },
-      belt: { name: 'AKIRO CLUSTER', orbit: 0.60, width: 0.04, count: 320, color: 'rgba(215, 145, 115, 0.5)', labelAngle: 2.5 },
-      bodies: [
-        {
-          id: 'pyam_exhang', name: 'PYAM-EXHANG-0-1', orbit: 0.15, angle: 1.1, radius: 5,
-          color: '#e0a94f', dark: '#3b290c', rim: 'rgba(245, 195, 95, 0.55)', style: 'rock',
-          locations: ['PYAM-EXHANG-0-1'],
-          aliases: ['PYAM Exec Hangar', 'Executive Hangar'],
-        },
-        {
-          id: 'pyro1', name: 'Pyro I', orbit: 0.24, angle: 0.4, radius: 8,
-          color: '#8e3d28', dark: '#2e1008', rim: 'rgba(255, 120, 70, 0.45)', style: 'rock',
-          locations: ['Pyro I'],
-        },
-        {
-          id: 'monox', name: 'Monox', orbit: 0.36, angle: 2.7, radius: 9.5,
-          color: '#b88c4f', dark: '#3d2c15', rim: 'rgba(225, 175, 100, 0.4)', style: 'rock',
-          locations: ['Monox'],
-        },
-        {
-          id: 'checkmate', name: 'Checkmate', orbit: 0.36, angle: 2.1, radius: 5.5,
-          color: '#6ec4e8', dark: '#183442', rim: 'rgba(110, 210, 245, 0.5)', style: 'ice',
-          locations: ['Checkmate', 'Checkmate Station'],
-        },
-        {
-          id: 'bloom', name: 'Bloom', orbit: 0.49, angle: 5.4, radius: 10.5,
-          color: '#5a997d', dark: '#1b3328', rim: 'rgba(120, 210, 170, 0.45)', style: 'rock',
-          locations: ['Orbituary', 'Bloom'],
-        },
-        {
-          id: 'pyam_sup_3_4', name: 'PYAM-SUPVISR-3-4', orbit: 0.49, angle: 4.65, radius: 4.8,
-          color: '#59d494', dark: '#163826', rim: 'rgba(90, 225, 155, 0.5)', style: 'rock',
-          locations: ['PYAM-SUPVISR-3-4'],
-        },
-        {
-          id: 'pyam_sup_3_5', name: 'PYAM-SUPVISR-3-5', orbit: 0.49, angle: 5.05, radius: 4.8,
-          color: '#59d494', dark: '#163826', rim: 'rgba(90, 225, 155, 0.5)', style: 'rock',
-          locations: ['PYAM-SUPVISR-3-5'],
-        },
-        {
-          id: 'pyro4', name: 'Pyro IV', orbit: 0.68, angle: 1.5, radius: 8.5,
-          color: '#7d6c63', dark: '#28211e', rim: 'rgba(180, 155, 145, 0.35)', style: 'rock',
-          locations: ['Pyro IV'],
-        },
-        {
-          id: 'pyro5', name: 'Pyro V', orbit: 0.79, angle: 4.1, radius: 14.5,
-          color: '#c97e4f', dark: '#452614', rim: 'rgba(240, 155, 95, 0.45)', style: 'gas',
-          locations: ['Gaslight', 'Ignis', 'Vatra', 'Adir', 'Fairo', 'Fuego', 'Vuur'],
-        },
-        {
-          id: 'terminus', name: 'Terminus', orbit: 0.92, angle: 5.95, radius: 10,
-          color: '#6d8599', dark: '#1f2933', rim: 'rgba(140, 185, 220, 0.45)', style: 'ice',
-          locations: ['Ruin Station', 'Terminus'],
-        },
-      ],
-    },
+  const DATA = window.STARMAP_DATA || { version: 'unknown', systems: {}, connections: [] };
+  const MATH = window.StarmapMath;
+  const LOOKUP = MATH ? MATH.buildLookupIndex(DATA) : {};
+  const SYSTEM_ORDER = ['stanton', 'pyro', 'nyx'].filter((id) => DATA.systems && DATA.systems[id]);
+
+  // Distinct visual styling per Star Citizen body/location kind
+  const KIND_META = {
+    star:         { label: 'Star',            color: '#ffd27d', hex: 0xffd27d, size: 1.6 },
+    planet:       { label: 'Planet',          color: '#6ec8ff', hex: 0x6ec8ff, size: 0.9 },
+    moon:         { label: 'Moon',            color: '#a8c6e0', hex: 0xa8c6e0, size: 0.55 },
+    gateway:      { label: 'Jump Gateway',    color: '#5ee2ff', hex: 0x5ee2ff, size: 0.72 },
+    station:      { label: 'Station',         color: '#4de3a3', hex: 0x4de3a3, size: 0.52 },
+    landing_zone: { label: 'Landing Zone',    color: '#ffd166', hex: 0xffd166, size: 0.45 },
+    lagrange:     { label: 'Lagrange Point',  color: '#b388ff', hex: 0xb388ff, size: 0.46 },
+    comm_array:   { label: 'Comm Array',      color: '#ff9e64', hex: 0xff9e64, size: 0.36 },
+    jump_point:   { label: 'Jump Tunnel',     color: '#38bdf8', hex: 0x38bdf8, size: 0.45 },
+    asteroid_qt:  { label: 'Cluster / RAB',   color: '#f48fb1', hex: 0xf48fb1, size: 0.42 },
+    outpost:      { label: 'Outpost',         color: '#9fb4c7', hex: 0x9fb4c7, size: 0.30 },
+    asteroid:     { label: 'Asteroid',        color: '#8899aa', hex: 0x8899aa, size: 0.28 },
+    poi:          { label: 'POI',             color: '#94a3b8', hex: 0x94a3b8, size: 0.28 },
+    other:        { label: 'Location',        color: '#94a3b8', hex: 0x94a3b8, size: 0.28 },
   };
 
-  const SYSTEM_ORDER = ['nyx', 'stanton', 'pyro'];
+  // Recognizable palette hints for major Star Citizen planets
+  const BODY_COLORS = {
+    hurston: 0xc9733e,
+    crusader: 0xd9b391,
+    arccorp: 0x9e634c,
+    microtech: 0x9ce3fa,
+    'pyro i': 0xa84832,
+    monox: 0xc49452,
+    bloom: 0x5ba382,
+    'pyro iv': 0x8c776b,
+    'pyro v': 0xd48555,
+    terminus: 0x728ea6,
+    'nyx i': 0xbdb7aa,
+    levski: 0x8594a1,
+  };
 
   // ---- State ----
   let rootEl = null;
   let built = false;
   let isOpen = false;
   let rafId = 0;
-  let bgCanvas = null;
-  let bgW = 0;
-  let bgH = 0;
-  const textWidthCache = new Map();
 
-  function requestRender() {
-    if (!isOpen || rafId) return;
-    rafId = window.requestAnimationFrame(renderFrame);
-  }
-
-  let activeSystem = 'stanton';
+  let activeSystem = SYSTEM_ORDER.includes('stanton') ? 'stanton' : (SYSTEM_ORDER[0] || 'stanton');
   let namedOnly = false;
-  let focusBodyId = null;
-  let hoverBodyId = null;
-  let expandedBodies = { hurston: false, crusader: false, arccorp: false, microtech: false };
+  let selectedUuid = null;
+  let hoverUuid = null;
+  let measureFromUuid = null;
+  let measureToUuid = null;
+  let searchQuery = '';
 
-  // Camera state
-  const cam = { yaw: 0, pitch: 0.44, zoom: 1.0, targetYaw: 0, targetPitch: 0.44, targetZoom: 1.0, panX: 0, panY: 0, targetPanX: 0, targetPanY: 0 };
-  let dragging = false;
-  let dragStart = { x: 0, y: 0, yaw: 0, pitch: 0, moved: false };
-  let projectedBodies = [];
+  const layers = {
+    stations: true,
+    lagrange: true,
+    commArrays: false,
+    outposts: false,
+    belts: true,
+    oms: true,
+    labels: true,
+  };
 
-  // Live telemetry inputs
   let liveState = {
     player: null,
     orgRoster: null,
@@ -195,85 +84,56 @@
     hasOrgAccess: true,
   };
 
-  // Precomputed stars & belt particles (deterministic)
-  function mulberry32(a) {
-    return function () {
-      let t = (a += 0x6d2b79f5);
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-  const STARFIELD = (() => {
-    const rnd = mulberry32(1337);
-    const out = [];
-    for (let i = 0; i < 240; i++) {
-      out.push({ x: rnd(), y: rnd(), r: 0.5 + rnd() * 1.2, a: 0.2 + rnd() * 0.65 });
-    }
-    return out;
-  })();
-  const BELT_PARTICLES = {};
-  Object.keys(SYSTEMS).forEach((sid, idx) => {
-    const sys = SYSTEMS[sid];
-    const mkPts = (b, seedOffset) => {
-      const rnd = mulberry32(9001 + idx * 77 + seedOffset);
-      const pts = [];
-      for (let i = 0; i < b.count; i++) {
-        pts.push({
-          a: rnd() * Math.PI * 2,
-          dr: (rnd() - 0.5) * b.width * 2,
-          sz: 0.7 + rnd() * 1.3,
-          op: 0.35 + rnd() * 0.65,
-        });
-      }
-      return pts;
-    };
-    if (sys.belt) BELT_PARTICLES[sid] = mkPts(sys.belt, 0);
-    if (sys.outerBelt) BELT_PARTICLES[sid + '_outer'] = mkPts(sys.outerBelt, 313);
-  });
+  // Three.js scene objects
+  let THREE = null;
+  let renderer = null;
+  let scene = null;
+  let camera = null;
+  let controls = null;
+  let resizeObs = null;
+  let sysGroup = null;
+  let measureGroup = null;
+  let omGroup = null;
+  let crewGroup = null;
+  let raycaster = null;
+  let pointerNdc = null;
+  let pickMeshes = [];
+  let markerVisuals = []; // { obj, coreMesh, haloSprite, scenePos, baseRadius }
+  let labelPool = [];
+  let glowTexture = null;
 
-  // ---- Location Matching Helpers ----
-  function findSystemAndBody(text) {
-    const low = String(text || '').toLowerCase();
-    if (!low) return { sysId: '', bodyId: '' };
-    for (const sid of Object.keys(SYSTEMS)) {
-      const sys = SYSTEMS[sid];
-      for (const b of sys.bodies) {
-        if (low.includes(b.name.toLowerCase())) return { sysId: sid, bodyId: b.id };
-        for (const loc of b.locations) {
-          if (low.includes(loc.toLowerCase())) return { sysId: sid, bodyId: b.id };
-        }
-        if (Array.isArray(b.aliases)) {
-          for (const al of b.aliases) {
-            if (low.includes(al.toLowerCase())) return { sysId: sid, bodyId: b.id };
-          }
-        }
-      }
-      if (low.includes(sys.label.toLowerCase())) return { sysId: sid, bodyId: '' };
-    }
-    return { sysId: '', bodyId: '' };
+  // Smooth fly-to animation
+  let camAnim = null; // { startPos, endPos, startTarget, endTarget, t, dur }
+
+  // ---- Helpers ----
+  function getSysData(sid) {
+    return (DATA.systems && DATA.systems[sid]) || { id: sid, name: sid.toUpperCase(), label: sid, rings: [], objects: [] };
   }
 
-  function parseMemberLoc(v) {
-    if (!v) return { sysId: '', bodyId: '', sublocation: '', raw: '' };
-    const raw = (v.location || (v.crew && v.crew.location) || '').trim();
-    const jur = (v.jurisdiction || (v.crew && v.crew.jurisdiction) || '').trim();
-    const parts = raw ? raw.split(/\s*[›>\/]\s*/).filter(Boolean) : [];
-    const sysName = (v.system || parts[0] || '').trim();
-    const planetName = (v.planet || parts[1] || '').trim();
-    const sub = (v.sublocation || (parts.length > 2 ? parts.slice(2).join(' / ') : (parts.length === 1 ? parts[0] : ''))).trim();
-
-    let match = findSystemAndBody([sysName, planetName, sub, raw, jur].filter(Boolean).join(' '));
-    if (!match.sysId && sysName) {
-      const sl = sysName.toLowerCase();
-      if (SYSTEMS[sl]) match.sysId = sl;
+  function isObjectVisible(obj) {
+    if (!obj) return false;
+    switch (obj.kind) {
+      case 'star':
+      case 'planet':
+      case 'moon':
+        return true;
+      case 'gateway':
+      case 'station':
+      case 'landing_zone':
+        return layers.stations;
+      case 'lagrange':
+        return layers.lagrange;
+      case 'comm_array':
+        return layers.commArrays;
+      case 'asteroid_qt':
+      case 'outpost':
+      case 'asteroid':
+      case 'poi':
+      case 'jump_point':
+        return layers.outposts || obj.uuid === selectedUuid || obj.uuid === measureFromUuid || obj.uuid === measureToUuid;
+      default:
+        return layers.outposts;
     }
-    return {
-      sysId: match.sysId,
-      bodyId: match.bodyId,
-      sublocation: sub || planetName || '',
-      raw,
-    };
   }
 
   function getActiveCrew() {
@@ -282,38 +142,50 @@
     const list = [];
     const seenMe = new Set();
 
+    const mapOne = (name, info, shipName, isMe) => {
+      const m = MATH ? MATH.matchTelemetryLocation(DATA, LOOKUP, info) : { sysId: '', obj: null, anchorObj: null, sublocation: '' };
+      return {
+        name,
+        system: m.sysId,
+        obj: m.obj,
+        anchorObj: m.anchorObj,
+        sublocation: m.sublocation,
+        ship: m.sysId ? shipName : (onlineOnly ? 'Online' : 'Area unavailable'),
+        me: isMe,
+        unknown: !m.sysId,
+      };
+    };
+
     members.forEach((m) => {
       if (!m) return;
       const v = m.view || {};
-      const parsed = parseMemberLoc(v);
       const shipName = v.ship ? (v.ship.name || v.ship.class || 'In ship') : (v.crew && v.crew.loco ? 'On foot' : 'Area unavailable');
       if (m.me) seenMe.add(m.name);
-      list.push({
-        name: m.name || 'Pilot',
-        system: parsed.sysId,
-        body: parsed.bodyId,
-        sublocation: parsed.sublocation,
-        ship: parsed.sysId ? shipName : (onlineOnly ? 'Online' : 'Area unavailable'),
-        me: !!m.me,
-        unknown: !parsed.sysId,
-      });
+      list.push(mapOne(m.name || 'Pilot', v, shipName, !!m.me));
     });
 
-    // Include local player if not already in org roster
     const p = liveState.player;
     if (p && (p.system || p.location || p.player_name) && !seenMe.size) {
-      const parsed = parseMemberLoc(p);
-      list.unshift({
-        name: p.player_name || 'YOU',
-        system: parsed.sysId,
-        body: parsed.bodyId,
-        sublocation: parsed.sublocation,
-        ship: parsed.sysId ? 'Local telemetry' : 'Area unavailable',
-        me: true,
-        unknown: !parsed.sysId,
-      });
+      list.unshift(mapOne(p.player_name || 'YOU', p, 'Local telemetry', true));
     }
     return list;
+  }
+
+  function makeGlowTexture() {
+    if (glowTexture || !THREE) return glowTexture;
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.28, 'rgba(255,255,255,0.65)');
+    g.addColorStop(0.65, 'rgba(255,255,255,0.14)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 64);
+    glowTexture = new THREE.CanvasTexture(c);
+    return glowTexture;
   }
 
   // ---- DOM Building ----
@@ -324,22 +196,47 @@
     built = true;
     rootEl.textContent = '';
 
-    // Top bar inside Starmap
+    // Top bar
     const topbar = el('div', 'sm-topbar');
     const brand = el('div', 'sm-brand');
-    brand.appendChild(el('span', 'sm-brand-title', 'FLEET ATLAS'));
+    brand.appendChild(el('span', 'sm-brand-title', 'FLEET ATLAS 3D'));
+    brand.appendChild(el('span', 'sm-ver-pill', 'SC ' + (DATA.version || 'LIVE')));
     topbar.appendChild(brand);
 
     const sysTabs = el('div', 'sm-sys-tabs');
     sysTabs.setAttribute('role', 'tablist');
     SYSTEM_ORDER.forEach((sid) => {
-      const b = el('button', 'sm-sys-tab' + (sid === activeSystem ? ' active' : ''), SYSTEMS[sid].label);
+      const b = el('button', 'sm-sys-tab' + (sid === activeSystem ? ' active' : ''), getSysData(sid).label);
       b.type = 'button';
       b.dataset.sys = sid;
       b.addEventListener('click', () => selectSystem(sid));
       sysTabs.appendChild(b);
     });
     topbar.appendChild(sysTabs);
+
+    // Quick search box
+    const searchWrap = el('div', 'sm-search-wrap');
+    const searchInput = document.createElement('input');
+    searchInput.type = 'search';
+    searchInput.className = 'sm-search-input';
+    searchInput.placeholder = 'Jump to planet, station, LP, outpost…';
+    searchInput.setAttribute('aria-label', 'Search starmap locations');
+    searchInput.autocomplete = 'off';
+    const searchResults = el('div', 'sm-search-results');
+    searchResults.hidden = true;
+    searchInput.addEventListener('input', () => {
+      searchQuery = searchInput.value.trim();
+      renderSearchResults();
+    });
+    searchInput.addEventListener('focus', () => {
+      if (searchInput.value.trim()) renderSearchResults();
+    });
+    document.addEventListener('click', (e) => {
+      if (!searchWrap.contains(e.target)) searchResults.hidden = true;
+    });
+    searchWrap.appendChild(searchInput);
+    searchWrap.appendChild(searchResults);
+    topbar.appendChild(searchWrap);
 
     const topRight = el('div', 'sm-top-right');
     const modePill = el('span', 'sm-pill sm-mode-btn', 'LIVE');
@@ -348,13 +245,20 @@
     topRight.appendChild(shareBadge);
     topbar.appendChild(topRight);
 
-    // Main 2-column body (stage + right crew panel)
+    // Main 2-column body (3D stage + right crew panel)
     const body = el('div', 'sm-body');
-
-    // Center canvas stage
     const stage = el('div', 'sm-stage');
-    const canvas = el('canvas', 'sm-canvas');
-    stage.appendChild(canvas);
+    const canvasHost = el('div', 'sm-canvas-host');
+    const labelLayer = el('div', 'sm-labels');
+    const inspector = el('div', 'sm-inspector');
+    inspector.hidden = true;
+    const webglError = el('div', 'sm-webgl-err');
+    webglError.hidden = true;
+
+    stage.appendChild(canvasHost);
+    stage.appendChild(labelLayer);
+    stage.appendChild(inspector);
+    stage.appendChild(webglError);
 
     // Right sidebar: Crew by Location
     const right = el('aside', 'sm-right');
@@ -373,33 +277,49 @@
     // Bottom toolbar
     const foot = el('div', 'sm-foot');
     const footControls = el('div', 'sm-foot-controls');
-    const btnRotate = el('button', 'sm-foot-btn', 'Rotate (Drag)');
-    btnRotate.type = 'button';
-    btnRotate.addEventListener('click', () => {
-      cam.targetYaw += 0.45;
-      requestRender();
+
+    const mkBtn = (text, fn, cls) => {
+      const b = el('button', 'sm-foot-btn' + (cls ? ' ' + cls : ''), text);
+      b.type = 'button';
+      b.addEventListener('click', fn);
+      return b;
+    };
+    const mkToggle = (labelText, key) => {
+      const lbl = el('label', 'sm-foot-check');
+      const chk = document.createElement('input');
+      chk.type = 'checkbox';
+      chk.checked = !!layers[key];
+      chk.addEventListener('change', () => {
+        layers[key] = chk.checked;
+        rebuildSystemScene();
+        if (selectedUuid) refreshInspector();
+      });
+      lbl.appendChild(chk);
+      lbl.appendChild(el('span', '', labelText));
+      return lbl;
+    };
+
+    footControls.appendChild(mkBtn('Reset 3D', () => resetView(false)));
+    footControls.appendChild(mkBtn('Top-down', () => resetView(true)));
+    const btnClearMeasure = mkBtn('Clear ruler', () => {
+      measureFromUuid = null;
+      measureToUuid = null;
+      rebuildMeasure();
+      refreshInspector();
     });
-    const btnZoom = el('button', 'sm-foot-btn', 'Zoom (+)');
-    btnZoom.type = 'button';
-    btnZoom.addEventListener('click', () => {
-      cam.targetZoom = Math.min(2.8, cam.targetZoom * 1.25);
-      requestRender();
-    });
-    const btnReset = el('button', 'sm-foot-btn', 'Reset view');
-    btnReset.type = 'button';
-    btnReset.addEventListener('click', resetView);
-    const btnSysView = el('button', 'sm-foot-btn sm-foot-btn-active', 'System view');
-    btnSysView.type = 'button';
-    btnSysView.addEventListener('click', () => {
-      focusBodyId = null;
-      cam.targetZoom = 1.0;
-      cam.targetPanX = 0;
-      cam.targetPanY = 0;
-      refreshUI();
-    });
+    btnClearMeasure.hidden = true;
+    footControls.appendChild(btnClearMeasure);
+
+    footControls.appendChild(mkToggle('Stations', 'stations'));
+    footControls.appendChild(mkToggle('Lagrange', 'lagrange'));
+    footControls.appendChild(mkToggle('Comm Arrays', 'commArrays'));
+    footControls.appendChild(mkToggle('Outposts/Clusters', 'outposts'));
+    footControls.appendChild(mkToggle('Belts', 'belts'));
+    footControls.appendChild(mkToggle('OMs', 'oms'));
+    footControls.appendChild(mkToggle('Labels', 'labels'));
 
     const namedLabel = el('label', 'sm-foot-check');
-    const namedCheck = el('input');
+    const namedCheck = document.createElement('input');
     namedCheck.type = 'checkbox';
     namedCheck.checked = namedOnly;
     namedCheck.addEventListener('change', () => {
@@ -407,15 +327,10 @@
       refreshUI();
     });
     namedLabel.appendChild(namedCheck);
-    namedLabel.appendChild(el('span', '', 'Named location groups only'));
-
-    footControls.appendChild(btnRotate);
-    footControls.appendChild(btnZoom);
-    footControls.appendChild(btnReset);
-    footControls.appendChild(btnSysView);
+    namedLabel.appendChild(el('span', '', 'Named crew only'));
     footControls.appendChild(namedLabel);
 
-    const disclaimer = el('div', 'sm-foot-note', 'Illustrative orbits · Not to scale · Live shared crew locations');
+    const disclaimer = el('div', 'sm-foot-note', 'Game-file 3D coordinates (SC ' + (DATA.version || 'LIVE') + ') · 1 unit = 1 Gm');
     foot.appendChild(footControls);
     foot.appendChild(disclaimer);
 
@@ -424,177 +339,672 @@
     rootEl.appendChild(foot);
 
     refs = {
-      sysTabs, modePill, shareBadge,
-      canvas, stage, crewBadge, crewGroups,
-      btnSysView, disclaimer,
+      sysTabs, modePill, shareBadge, searchInput, searchResults,
+      stage, canvasHost, labelLayer, inspector, webglError,
+      crewBadge, crewGroups, btnClearMeasure, disclaimer,
     };
 
-    bindCanvasEvents(canvas);
+    initThree();
     refreshUI();
   }
 
-  function resetView() {
-    focusBodyId = null;
-    cam.targetYaw = 0;
-    cam.targetPitch = 0.44;
-    cam.targetZoom = 1.0;
-    cam.targetPanX = 0;
-    cam.targetPanY = 0;
-    refreshUI();
+  // ---- Three.js Scene Setup ----
+  function initThree() {
+    THREE = window.THREE_ATLAS;
+    if (!THREE || !THREE.WebGLRenderer) {
+      refs.webglError.hidden = false;
+      refs.webglError.textContent = '3D engine (Three.js) failed to load.';
+      return;
+    }
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: false,
+        logarithmicDepthBuffer: true,
+        powerPreference: 'high-performance',
+      });
+    } catch (err) {
+      refs.webglError.hidden = false;
+      refs.webglError.textContent = 'WebGL unavailable: ' + (err && err.message ? err.message : 'context failed');
+      return;
+    }
+
+    renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    renderer.setClearColor(0x05090f, 1);
+    refs.canvasHost.appendChild(renderer.domElement);
+
+    scene = new THREE.Scene();
+    camera = new THREE.PerspectiveCamera(46, 1.5, 0.0002, 1200);
+    camera.position.set(0, 65, 65);
+
+    controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.09;
+    controls.minDistance = 0.0025;
+    controls.maxDistance = 350;
+    controls.maxPolarAngle = Math.PI * 0.96;
+
+    raycaster = new THREE.Raycaster();
+    pointerNdc = new THREE.Vector2();
+
+    // Subtle ambient + directional star light
+    scene.add(new THREE.AmbientLight(0x88a8c8, 0.55));
+    const starLight = new THREE.PointLight(0xfff1d6, 2.4, 0, 0);
+    starLight.position.set(0, 0, 0);
+    scene.add(starLight);
+
+    // Background distant starfield
+    const starCount = 1200;
+    const starPos = new Float32Array(starCount * 3);
+    let seed = 4242;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let i = 0; i < starCount; i++) {
+      const u = rnd() * 2 - 1;
+      const theta = rnd() * Math.PI * 2;
+      const rad = 260 + rnd() * 220;
+      const sq = Math.sqrt(1 - u * u);
+      starPos[i * 3] = rad * sq * Math.cos(theta);
+      starPos[i * 3 + 1] = rad * u;
+      starPos[i * 3 + 2] = rad * sq * Math.sin(theta);
+    }
+    const starGeo = new THREE.BufferGeometry();
+    starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xcbe2ff, size: 0.9, sizeAttenuation: true, transparent: true, opacity: 0.65 });
+    scene.add(new THREE.Points(starGeo, starMat));
+
+    sysGroup = new THREE.Group();
+    measureGroup = new THREE.Group();
+    omGroup = new THREE.Group();
+    crewGroup = new THREE.Group();
+    scene.add(sysGroup);
+    scene.add(measureGroup);
+    scene.add(omGroup);
+    scene.add(crewGroup);
+
+    bindStagePointerEvents(renderer.domElement);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObs = new ResizeObserver(() => resizeRenderer());
+      resizeObs.observe(refs.stage);
+    }
+    window.addEventListener('resize', resizeRenderer);
+    resizeRenderer();
+    rebuildSystemScene();
+    resetView(false, true);
+  }
+
+  function resizeRenderer() {
+    if (!renderer || !camera || !refs.stage) return;
+    const rect = refs.stage.getBoundingClientRect();
+    const w = Math.max(240, Math.floor(rect.width));
+    const h = Math.max(200, Math.floor(rect.height));
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+
+  function clearGroup(group) {
+    if (!group) return;
+    while (group.children.length) {
+      const child = group.children[0];
+      group.remove(child);
+      if (child.geometry) child.geometry.dispose();
+      if (child.material) {
+        if (Array.isArray(child.material)) child.material.forEach((m) => m.dispose());
+        else child.material.dispose();
+      }
+    }
+  }
+
+  function getSystemExtentGm(sid) {
+    const sys = getSysData(sid);
+    let maxR = 45;
+    (sys.objects || []).forEach((o) => {
+      if (!isObjectVisible(o)) return;
+      const r = Math.hypot(o.x, o.y) * MATH.SC_TO_GM;
+      if (r > maxR && r < 200) maxR = r;
+    });
+    return Math.ceil(maxR / 10) * 10 + 10;
+  }
+
+  function rebuildSystemScene() {
+    if (!scene || !THREE || !MATH) return;
+    clearGroup(sysGroup);
+    pickMeshes = [];
+    markerVisuals = [];
+
+    const sys = getSysData(activeSystem);
+    const extent = getSystemExtentGm(activeSystem);
+
+    // 1. Polar radar grid on ecliptic plane (10 Gm concentric rings + 30 deg spokes)
+    const gridMat = new THREE.LineBasicMaterial({ color: 0x1d3147, transparent: true, opacity: 0.45 });
+    for (let r = 10; r <= extent; r += 10) {
+      const pts = [];
+      const segs = 96;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+      }
+      const g = new THREE.BufferGeometry().setFromPoints(pts);
+      sysGroup.add(new THREE.Line(g, gridMat));
+    }
+    for (let deg = 0; deg < 360; deg += 30) {
+      const a = (deg * Math.PI) / 180;
+      const g = new THREE.BufferGeometry().setFromPoints([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(Math.cos(a) * extent, 0, Math.sin(a) * extent),
+      ]);
+      sysGroup.add(new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x162638, transparent: true, opacity: 0.35 })));
+    }
+
+    // 2. Asteroid belts / rings (Aaron Halo, Yela Ring, Glaciem Ring, Keeger Belt)
+    if (layers.belts && Array.isArray(sys.rings)) {
+      const byUuid = new Map((sys.objects || []).map((o) => [o.uuid, o]));
+      sys.rings.forEach((ring) => {
+        const parent = ring.parent_uuid ? byUuid.get(ring.parent_uuid) : null;
+        const center = parent ? MATH.toSceneCoords(parent.x, parent.y, parent.z) : { x: 0, y: 0, z: 0 };
+        const innerGm = (ring.inner || 0) * MATH.SC_TO_GM;
+        const outerGm = (ring.outer || 0) * MATH.SC_TO_GM;
+        const depthGm = Math.max((ring.depth || 0) * MATH.SC_TO_GM, (outerGm - innerGm) * 0.05);
+        if (!(outerGm > innerGm)) return;
+
+        const count = innerGm > 1 ? 1600 : 500;
+        const posArr = new Float32Array(count * 3);
+        let s = 7331;
+        const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+        for (let i = 0; i < count; i++) {
+          const rad = innerGm + rnd() * (outerGm - innerGm);
+          const ang = rnd() * Math.PI * 2;
+          const dy = (rnd() - 0.5) * depthGm;
+          posArr[i * 3] = center.x + Math.cos(ang) * rad;
+          posArr[i * 3 + 1] = center.y + dy;
+          posArr[i * 3 + 2] = center.z + Math.sin(ang) * rad;
+        }
+        const bGeo = new THREE.BufferGeometry();
+        bGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+        const bMat = new THREE.PointsMaterial({
+          color: 0x9ec4e6,
+          size: innerGm > 1 ? 0.22 : 0.002,
+          sizeAttenuation: true,
+          transparent: true,
+          opacity: 0.48,
+        });
+        sysGroup.add(new THREE.Points(bGeo, bMat));
+      });
+    }
+
+    // 3. Objects + planetary orbit rings + vertical Z-stems
+    const tex = makeGlowTexture();
+    const orbitMat = new THREE.LineBasicMaterial({ color: 0x3b658c, transparent: true, opacity: 0.36 });
+    const stemMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.35 });
+    const sphereGeo = new THREE.SphereGeometry(1, 20, 16);
+
+    (sys.objects || []).forEach((obj) => {
+      if (!isObjectVisible(obj)) return;
+      const sc = MATH.toSceneCoords(obj.x, obj.y, obj.z);
+      const km = KIND_META[obj.kind] || KIND_META.other;
+      const lowName = obj.name.toLowerCase();
+      const hex = BODY_COLORS[lowName] || km.hex;
+
+      // Planet orbital circle around star
+      if (obj.kind === 'planet') {
+        const orbitR = Math.hypot(sc.x, sc.z);
+        if (orbitR > 0.1) {
+          const pts = [];
+          const segs = 128;
+          for (let i = 0; i <= segs; i++) {
+            const a = (i / segs) * Math.PI * 2;
+            pts.push(new THREE.Vector3(Math.cos(a) * orbitR, 0, Math.sin(a) * orbitR));
+          }
+          sysGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), orbitMat));
+        }
+      }
+
+      // Vertical Z-stem for objects significantly above/below the ecliptic plane (> 30,000 km)
+      if (Math.abs(sc.y) > 0.03) {
+        const stemGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(sc.x, 0, sc.z),
+          new THREE.Vector3(sc.x, sc.y, sc.z),
+        ]);
+        sysGroup.add(new THREE.Line(stemGeo, stemMat));
+      }
+
+      // True-scale sphere for Star / Planet / Moon (plus adaptive tactical marker)
+      const trueRadiusGm = (obj.size && obj.size > 0) ? obj.size * MATH.SC_TO_GM : 0;
+      let coreMesh = null;
+      if (obj.kind === 'star' || obj.kind === 'planet' || obj.kind === 'moon') {
+        const mat = obj.kind === 'star'
+          ? new THREE.MeshBasicMaterial({ color: hex })
+          : new THREE.MeshStandardMaterial({ color: hex, roughness: 0.78, metalness: 0.08 });
+        coreMesh = new THREE.Mesh(sphereGeo, mat);
+        coreMesh.position.set(sc.x, sc.y, sc.z);
+        const rInit = Math.max(trueRadiusGm, km.size * 0.3);
+        coreMesh.scale.setScalar(rInit);
+        coreMesh.userData = { uuid: obj.uuid, obj };
+        sysGroup.add(coreMesh);
+        pickMeshes.push(coreMesh);
+      } else {
+        const mat = new THREE.MeshBasicMaterial({ color: hex });
+        coreMesh = new THREE.Mesh(sphereGeo, mat);
+        coreMesh.position.set(sc.x, sc.y, sc.z);
+        coreMesh.scale.setScalar(km.size * 0.16);
+        coreMesh.userData = { uuid: obj.uuid, obj };
+        sysGroup.add(coreMesh);
+        pickMeshes.push(coreMesh);
+      }
+
+      // Subtle glow sprite for stars, planets, gateways, stations
+      let haloSprite = null;
+      if (tex && ['star', 'planet', 'gateway', 'station'].includes(obj.kind)) {
+        const spMat = new THREE.SpriteMaterial({
+          map: tex,
+          color: hex,
+          transparent: true,
+          opacity: obj.kind === 'star' ? 0.9 : 0.42,
+          depthWrite: false,
+        });
+        haloSprite = new THREE.Sprite(spMat);
+        haloSprite.position.set(sc.x, sc.y, sc.z);
+        sysGroup.add(haloSprite);
+      }
+
+      markerVisuals.push({
+        obj,
+        coreMesh,
+        haloSprite,
+        scenePos: new THREE.Vector3(sc.x, sc.y, sc.z),
+        trueRadiusGm,
+        baseSize: km.size,
+      });
+    });
+
+    rebuildOMMarkers();
+    rebuildMeasure();
+    rebuildCrewBeacons();
+  }
+
+  function rebuildOMMarkers() {
+    clearGroup(omGroup);
+    if (!scene || !THREE || !MATH || !layers.oms || !selectedUuid) return;
+    const sys = getSysData(activeSystem);
+    const body = (sys.objects || []).find((o) => o.uuid === selectedUuid);
+    if (!body || !body.om || !(body.size > 0)) return;
+
+    const oms = MATH.computeProceduralOMs(body);
+    const center = MATH.toSceneCoords(body.x, body.y, body.z);
+    const rGm = ((body.size * ((body.qt && body.qt.sub) || 1.5)) * MATH.SC_TO_GM);
+
+    // Three equatorial/meridian orbital rings for OM context
+    const ringMat = new THREE.LineBasicMaterial({ color: 0x5ee2ff, transparent: true, opacity: 0.25 });
+    const mkCircle = (axis) => {
+      const pts = [];
+      for (let i = 0; i <= 64; i++) {
+        const a = (i / 64) * Math.PI * 2;
+        if (axis === 'xz') pts.push(new THREE.Vector3(center.x + Math.cos(a) * rGm, center.y, center.z + Math.sin(a) * rGm));
+        else pts.push(new THREE.Vector3(center.x + Math.cos(a) * rGm, center.y + Math.sin(a) * rGm, center.z));
+      }
+      omGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), ringMat));
+    };
+    mkCircle('xz');
+    mkCircle('xy');
+
+    const omGeo = new THREE.OctahedronGeometry(Math.max(rGm * 0.045, 0.00018), 0);
+    const omMat = new THREE.MeshBasicMaterial({ color: 0x5ee2ff });
+    oms.forEach((om) => {
+      const p = MATH.toSceneCoords(om.x, om.y, om.z);
+      const m = new THREE.Mesh(omGeo, omMat);
+      m.position.set(p.x, p.y, p.z);
+      omGroup.add(m);
+    });
+  }
+
+  function rebuildMeasure() {
+    clearGroup(measureGroup);
+    if (refs.btnClearMeasure) {
+      refs.btnClearMeasure.hidden = !measureFromUuid && !measureToUuid;
+    }
+    if (!scene || !THREE || !MATH || !measureFromUuid || !measureToUuid) return;
+    const sys = getSysData(activeSystem);
+    const a = (sys.objects || []).find((o) => o.uuid === measureFromUuid);
+    const b = (sys.objects || []).find((o) => o.uuid === measureToUuid);
+    if (!a || !b) return;
+
+    const pa = MATH.toSceneCoords(a.x, a.y, a.z);
+    const pb = MATH.toSceneCoords(b.x, b.y, b.z);
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(pa.x, pa.y, pa.z),
+      new THREE.Vector3(pb.x, pb.y, pb.z),
+    ]);
+    const mat = new THREE.LineBasicMaterial({ color: 0xf0b849, transparent: true, opacity: 0.92 });
+    measureGroup.add(new THREE.Line(geo, mat));
+  }
+
+  function rebuildCrewBeacons() {
+    clearGroup(crewGroup);
+    if (!scene || !THREE || !MATH) return;
+    const crew = getActiveCrew();
+    const seen = new Set();
+    crew.forEach((c) => {
+      if (c.system !== activeSystem) return;
+      const target = c.obj || c.anchorObj;
+      if (!target || seen.has(target.uuid)) return;
+      seen.add(target.uuid);
+      const p = MATH.toSceneCoords(target.x, target.y, target.z);
+      const ringGeo = new THREE.RingGeometry(0.45, 0.58, 32);
+      ringGeo.rotateX(-Math.PI / 2);
+      const ringMat = new THREE.MeshBasicMaterial({
+        color: c.me ? 0xf0b849 : 0x3ddc84,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.85,
+      });
+      const mesh = new THREE.Mesh(ringGeo, ringMat);
+      mesh.position.set(p.x, p.y, p.z);
+      mesh.userData = { targetPos: new THREE.Vector3(p.x, p.y, p.z), isBeacon: true };
+      crewGroup.add(mesh);
+    });
+  }
+
+  // ---- Pointer / Picking ----
+  function bindStagePointerEvents(domEl) {
+    let downPos = null;
+    domEl.addEventListener('pointerdown', (e) => {
+      downPos = { x: e.clientX, y: e.clientY };
+      camAnim = null;
+    });
+    domEl.addEventListener('pointermove', (e) => {
+      if (!raycaster || !camera || !pickMeshes.length) return;
+      const rect = domEl.getBoundingClientRect();
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(pickMeshes, false);
+      const hitUuid = hits.length && hits[0].object.userData ? hits[0].object.userData.uuid : null;
+      if (hitUuid !== hoverUuid) {
+        hoverUuid = hitUuid;
+        domEl.style.cursor = hitUuid ? 'pointer' : 'grab';
+      }
+    });
+    domEl.addEventListener('pointerup', (e) => {
+      if (!downPos) return;
+      const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 5;
+      downPos = null;
+      if (moved || e.button !== 0) return;
+      if (!raycaster || !camera || !pickMeshes.length) return;
+      const rect = domEl.getBoundingClientRect();
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(pickMeshes, false);
+      if (hits.length && hits[0].object.userData && hits[0].object.userData.obj) {
+        selectObject(hits[0].object.userData.obj, true);
+      }
+    });
+  }
+
+  // ---- Navigation & Focus ----
+  function resetView(topDown, instant) {
+    if (!camera || !controls) return;
+    selectedUuid = null;
+    rebuildOMMarkers();
+    refreshInspector();
+
+    const ext = getSystemExtentGm(activeSystem);
+    const endTarget = new THREE.Vector3(0, 0, 0);
+    const endPos = topDown
+      ? new THREE.Vector3(0, ext * 1.45, 0.01)
+      : new THREE.Vector3(0, ext * 0.92, ext * 0.98);
+
+    if (instant) {
+      controls.target.copy(endTarget);
+      camera.position.copy(endPos);
+      controls.update();
+    } else {
+      flyTo(endTarget, endPos);
+    }
+  }
+
+  function flyTo(endTarget, endPos) {
+    if (!camera || !controls) return;
+    camAnim = {
+      startPos: camera.position.clone(),
+      endPos: endPos.clone(),
+      startTarget: controls.target.clone(),
+      endTarget: endTarget.clone(),
+      t: 0,
+      dur: 0.45,
+    };
+  }
+
+  function selectObject(obj, focusCamera) {
+    if (!obj) return;
+    if (measureFromUuid && !measureToUuid && obj.uuid !== measureFromUuid) {
+      measureToUuid = obj.uuid;
+      rebuildMeasure();
+    }
+    selectedUuid = obj.uuid;
+    rebuildOMMarkers();
+    refreshInspector();
+
+    if (focusCamera && MATH && THREE && camera && controls) {
+      const p = MATH.toSceneCoords(obj.x, obj.y, obj.z);
+      const target = new THREE.Vector3(p.x, p.y, p.z);
+      // Frame closer for moons/stations/planets based on real size or context
+      let dist = 4.5;
+      if (obj.kind === 'star') dist = getSystemExtentGm(activeSystem) * 0.9;
+      else if (obj.kind === 'planet') dist = Math.max(0.06, ((obj.size || 1e6) * MATH.SC_TO_GM) * 90);
+      else if (obj.kind === 'moon') dist = Math.max(0.02, ((obj.size || 3e5) * MATH.SC_TO_GM) * 55);
+      else if (obj.kind === 'landing_zone' || obj.kind === 'outpost') dist = 0.03;
+      else if (obj.kind === 'station' || obj.kind === 'gateway' || obj.kind === 'lagrange') dist = 1.6;
+      const offset = new THREE.Vector3(dist * 0.55, dist * 0.65, dist * 0.85);
+      flyTo(target, target.clone().add(offset));
+    }
   }
 
   function selectSystem(sid) {
-    if (!SYSTEMS[sid]) return;
+    if (!DATA.systems || !DATA.systems[sid]) return;
     activeSystem = sid;
-    focusBodyId = null;
-    cam.targetZoom = 1.0;
-    cam.targetPanX = 0;
-    cam.targetPanY = 0;
+    selectedUuid = null;
+    measureFromUuid = null;
+    measureToUuid = null;
+    rebuildSystemScene();
+    resetView(false, false);
     refreshUI();
   }
 
-  function focusBody(bodyId) {
-    focusBodyId = focusBodyId === bodyId ? null : bodyId;
-    if (focusBodyId) {
-      cam.targetZoom = Math.max(cam.targetZoom, 1.45);
-    } else {
-      cam.targetZoom = 1.0;
-      cam.targetPanX = 0;
-      cam.targetPanY = 0;
+  // ---- Search ----
+  function renderSearchResults() {
+    if (!refs.searchResults) return;
+    const q = searchQuery.toLowerCase();
+    refs.searchResults.textContent = '';
+    if (!q) {
+      refs.searchResults.hidden = true;
+      return;
     }
-    refreshUI();
-  }
-
-  function bindCanvasEvents(canvas) {
-    canvas.addEventListener('mousedown', (e) => {
-      dragging = true;
-      dragStart = { x: e.clientX, y: e.clientY, yaw: cam.targetYaw, pitch: cam.targetPitch, moved: false };
-    });
-    window.addEventListener('mousemove', (e) => {
-      if (dragging) {
-        const dx = e.clientX - dragStart.x;
-        const dy = e.clientY - dragStart.y;
-        if (Math.abs(dx) > 3 || Math.abs(dy) > 3) dragStart.moved = true;
-        cam.targetYaw = dragStart.yaw + dx * 0.0065;
-        cam.targetPitch = Math.max(0.14, Math.min(1.15, dragStart.pitch + dy * 0.0055));
-        requestRender();
-        return;
-      }
-      if (!isOpen) return;
-      const rect = canvas.getBoundingClientRect();
-      const mx = e.clientX - rect.left;
-      const my = e.clientY - rect.top;
-      let hit = null;
-      for (const pb of projectedBodies) {
-        const dist = Math.hypot(mx - pb.x, my - pb.y);
-        if (dist <= Math.max(16, pb.r + 8)) {
-          hit = pb.id;
-          break;
+    const hits = [];
+    SYSTEM_ORDER.forEach((sid) => {
+      const sys = getSysData(sid);
+      (sys.objects || []).forEach((o) => {
+        if (o.name.toLowerCase().includes(q)) {
+          hits.push({ sid, sysLabel: sys.label, obj: o, sameSys: sid === activeSystem });
         }
-      }
-      if (hit !== hoverBodyId) {
-        hoverBodyId = hit;
-        canvas.style.cursor = hit ? 'pointer' : 'grab';
-        requestRender();
-      }
+      });
     });
-    window.addEventListener('mouseup', (e) => {
-      if (!dragging) return;
-      const wasMoved = dragStart.moved;
-      dragging = false;
-      if (!wasMoved) {
-        const rect = canvas.getBoundingClientRect();
-        const mx = e.clientX - rect.left;
-        const my = e.clientY - rect.top;
-        let hitBody = null;
-        for (const pb of projectedBodies) {
-          if (Math.hypot(mx - pb.x, my - pb.y) <= Math.max(16, pb.r + 8)) {
-            hitBody = pb.id;
-            break;
+    hits.sort((a, b) => (b.sameSys - a.sameSys) || a.obj.name.localeCompare(b.obj.name));
+    const top = hits.slice(0, 18);
+    if (!top.length) {
+      refs.searchResults.appendChild(el('div', 'sm-search-empty', 'No matching locations.'));
+    } else {
+      top.forEach((h) => {
+        const km = KIND_META[h.obj.kind] || KIND_META.other;
+        const row = el('button', 'sm-search-item');
+        row.type = 'button';
+        row.appendChild(el('span', 'sm-search-name', h.obj.name));
+        row.appendChild(el('span', 'sm-search-meta', h.sysLabel + ' · ' + km.label));
+        row.addEventListener('click', () => {
+          refs.searchResults.hidden = true;
+          refs.searchInput.value = h.obj.name;
+          if (h.sid !== activeSystem) {
+            activeSystem = h.sid;
+            rebuildSystemScene();
+            refreshUI();
           }
-        }
-        if (hitBody) {
-          focusBody(hitBody);
-        } else if (focusBodyId || cam.targetZoom > 1.01) {
-          focusBodyId = null;
-          cam.targetZoom = 1.0;
-          cam.targetPanX = 0;
-          cam.targetPanY = 0;
-          refreshUI();
-        }
-      }
-    });
-    canvas.addEventListener('wheel', (e) => {
-      e.preventDefault();
-      const factor = e.deltaY < 0 ? 1.12 : 0.89;
-      cam.targetZoom = Math.max(0.55, Math.min(2.8, cam.targetZoom * factor));
-      requestRender();
-    }, { passive: false });
-    window.addEventListener('resize', () => {
-      if (isOpen) requestRender();
-    });
+          // Ensure selected object is rendered even if its layer was hidden
+          if (!isObjectVisible(h.obj)) {
+            selectedUuid = h.obj.uuid;
+            rebuildSystemScene();
+          }
+          selectObject(h.obj, true);
+        });
+        refs.searchResults.appendChild(row);
+      });
+    }
+    refs.searchResults.hidden = false;
   }
 
-  // ---- Refresh Sidebar & Header DOM ----
+  // ---- Inspector Card ----
+  function refreshInspector() {
+    if (!refs.inspector) return;
+    refs.inspector.textContent = '';
+    if (!selectedUuid) {
+      refs.inspector.hidden = true;
+      return;
+    }
+    const sys = getSysData(activeSystem);
+    const obj = (sys.objects || []).find((o) => o.uuid === selectedUuid);
+    if (!obj) {
+      refs.inspector.hidden = true;
+      return;
+    }
+    refs.inspector.hidden = false;
+    const km = KIND_META[obj.kind] || KIND_META.other;
+
+    const head = el('div', 'sm-insp-head');
+    const titleWrap = el('div', 'sm-insp-title-wrap');
+    titleWrap.appendChild(el('div', 'sm-insp-kind', sys.label + ' · ' + km.label));
+    titleWrap.appendChild(el('div', 'sm-insp-name', obj.name));
+    head.appendChild(titleWrap);
+    const closeBtn = el('button', 'sm-insp-close', '×');
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', 'Close details');
+    closeBtn.addEventListener('click', () => {
+      selectedUuid = null;
+      rebuildOMMarkers();
+      refreshInspector();
+    });
+    head.appendChild(closeBtn);
+    refs.inspector.appendChild(head);
+
+    const grid = el('div', 'sm-insp-grid');
+    const addStat = (k, v) => {
+      const row = el('div', 'sm-insp-row');
+      row.appendChild(el('span', 'sm-insp-k', k));
+      row.appendChild(el('span', 'sm-insp-v', v));
+      grid.appendChild(row);
+    };
+    const starDist = Math.hypot(obj.x, obj.y, obj.z);
+    if (obj.kind !== 'star') addStat('From Star', MATH.formatDistance(starDist));
+    addStat('Z Offset', (obj.z >= 0 ? '+' : '−') + MATH.formatDistance(Math.abs(obj.z)));
+    addStat('XYZ (km)', [Math.round(obj.x / 1000), Math.round(obj.y / 1000), Math.round(obj.z / 1000)].map((n) => n.toLocaleString()).join(', '));
+    if (obj.size) addStat('Radius', MATH.formatDistance(obj.size));
+    if (obj.qt && obj.qt.ar) addStat('QT Arrival', MATH.formatDistance(obj.qt.ar));
+    if (obj.jur) addStat('Jurisdiction', obj.jur);
+    if (obj.om && obj.size) {
+      const omDist = obj.size * ((obj.qt && obj.qt.sub) || 1.5);
+      addStat('OM Orbit (1–6)', MATH.formatDistance(omDist) + ' from center');
+    }
+    refs.inspector.appendChild(grid);
+
+    // Distance ruler readout
+    if (measureFromUuid) {
+      const fromObj = (sys.objects || []).find((o) => o.uuid === measureFromUuid);
+      const toObj = measureToUuid ? (sys.objects || []).find((o) => o.uuid === measureToUuid) : null;
+      const ruler = el('div', 'sm-insp-ruler');
+      if (fromObj && toObj) {
+        const dMeters = MATH.distanceMeters(fromObj, toObj);
+        ruler.textContent = fromObj.name + ' → ' + toObj.name + ': ' + MATH.formatDistance(dMeters);
+      } else if (fromObj) {
+        ruler.textContent = 'Measuring from ' + fromObj.name + ' — click another object…';
+      }
+      refs.inspector.appendChild(ruler);
+    }
+
+    const actions = el('div', 'sm-insp-actions');
+    const btnFocus = el('button', 'sm-foot-btn', 'Zoom to body');
+    btnFocus.type = 'button';
+    btnFocus.addEventListener('click', () => selectObject(obj, true));
+    actions.appendChild(btnFocus);
+
+    const btnMeasure = el('button', 'sm-foot-btn', measureFromUuid === obj.uuid ? 'Measuring…' : 'Measure distance');
+    btnMeasure.type = 'button';
+    btnMeasure.addEventListener('click', () => {
+      measureFromUuid = obj.uuid;
+      measureToUuid = null;
+      rebuildMeasure();
+      refreshInspector();
+    });
+    actions.appendChild(btnMeasure);
+    refs.inspector.appendChild(actions);
+  }
+
+  // ---- Sidebar & Header Refresh ----
   function refreshUI() {
     if (!built) return;
     const crew = getActiveCrew();
-    const sys = SYSTEMS[activeSystem];
+    const sys = getSysData(activeSystem);
 
-    // System counts
-    const sysCounts = { stanton: 0, nyx: 0, pyro: 0 };
-    let unknownCount = 0;
+    const sysCounts = {};
+    SYSTEM_ORDER.forEach((sid) => { sysCounts[sid] = 0; });
     crew.forEach((c) => {
-      if (c.unknown || !c.system) unknownCount++;
-      else if (sysCounts[c.system] !== undefined) sysCounts[c.system]++;
+      if (!c.unknown && c.system && sysCounts[c.system] !== undefined) sysCounts[c.system]++;
     });
 
-    // Top tabs (with crew count badges)
     refs.sysTabs.querySelectorAll('.sm-sys-tab').forEach((b) => {
       const sid = b.dataset.sys;
       const cnt = sysCounts[sid] || 0;
       b.classList.toggle('active', sid === activeSystem);
-      b.textContent = cnt > 0 ? `${SYSTEMS[sid].label} (${cnt})` : SYSTEMS[sid].label;
+      b.textContent = cnt > 0 ? getSysData(sid).label + ' (' + cnt + ')' : getSysData(sid).label;
     });
 
-    // Mode & sharing pills
     refs.modePill.textContent = 'LIVE';
     const sharingOn = !liveState.onlineOnlyMode && !!(liveState.prefs && liveState.prefs.share_location);
     refs.shareBadge.textContent = sharingOn ? 'CREW SHARING ON' : 'CREW SHARING OFF';
     refs.shareBadge.classList.toggle('on', sharingOn);
-
     refs.crewBadge.textContent = 'LIVE';
-    refs.btnSysView.classList.toggle('sm-foot-btn-active', !focusBodyId);
-    refs.disclaimer.textContent = 'Illustrative orbits · Not to scale · Live shared crew locations';
 
-    // Right: Crew grouped by location
     refs.crewGroups.textContent = '';
     const groups = new Map();
     crew.forEach((c) => {
       if (c.unknown || !c.system) {
         if (namedOnly) return;
-        const key = 'UNKNOWN AREA';
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push(c);
+        if (!groups.has('UNKNOWN AREA')) groups.set('UNKNOWN AREA', []);
+        groups.get('UNKNOWN AREA').push(c);
         return;
       }
       if (c.system !== activeSystem) return;
-      const bodyObj = sys.bodies.find((b) => b.id === c.body);
-      const bName = bodyObj ? bodyObj.name.toUpperCase() : sys.name;
+      const anchor = c.anchorObj || c.obj;
+      const bName = anchor ? anchor.name.toUpperCase() : sys.name;
       const subName = c.sublocation ? c.sublocation.toUpperCase() : '';
       const key = subName && subName !== bName ? (bName + ' / ' + subName) : bName;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(c);
+      if (!groups.has(key)) groups.set(key, { title: key, target: c.obj || c.anchorObj, members: [] });
+      groups.get(key).members.push(c);
     });
 
     if (!groups.size) {
       refs.crewGroups.appendChild(el('div', 'sm-crew-empty', 'No crew currently tracked in ' + sys.label + '.'));
     } else {
-      groups.forEach((members, title) => {
+      groups.forEach((g) => {
+        const members = Array.isArray(g) ? g : g.members;
+        const title = Array.isArray(g) ? 'UNKNOWN AREA' : g.title;
+        const targetObj = Array.isArray(g) ? null : g.target;
         const card = el('div', 'sm-crew-card');
-        const head = el('div', 'sm-crew-card-h');
+        const head = el('div', 'sm-crew-card-h' + (targetObj ? ' clickable' : ''));
         head.appendChild(el('span', '', title));
         head.appendChild(el('span', 'sm-crew-card-cnt', String(members.length)));
+        if (targetObj) {
+          head.title = 'Focus ' + targetObj.name;
+          head.addEventListener('click', () => selectObject(targetObj, true));
+        }
         card.appendChild(head);
         members.forEach((m) => {
           const row = el('div', 'sm-crew-row' + (m.me ? ' me' : ''));
@@ -610,389 +1020,192 @@
       });
     }
 
-    requestRender();
+    rebuildCrewBeacons();
   }
 
-  // ---- 2.5D/3D Canvas Render Loop ----
-  function project3D(wx, wy, wz, cx, cy, scale) {
-    const cosY = Math.cos(cam.yaw), sinY = Math.sin(cam.yaw);
-    const rx = wx * cosY - wz * sinY;
-    const rz = wx * sinY + wz * cosY;
-    const cosP = Math.cos(cam.pitch), sinP = Math.sin(cam.pitch);
-    const ry = wy * cosP - rz * sinP;
-    const rz2 = wy * sinP + rz * cosP;
-    const persp = 1 / (1 + rz2 * 0.00075);
-    return {
-      x: cx + rx * scale * persp,
-      y: cy + ry * scale * persp,
-      z: rz2,
-      scale: persp,
-    };
-  }
+  // ---- 3D Render Loop & Projected HTML Labels ----
+  let lastFrameMs = 0;
+  const _projVec = null;
 
-  function drawPlanet(ctx, x, y, r, body, starX, starY) {
-    ctx.save();
-    // Subtle atmospheric rim
-    ctx.beginPath();
-    ctx.arc(x, y, r * 1.18, 0, Math.PI * 2);
-    ctx.fillStyle = body.rim;
-    ctx.globalAlpha = 0.25;
-    ctx.fill();
-    ctx.globalAlpha = 1;
-
-    // Sphere body clipped
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.clip();
-
-    // Directional lighting from star
-    const dx = starX - x, dy = starY - y;
-    const len = Math.hypot(dx, dy) || 1;
-    const lx = x + (dx / len) * r * 0.45;
-    const ly = y + (dy / len) * r * 0.45;
-    const grad = ctx.createRadialGradient(lx, ly, r * 0.1, x, y, r * 1.15);
-    grad.addColorStop(0, body.color);
-    grad.addColorStop(0.75, body.color);
-    grad.addColorStop(1, body.dark);
-    ctx.fillStyle = grad;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-
-    // Style details
-    if (body.style === 'gas') {
-      ctx.fillStyle = 'rgba(255, 240, 220, 0.18)';
-      for (let i = -2; i <= 2; i++) {
-        ctx.fillRect(x - r, y + i * (r * 0.34), r * 2, r * 0.14);
-      }
-    } else if (body.style === 'city') {
-      ctx.fillStyle = 'rgba(255, 180, 90, 0.55)';
-      for (let i = 0; i < 9; i++) {
-        const ax = x + Math.sin(i * 2.1) * r * 0.55;
-        const ay = y + Math.cos(i * 1.7) * r * 0.55;
-        ctx.fillRect(ax, ay, 1.4, 1.4);
-      }
-    } else if (body.style === 'ice') {
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
-      ctx.beginPath();
-      ctx.arc(lx, ly, r * 0.4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Shadow terminator
-    const sgrad = ctx.createRadialGradient(lx, ly, r * 0.3, x - (dx / len) * r * 0.5, y - (dy / len) * r * 0.5, r * 1.4);
-    sgrad.addColorStop(0, 'rgba(0,0,0,0)');
-    sgrad.addColorStop(1, 'rgba(2, 6, 12, 0.72)');
-    ctx.fillStyle = sgrad;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-    ctx.restore();
-  }
-
-  function renderFrame() {
+  function renderFrame(nowMs) {
     rafId = 0;
-    if (!isOpen || !refs.canvas) return;
-    const canvas = refs.canvas;
+    if (!isOpen || !renderer || !scene || !camera) return;
+
+    const dt = lastFrameMs ? Math.min(0.05, (nowMs - lastFrameMs) / 1000) : 0.016;
+    lastFrameMs = nowMs;
+
+    // Smooth camera fly-to interpolation
+    if (camAnim) {
+      camAnim.t += dt / camAnim.dur;
+      const k = camAnim.t >= 1 ? 1 : 1 - Math.pow(1 - camAnim.t, 3);
+      controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, k);
+      camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, k);
+      if (camAnim.t >= 1) camAnim = null;
+    }
+
+    controls.update();
+
+    // Keep markers readable across massive Gm-to-km zoom ranges
+    const camPos = camera.position;
+    markerVisuals.forEach((mv) => {
+      const dist = camPos.distanceTo(mv.scenePos);
+      const km = KIND_META[mv.obj.kind] || KIND_META.other;
+      if (mv.obj.kind === 'star' || mv.obj.kind === 'planet' || mv.obj.kind === 'moon') {
+        const minScreenR = dist * 0.0065 * km.size;
+        const r = Math.max(mv.trueRadiusGm, minScreenR);
+        mv.coreMesh.scale.setScalar(r);
+        if (mv.haloSprite) mv.haloSprite.scale.setScalar(r * (mv.obj.kind === 'star' ? 5.2 : 2.9));
+      } else {
+        const s = Math.max(0.0005, dist * 0.0045 * km.size);
+        mv.coreMesh.scale.setScalar(s);
+        if (mv.haloSprite) mv.haloSprite.scale.setScalar(s * 4.2);
+      }
+    });
+
+    // Scale crew beacons subtly with camera distance
+    crewGroup.children.forEach((b) => {
+      if (b.userData && b.userData.targetPos) {
+        const dist = camPos.distanceTo(b.userData.targetPos);
+        b.scale.setScalar(Math.max(0.002, dist * 0.018));
+      }
+    });
+
+    renderer.render(scene, camera);
+    updateProjectedLabels();
+
+    if (isOpen) {
+      rafId = window.requestAnimationFrame(renderFrame);
+    }
+  }
+
+  function updateProjectedLabels() {
+    if (!refs.labelLayer || !camera || !THREE || !refs.stage) return;
+    if (!layers.labels) {
+      refs.labelLayer.textContent = '';
+      return;
+    }
     const rect = refs.stage.getBoundingClientRect();
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
-    const w = Math.max(300, Math.floor(rect.width));
-    const h = Math.max(240, Math.floor(rect.height));
-    if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
-      canvas.width = Math.floor(w * dpr);
-      canvas.height = Math.floor(h * dpr);
-    }
+    const w = rect.width;
+    const h = rect.height;
+    if (w < 10 || h < 10) return;
 
-    // Smooth camera interpolation
-    cam.yaw += (cam.targetYaw - cam.yaw) * 0.18;
-    cam.pitch += (cam.targetPitch - cam.pitch) * 0.18;
-    cam.zoom += (cam.targetZoom - cam.zoom) * 0.18;
-
-    const sys = SYSTEMS[activeSystem];
-    const maxR = Math.min(w * 0.43, h * 0.54) * cam.zoom;
-
-    // Focus pan target
-    if (focusBodyId) {
-      const fb = sys.bodies.find((b) => b.id === focusBodyId);
-      if (fb) {
-        const bx = Math.cos(fb.angle) * fb.orbit * maxR;
-        const bz = Math.sin(fb.angle) * fb.orbit * maxR;
-        const fp = project3D(bx, 0, bz, 0, 0, 1);
-        cam.targetPanX = -fp.x;
-        cam.targetPanY = -fp.y;
-      }
-    } else {
-      cam.targetPanX = 0;
-      cam.targetPanY = 0;
-    }
-    cam.panX += (cam.targetPanX - cam.panX) * 0.18;
-    cam.panY += (cam.targetPanY - cam.panY) * 0.18;
-
-    const cx = w * 0.5 + cam.panX;
-    const cy = h * 0.52 + cam.panY;
-
-    const ctx = canvas.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    // Cached background + starfield
-    if (!bgCanvas || bgW !== w || bgH !== h) {
-      bgCanvas = document.createElement('canvas');
-      bgCanvas.width = w;
-      bgCanvas.height = h;
-      bgW = w;
-      bgH = h;
-      const bctx = bgCanvas.getContext('2d');
-      const bg = bctx.createRadialGradient(w * 0.5, h * 0.5, 20, w * 0.5, h * 0.5, Math.max(w, h) * 0.75);
-      bg.addColorStop(0, '#0a131f');
-      bg.addColorStop(1, '#04070b');
-      bctx.fillStyle = bg;
-      bctx.fillRect(0, 0, w, h);
-      for (const s of STARFIELD) {
-        bctx.fillStyle = 'rgba(210, 230, 255, ' + s.a + ')';
-        bctx.fillRect(s.x * w, s.y * h, s.r, s.r);
-      }
-    }
-    ctx.drawImage(bgCanvas, 0, 0, w, h);
-
-    // Orbit ellipses
-    sys.bodies.forEach((b) => {
-      const isFocus = focusBodyId === b.id || hoverBodyId === b.id;
-      ctx.beginPath();
-      const steps = 64;
-      for (let i = 0; i <= steps; i++) {
-        const a = (i / steps) * Math.PI * 2;
-        const p = project3D(Math.cos(a) * b.orbit * maxR, 0, Math.sin(a) * b.orbit * maxR, cx, cy, 1);
-        if (i === 0) ctx.moveTo(p.x, p.y);
-        else ctx.lineTo(p.x, p.y);
-      }
-      ctx.strokeStyle = isFocus ? 'rgba(90, 215, 245, 0.55)' : 'rgba(130, 175, 210, 0.24)';
-      ctx.lineWidth = isFocus ? 1.5 : 1;
-      ctx.stroke();
-    });
-
-    // Asteroid belts (batched fill, no per-particle globalAlpha churn)
-    const drawBelt = (belt, pts) => {
-      if (!belt || !pts) return;
-      ctx.fillStyle = belt.color;
-      ctx.beginPath();
-      for (let i = 0; i < pts.length; i += 2) {
-        const pt = pts[i];
-        const rad = (belt.orbit + pt.dr) * maxR;
-        const p = project3D(Math.cos(pt.a) * rad, 0, Math.sin(pt.a) * rad, cx, cy, 1);
-        ctx.rect(p.x, p.y, pt.sz, pt.sz);
-      }
-      ctx.fill();
-      const lp = project3D(Math.cos(belt.labelAngle) * belt.orbit * maxR, 0, Math.sin(belt.labelAngle) * belt.orbit * maxR, cx, cy, 1);
-      ctx.fillStyle = '#d7e8f5';
-      ctx.beginPath();
-      ctx.arc(lp.x, lp.y, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = 'rgba(180, 220, 245, 0.7)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(lp.x, lp.y);
-      ctx.lineTo(lp.x + 16, lp.y - 16);
-      ctx.lineTo(lp.x + 26, lp.y - 16);
-      ctx.stroke();
-      ctx.font = '600 10px "Segoe UI", system-ui, sans-serif';
-      ctx.fillStyle = '#cfe4f5';
-      ctx.fillText(belt.name, lp.x + 30, lp.y - 13);
-    };
-    drawBelt(sys.belt, BELT_PARTICLES[activeSystem]);
-    drawBelt(sys.outerBelt, BELT_PARTICLES[activeSystem + '_outer']);
-
-    // Star
-    const starP = project3D(0, 0, 0, cx, cy, 1);
-    const starR = sys.star.radius * Math.min(1.4, Math.max(0.8, cam.zoom * 0.9));
-    const corona = ctx.createRadialGradient(starP.x, starP.y, starR * 0.2, starP.x, starP.y, starR * 3.2);
-    corona.addColorStop(0, '#ffffff');
-    corona.addColorStop(0.25, sys.star.color);
-    corona.addColorStop(0.55, sys.star.glow);
-    corona.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = corona;
-    ctx.beginPath();
-    ctx.arc(starP.x, starP.y, starR * 3.2, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.font = '700 12px "Segoe UI", system-ui, sans-serif';
-    ctx.fillStyle = '#eaf3fc';
-    ctx.textAlign = 'center';
-    ctx.fillText(sys.star.name.split('').join(' '), starP.x, starP.y + starR * 1.9 + 8);
-    ctx.textAlign = 'left';
-
-    // Crew counts per body
     const crew = getActiveCrew();
-    const crewByBody = {};
+    const crewByUuid = {};
     crew.forEach((c) => {
-      if (c.system === activeSystem && c.body) {
-        crewByBody[c.body] = (crewByBody[c.body] || 0) + 1;
-      }
+      if (c.system !== activeSystem) return;
+      const t = c.anchorObj || c.obj;
+      if (t) crewByUuid[t.uuid] = (crewByUuid[t.uuid] || 0) + 1;
     });
 
-    // Sort bodies back-to-front
-    const items = sys.bodies.map((b) => {
-      const p = project3D(Math.cos(b.angle) * b.orbit * maxR, 0, Math.sin(b.angle) * b.orbit * maxR, cx, cy, 1);
-      return { b, p, r: b.radius * Math.min(1.6, Math.max(0.75, cam.zoom * 0.85)) * p.scale };
-    }).sort((a, b) => b.p.z - a.p.z);
+    const camDistTarget = camera.position.distanceTo(controls.target);
+    const sys = getSysData(activeSystem);
+    const selectedObj = selectedUuid ? (sys.objects || []).find((o) => o.uuid === selectedUuid) : null;
 
-    projectedBodies = [];
-    const labels = [];
-    const compact = w < 640;
-    const titleFont = compact ? '600 9.5px "Segoe UI", system-ui, sans-serif' : '600 10.5px "Segoe UI", system-ui, sans-serif';
-    const badgeFont = '700 9.5px "Segoe UI", system-ui, sans-serif';
+    const candidates = [];
+    const vec = new THREE.Vector3();
 
-    items.forEach(({ b, p, r }) => {
-      projectedBodies.push({ id: b.id, x: p.x, y: p.y, r });
-      drawPlanet(ctx, p.x, p.y, r, b, starP.x, starP.y);
+    markerVisuals.forEach((mv) => {
+      const o = mv.obj;
+      const isCrew = !!crewByUuid[o.uuid];
+      const isSel = o.uuid === selectedUuid || o.uuid === measureFromUuid || o.uuid === measureToUuid;
+      const isMajor = o.kind === 'star' || o.kind === 'planet' || o.kind === 'gateway';
+      const isChildOfSel = selectedObj && o.parent_uuid === selectedObj.uuid;
+      const distToCam = camera.position.distanceTo(mv.scenePos);
+      const showByZoom = (o.kind === 'moon' && (camDistTarget < 18 || isChildOfSel))
+        || ((o.kind === 'station' || o.kind === 'lagrange') && (camDistTarget < 45 || distToCam < 22))
+        || ((o.kind === 'landing_zone' || o.kind === 'comm_array' || o.kind === 'asteroid_qt') && distToCam < 12)
+        || (o.kind === 'outpost' && distToCam < 4);
 
-      const isActive = focusBodyId === b.id || hoverBodyId === b.id;
-      if (isActive) {
-        ctx.strokeStyle = '#5ee2ff';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, r + 4, 0, Math.PI * 2);
-        ctx.stroke();
-      }
+      if (!isMajor && !isSel && !isCrew && !isChildOfSel && !showByZoom) return;
 
-      // Moon sub-dots when focused
-      if (focusBodyId === b.id && b.locations.length > 1) {
-        const mCount = Math.min(4, b.locations.length);
-        for (let i = 0; i < mCount; i++) {
-          const ma = (i / mCount) * Math.PI * 2 + 0.4;
-          const mr = r + 18 + i * 7;
-          ctx.strokeStyle = 'rgba(130, 185, 225, 0.25)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.ellipse(p.x, p.y, mr, mr * 0.48, 0, 0, Math.PI * 2);
-          ctx.stroke();
-          const mx = p.x + Math.cos(ma) * mr;
-          const my = p.y + Math.sin(ma) * mr * 0.48;
-          ctx.fillStyle = '#9ac8e8';
-          ctx.beginPath();
-          ctx.arc(mx, my, 2.5, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
+      vec.copy(mv.scenePos).project(camera);
+      if (vec.z < -1 || vec.z > 1) return;
+      const sx = (vec.x * 0.5 + 0.5) * w;
+      const sy = (-vec.y * 0.5 + 0.5) * h;
+      if (sx < -40 || sx > w + 40 || sy < -20 || sy > h + 20) return;
 
-      // Prepare modern label tile
-      const cnt = crewByBody[b.id] || 0;
-      const title = b.name.toUpperCase();
-      const tKey = titleFont + '|' + title;
-      let titleW = textWidthCache.get(tKey);
-      if (titleW === undefined) {
-        ctx.font = titleFont;
-        titleW = ctx.measureText(title).width;
-        textWidthCache.set(tKey, titleW);
-      }
-      const crewTxt = cnt > 0 ? String(cnt) : '';
-      let badgeW = 0;
-      if (cnt > 0) {
-        const bKey = badgeFont + '|' + crewTxt;
-        let cw = textWidthCache.get(bKey);
-        if (cw === undefined) {
-          ctx.font = badgeFont;
-          cw = ctx.measureText(crewTxt).width;
-          textWidthCache.set(bKey, cw);
-        }
-        badgeW = cw + 18;
-      }
-      const tileW = Math.ceil(16 + titleW + (badgeW ? badgeW + 8 : 0) + 8);
-      const tileH = 22;
-
-      const ang = Math.atan2(p.y - starP.y, p.x - starP.x);
-      const dist = r + 24;
-      let lx = p.x + Math.cos(ang) * dist - tileW * 0.5;
-      let ly = p.y + Math.sin(ang) * dist - tileH * 0.5;
-      lx = Math.max(8, Math.min(w - tileW - 8, lx));
-      ly = Math.max(8, Math.min(h - tileH - 8, ly));
-
-      labels.push({ b, p, r, x: lx, y: ly, w: tileW, h: tileH, cnt, crewTxt, title, active: isActive });
+      const prio = isSel ? 100 : (isCrew ? 80 : (o.kind === 'planet' ? 60 : (o.kind === 'gateway' ? 50 : (o.kind === 'star' ? 40 : 20))));
+      candidates.push({ obj: o, sx, sy, prio, crew: crewByUuid[o.uuid] || 0, isSel });
     });
 
-    // Iterative collision avoidance so label tiles never overlap
-    const pad = 6;
-    for (let iter = 0; iter < 14; iter++) {
-      for (let i = 0; i < labels.length; i++) {
-        for (let j = i + 1; j < labels.length; j++) {
-          const a = labels[i], c = labels[j];
-          const ox = Math.min(a.x + a.w + pad, c.x + c.w + pad) - Math.max(a.x, c.x);
-          const oy = Math.min(a.y + a.h + pad, c.y + c.h + pad) - Math.max(a.y, c.y);
-          if (ox > 0 && oy > 0) {
-            if (ox < oy) {
-              const push = ox * 0.52;
-              if (a.x + a.w * 0.5 < c.x + c.w * 0.5) { a.x -= push; c.x += push; }
-              else { a.x += push; c.x -= push; }
-            } else {
-              const push = oy * 0.52;
-              if (a.y + a.h * 0.5 < c.y + c.h * 0.5) { a.y -= push; c.y += push; }
-              else { a.y += push; c.y -= push; }
-            }
+    // Include OM labels when zoomed into a selected planet/moon
+    if (layers.oms && selectedObj && selectedObj.om && selectedObj.size > 0 && camDistTarget < 0.5) {
+      MATH.computeProceduralOMs(selectedObj).forEach((om) => {
+        const sc = MATH.toSceneCoords(om.x, om.y, om.z);
+        vec.set(sc.x, sc.y, sc.z).project(camera);
+        if (vec.z >= -1 && vec.z <= 1) {
+          const sx = (vec.x * 0.5 + 0.5) * w;
+          const sy = (-vec.y * 0.5 + 0.5) * h;
+          candidates.push({ obj: { uuid: selectedObj.uuid + ':' + om.name, name: om.name, kind: 'om', z: 0 }, sx, sy, prio: 75, crew: 0, isSel: false, parentTarget: selectedObj });
+        }
+      });
+    }
+
+    candidates.sort((a, b) => b.prio - a.prio);
+
+    // Simple 2D bounding-box cull so labels never stack on top of each other
+    const placed = [];
+    const visible = [];
+    for (const c of candidates) {
+      if (visible.length >= 42) break;
+      const estW = Math.min(180, c.obj.name.length * 6.8 + 26 + (c.crew ? 22 : 0));
+      const estH = 20;
+      const x1 = c.sx - estW * 0.5;
+      const y1 = c.sy - 26;
+      const x2 = x1 + estW;
+      const y2 = y1 + estH;
+      let overlaps = false;
+      if (!c.isSel && !c.crew) {
+        for (const p of placed) {
+          if (x1 < p.x2 && x2 > p.x1 && y1 < p.y2 && y2 > p.y1) {
+            overlaps = true;
+            break;
           }
         }
       }
-      for (const lb of labels) {
-        lb.x = Math.max(8, Math.min(w - lb.w - 8, lb.x));
-        lb.y = Math.max(8, Math.min(h - lb.h - 8, lb.y));
-      }
+      if (overlaps) continue;
+      placed.push({ x1, y1, x2, y2 });
+      visible.push(c);
     }
 
-    // Draw leader lines and modern glassmorphic tiles
-    labels.forEach((lb) => {
-      const cxTile = Math.max(lb.x, Math.min(lb.x + lb.w, lb.p.x));
-      const cyTile = Math.max(lb.y, Math.min(lb.y + lb.h, lb.p.y));
-      ctx.strokeStyle = lb.active ? 'rgba(94, 226, 255, 0.85)' : 'rgba(130, 185, 225, 0.42)';
-      ctx.lineWidth = lb.active ? 1.3 : 1;
-      ctx.beginPath();
-      ctx.moveTo(lb.p.x, lb.p.y);
-      ctx.lineTo(cxTile, cyTile);
-      ctx.stroke();
+    // Reuse pooled DOM elements
+    while (labelPool.length < visible.length) {
+      const btn = el('button', 'sm-tag');
+      btn.type = 'button';
+      const dot = el('span', 'sm-tag-dot');
+      const txt = el('span', 'sm-tag-txt');
+      const cnt = el('span', 'sm-tag-cnt');
+      btn.appendChild(dot);
+      btn.appendChild(txt);
+      btn.appendChild(cnt);
+      btn.addEventListener('click', () => {
+        if (btn._targetObj) selectObject(btn._targetObj, true);
+      });
+      refs.labelLayer.appendChild(btn);
+      labelPool.push({ btn, dot, txt, cnt });
+    }
 
-      ctx.fillStyle = lb.active ? 'rgba(14, 30, 48, 0.94)' : 'rgba(9, 17, 27, 0.86)';
-      ctx.strokeStyle = lb.active ? 'rgba(94, 226, 255, 0.85)' : (lb.cnt > 0 ? 'rgba(85, 205, 235, 0.55)' : 'rgba(120, 165, 205, 0.28)');
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(lb.x, lb.y, lb.w, lb.h, 6);
-      ctx.fill();
-      ctx.stroke();
-
-      // Color indicator dot
-      ctx.fillStyle = lb.b.color;
-      ctx.beginPath();
-      ctx.arc(lb.x + 9, lb.y + lb.h * 0.5, 3, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Title
-      ctx.font = titleFont;
-      ctx.fillStyle = lb.active ? '#ffffff' : '#dce9f7';
-      ctx.fillText(lb.title, lb.x + 17, lb.y + 14.5);
-
-      // Inline crew count pill
-      if (lb.cnt > 0) {
-        ctx.font = badgeFont;
-        const bw = ctx.measureText(lb.crewTxt).width + 14;
-        const bx = lb.x + lb.w - bw - 4;
-        const by = lb.y + 3;
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-        ctx.strokeStyle = 'rgba(88, 209, 245, 0.55)';
-        ctx.beginPath();
-        ctx.roundRect(bx, by, bw, lb.h - 6, 4);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = '#8ee4ff';
-        ctx.fillText(lb.crewTxt, bx + 7, by + 11.5);
+    for (let i = 0; i < labelPool.length; i++) {
+      const slot = labelPool[i];
+      if (i >= visible.length) {
+        slot.btn.hidden = true;
+        slot.btn._targetObj = null;
+        continue;
       }
-    });
-
-    const moving = dragging
-      || Math.abs(cam.targetYaw - cam.yaw) > 0.001
-      || Math.abs(cam.targetPitch - cam.pitch) > 0.001
-      || Math.abs(cam.targetZoom - cam.zoom) > 0.001
-      || Math.abs(cam.targetPanX - cam.panX) > 0.25
-      || Math.abs(cam.targetPanY - cam.panY) > 0.25;
-    if (moving) {
-      requestRender();
-    } else {
-      cam.yaw = cam.targetYaw;
-      cam.pitch = cam.targetPitch;
-      cam.zoom = cam.targetZoom;
-      cam.panX = cam.targetPanX;
-      cam.panY = cam.targetPanY;
+      const c = visible[i];
+      const km = KIND_META[c.obj.kind] || KIND_META.other;
+      slot.btn.hidden = false;
+      slot.btn._targetObj = c.parentTarget || c.obj;
+      slot.btn.className = 'sm-tag' + (c.isSel ? ' active' : '') + (c.crew ? ' has-crew' : '') + (c.obj.kind === 'om' ? ' om' : '');
+      slot.dot.style.background = c.obj.kind === 'om' ? '#5ee2ff' : km.color;
+      slot.txt.textContent = c.obj.name;
+      if (c.crew > 0) {
+        slot.cnt.hidden = false;
+        slot.cnt.textContent = String(c.crew);
+      } else {
+        slot.cnt.hidden = true;
+      }
+      slot.btn.style.transform = `translate3d(${Math.round(c.sx)}px, ${Math.round(c.sy - 14)}px, 0) translate(-50%, -100%)`;
     }
   }
 
@@ -1006,11 +1219,13 @@
       isOpen = !!open;
       if (isOpen) {
         if (!built && rootEl) buildUI();
+        resizeRenderer();
         refreshUI();
         if (!rafId) rafId = window.requestAnimationFrame(renderFrame);
       } else if (rafId) {
         window.cancelAnimationFrame(rafId);
         rafId = 0;
+        lastFrameMs = 0;
       }
     },
     update(next) {

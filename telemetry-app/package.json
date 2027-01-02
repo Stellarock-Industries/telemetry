@@ -9,7 +9,7 @@
   "private": true,
   "scripts": {
     "start": "electron .",
-    "test": "node test/run-tests.js && node test/streamdeck-tests.js && node test/voice-tests.js",
+    "test": "node test/run-tests.js && node test/streamdeck-tests.js && node test/voice-tests.js && node test/starmap-tests.js",
     "dist": "electron-builder --win nsis portable --publish never"
   },
   "dependencies": {
