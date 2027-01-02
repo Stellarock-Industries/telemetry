@@ -489,6 +489,11 @@
   color: #f0f6fc;
 }
 .sm-insp-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
   background: transparent;
   border: 1px solid #283f57;
   color: #9eb3c8;
@@ -496,8 +501,12 @@
   width: 1.5rem;
   height: 1.5rem;
   line-height: 1;
-  font-size: 1rem;
   cursor: pointer;
+}
+.sm-insp-close svg {
+  width: 0.75rem;
+  height: 0.75rem;
+  display: block;
 }
 .sm-insp-close:hover {
   color: #ffffff;

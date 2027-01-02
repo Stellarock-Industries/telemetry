@@ -291,8 +291,13 @@
       chk.checked = !!layers[key];
       chk.addEventListener('change', () => {
         layers[key] = chk.checked;
-        rebuildSystemScene();
-        if (selectedUuid) refreshInspector();
+        if (key === 'labels') {
+          updateProjectedLabels();
+        } else {
+          rebuildSystemScene();
+          if (selectedUuid) refreshInspector();
+          updateProjectedLabels();
+        }
       });
       lbl.appendChild(chk);
       lbl.appendChild(el('span', '', labelText));
@@ -593,14 +598,14 @@
         pickMeshes.push(coreMesh);
       }
 
-      // Subtle glow sprite for stars, planets, gateways, stations
+      // Subtle glow sprite for stars, planets, gateways, stations, comm arrays
       let haloSprite = null;
-      if (tex && ['star', 'planet', 'gateway', 'station'].includes(obj.kind)) {
+      if (tex && ['star', 'planet', 'gateway', 'station', 'comm_array'].includes(obj.kind)) {
         const spMat = new THREE.SpriteMaterial({
           map: tex,
           color: hex,
           transparent: true,
-          opacity: obj.kind === 'star' ? 0.9 : 0.42,
+          opacity: obj.kind === 'star' ? 0.9 : (obj.kind === 'comm_array' ? 0.32 : 0.42),
           depthWrite: false,
         });
         haloSprite = new THREE.Sprite(spMat);
@@ -884,9 +889,19 @@
     titleWrap.appendChild(el('div', 'sm-insp-kind', sys.label + ' · ' + km.label));
     titleWrap.appendChild(el('div', 'sm-insp-name', obj.name));
     head.appendChild(titleWrap);
-    const closeBtn = el('button', 'sm-insp-close', '×');
+    const closeBtn = el('button', 'sm-insp-close');
     closeBtn.type = 'button';
     closeBtn.setAttribute('aria-label', 'Close details');
+    const closeSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    closeSvg.setAttribute('viewBox', '0 0 12 12');
+    closeSvg.setAttribute('aria-hidden', 'true');
+    const closePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    closePath.setAttribute('d', 'M2.5 2.5l7 7M9.5 2.5l-7 7');
+    closePath.setAttribute('stroke', 'currentColor');
+    closePath.setAttribute('stroke-width', '1.6');
+    closePath.setAttribute('stroke-linecap', 'round');
+    closeSvg.appendChild(closePath);
+    closeBtn.appendChild(closeSvg);
     closeBtn.addEventListener('click', () => {
       selectedUuid = null;
       rebuildOMMarkers();
@@ -1080,10 +1095,8 @@
 
   function updateProjectedLabels() {
     if (!refs.labelLayer || !camera || !THREE || !refs.stage) return;
-    if (!layers.labels) {
-      refs.labelLayer.textContent = '';
-      return;
-    }
+    refs.labelLayer.hidden = !layers.labels;
+    if (!layers.labels) return;
     const rect = refs.stage.getBoundingClientRect();
     const w = rect.width;
     const h = rect.height;
@@ -1111,10 +1124,12 @@
       const isMajor = o.kind === 'star' || o.kind === 'planet' || o.kind === 'gateway';
       const isChildOfSel = selectedObj && o.parent_uuid === selectedObj.uuid;
       const distToCam = camera.position.distanceTo(mv.scenePos);
-      const showByZoom = (o.kind === 'moon' && (camDistTarget < 18 || isChildOfSel))
-        || ((o.kind === 'station' || o.kind === 'lagrange') && (camDistTarget < 45 || distToCam < 22))
-        || ((o.kind === 'landing_zone' || o.kind === 'comm_array' || o.kind === 'asteroid_qt') && distToCam < 12)
-        || (o.kind === 'outpost' && distToCam < 4);
+      const showByZoom = (o.kind === 'moon' && (camDistTarget < 25 || isChildOfSel))
+        || (o.kind === 'station' && (camDistTarget < 75 || distToCam < 35))
+        || (o.kind === 'lagrange' && (camDistTarget < 85 || distToCam < 45))
+        || (o.kind === 'comm_array' && distToCam < 35)
+        || ((o.kind === 'landing_zone' || o.kind === 'asteroid_qt') && distToCam < 18)
+        || (o.kind === 'outpost' && distToCam < 8);
 
       if (!isMajor && !isSel && !isCrew && !isChildOfSel && !showByZoom) return;
 
@@ -1129,7 +1144,7 @@
     });
 
     // Include OM labels when zoomed into a selected planet/moon
-    if (layers.oms && selectedObj && selectedObj.om && selectedObj.size > 0 && camDistTarget < 0.5) {
+    if (layers.oms && selectedObj && selectedObj.om && selectedObj.size > 0 && camDistTarget < 3.5) {
       MATH.computeProceduralOMs(selectedObj).forEach((om) => {
         const sc = MATH.toSceneCoords(om.x, om.y, om.z);
         vec.set(sc.x, sc.y, sc.z).project(camera);
